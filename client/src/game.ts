@@ -1,7 +1,7 @@
 import type { CardKind, CardView, Fx, HeroClass } from '../../shared/types';
 import { G } from './state';
 import { groupsOf } from './ui';
-import { sfx } from './audio';
+import { footstep, sfx } from './audio';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash } from './sprites';
 import {
   BOSS, CHIMNEY, FLAMES, MH, MW, SIGNS, SPAWN, T, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
@@ -34,6 +34,10 @@ export const hooks = {
 const me = { x: SPAWN.x + (Math.random() * 40 - 20), y: SPAWN.y + Math.random() * 12, dir: 0, moving: false, swing: 0, path: [] as [number, number][] };
 const remotes = new Map<number, Remote>();
 const emotes = new Map<number, { e: number; life: number }>();
+// Last walk frame each hero showed, so a footstep sounds as a foot lands (frames 1 and 3 of drawHero's cycle).
+const strides = new Map<number, number>();
+const STEP_NEAR = 90;
+let remoteStepCooldown = 0;
 const floaters: Floater[] = [];
 const particles: Particle[] = [];
 const attacks: Attack[] = [];
@@ -215,6 +219,26 @@ function land(a: Attack) {
   sfx.hit();
 }
 
+/** Plays footsteps in time with the walk animation: yours in full, other heroes' faintly and only when close. */
+function footsteps(dt: number) {
+  remoteStepCooldown = Math.max(0, remoteStepCooldown - dt);
+  const room = G.room;
+  if (!room) return;
+  for (const p of room.players) {
+    const pos = heroPos(p.id);
+    if (!pos) continue;
+    const frame = pos.moving ? Math.floor((clock + p.id) * 8) % 4 : 0;
+    const was = strides.get(p.id);
+    strides.set(p.id, frame);
+    if (frame === was || (frame !== 1 && frame !== 3)) continue;
+    if (p.id === room.you.id) { footstep(1); continue; }
+    const d = Math.hypot(pos.x - me.x, pos.y - me.y);
+    if (d > STEP_NEAR || remoteStepCooldown > 0) continue;
+    remoteStepCooldown = 0.12;
+    footstep(0.3 * (1 - d / STEP_NEAR));
+  }
+}
+
 function update(dt: number) {
   let dx = 0, dy = 0;
   if (!typing()) {
@@ -248,6 +272,7 @@ function update(dt: number) {
     r.y += (r.ty - r.y) * k;
     r.swing = Math.max(0, r.swing - dt);
   }
+  footsteps(dt);
   for (let i = attacks.length - 1; i >= 0; i--) {
     const a = attacks[i];
     a.t += dt;

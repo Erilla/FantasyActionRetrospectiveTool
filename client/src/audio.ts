@@ -33,6 +33,40 @@ const play = (fn: () => void) => () => { if (settings.sfx) fn(); };
 const arp = (notes: number[], gap: number, dur = 0.12, type: OscillatorType = 'square') =>
   notes.forEach((n, i) => tone(n, i * gap, dur, type));
 
+// Footsteps are soft filtered-noise scuffs with a faint low thump under them. They only sound once
+// the page has had a user gesture, so walking never tries to start a blocked AudioContext.
+let noise: AudioBuffer | null = null;
+
+function unlocked() {
+  if (ctx?.state === 'running') return ctx;
+  return navigator.userActivation?.hasBeenActive ? audio() : null;
+}
+
+/** One footstep; `level` scales it down for other heroes (1 = your own). */
+export function footstep(level = 1) {
+  if (!settings.sfx || level <= 0) return;
+  const a = unlocked();
+  if (!a) return;
+  if (!noise) {
+    noise = a.createBuffer(1, Math.ceil(a.sampleRate * 0.06), a.sampleRate);
+    const d = noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  }
+  const t0 = a.currentTime;
+  const vol = (0.09 + Math.random() * 0.04) * level;
+  const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = noise;
+  src.playbackRate.value = 0.85 + Math.random() * 0.3;
+  f.type = 'lowpass';
+  f.frequency.value = 700 + Math.random() * 500;
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+  src.connect(f).connect(g).connect(a.destination);
+  src.start(t0);
+  src.stop(t0 + 0.08);
+  tone(95 + Math.random() * 25, 0, 0.05, 'triangle', 0.025 * level, 70);
+}
+
 export const sfx = {
   coin: play(() => { tone(988, 0, 0.07); tone(1319, 0.07, 0.18); }),
   card: play(() => { tone(440, 0, 0.06, 'triangle', 0.08); tone(660, 0.06, 0.1, 'triangle', 0.08); }),
