@@ -33,8 +33,10 @@ export const FIRE = { x: 26, y: 22 };
 export const LAMPS: [number, number][] = [[22, 21], [25, 21], [22, 24], [25, 24], [16, 15], [31, 15]];
 export const GONG = { x: 20, y: 22 };
 export const NOTICE = { x: 19, y: 29 };
-export const DUMMY = { x: 15, y: 19 };
-export const WELL = { x: 32, y: 28 };
+/** The farm's scarecrow doubles as the training dummy. */
+export const DUMMY = { x: 38, y: 24 };
+/** The mood well, just west of the arena. */
+export const WELL = { x: 16, y: 19 };
 export const POND = { x: 22 * 16, y: 6 * 16 + 8 };
 /** The tavern yard: an open wooden deck with the back bar's wall along row `y0 - 1` and the counter on row `y0 + 1`. */
 export const TAVERN = { x0: 6, y0: 20, x1: 13, y1: 24 };
@@ -55,7 +57,6 @@ export const SIGNS = [
   { x: 552, y: 254, title: 'MONSTER LAIR', sub: 'What went badly?' },
   { x: 308, y: 412, title: 'QUEST BOARD', sub: 'What should we start doing?' },
   { x: 384, y: 190, title: 'THE ARENA', sub: 'Topics are faced here' },
-  { x: 98, y: 444, title: 'THE FOAMING TANKARD', sub: 'Beers and tall tales' },
 ];
 
 export function rng(seed: number) {
@@ -124,8 +125,10 @@ export const GLOWS: { x: number; y: number }[] = [];
   put(O.Lamp, ...LAMPS);
   put(O.Gong, [GONG.x, GONG.y]);
   put(O.Notice, [NOTICE.x, NOTICE.y]);
-  put(O.Dummy, [DUMMY.x, DUMMY.y]);
   objects[at(FIRE.x, FIRE.y)] = O.Fire;
+  put(O.Well, [WELL.x, WELL.y]);
+  // nothing grows in front of the well, where a tall tree would hide it
+  fill(keepClear, 1, WELL.x - 2, WELL.y - 1, WELL.x + 1, WELL.y + 3);
 
   // the tavern yard: an open deck where the party can hang out, entered from the south, east and west
   fill(ground, G.Dock, TAVERN.x0, TAVERN.y0, TAVERN.x1, TAVERN.y1);
@@ -143,8 +146,7 @@ export const GLOWS: { x: number; y: number }[] = [];
   for (let x = 33; x <= 43; x++) put(O.Fence, [x, 20], [x, 28]);
   for (let y = 21; y <= 27; y++) { if (y !== 24 && y !== 25) put(O.Fence, [33, y]); put(O.Fence, [43, y]); }
   ground[at(33, 24)] = ground[at(33, 25)] = G.Path;
-  put(O.Scarecrow, [38, 24]);
-  put(O.Well, [WELL.x, WELL.y]);
+  put(O.Scarecrow, [DUMMY.x, DUMMY.y]);
   for (let y = 21; y <= 27; y++) {
     if (y === 24) continue;
     for (let x = 34; x <= 42; x++) decor.push({ x: x * T + 8, y: y * T + 13, kind: y < 23 ? 'crop0' : y < 26 ? 'crop1' : 'crop2' });
@@ -190,7 +192,7 @@ export const GLOWS: { x: number; y: number }[] = [];
     { id: 'gong', ...foot(GONG.x, GONG.y), r: 22, verb: 'ring the gong' },
     { id: 'notice', ...foot(NOTICE.x, NOTICE.y), r: 22, verb: 'read the quest log' },
     { id: 'well', ...foot(WELL.x, WELL.y), r: 26, verb: 'drop a mood stone in the well' },
-    { id: 'dummy', ...foot(DUMMY.x, DUMMY.y), r: 26, verb: 'train on the dummy' },
+    { id: 'dummy', ...foot(DUMMY.x, DUMMY.y), r: 26, verb: 'train on the scarecrow' },
     ...LAMPS.map(([x, y], i) => ({ id: 'lamp' as const, ...foot(x, y), r: 16, verb: 'light the lamp', i })),
   );
 })();

@@ -72,9 +72,11 @@ const rings: Ring[] = [];
 const fireworks: { at: number; x: number; y: number }[] = [];
 const VEG = ['🥕', '🥬', '🍅', '🌽', '🥔', '🧅'];
 const DUMMY = SPOTS.find((s) => s.id === 'dummy')!;
+/** Spots that work with E or SPACE but show no hint: heroes find these by poking about. */
+const QUIET = new Set<string>(['chop', 'lamp', 'fire']);
 const WELL = SPOTS.find((s) => s.id === 'well')!;
 const GONG = SPOTS.find((s) => s.id === 'gong')!;
-const DUMMY_TARGET = { x: DUMMY.x, y: DUMMY.y - 16 };
+const DUMMY_TARGET = { x: DUMMY.x, y: DUMMY.y - 18 };
 /** The pond's duck paddles about and keeps its distance from heroes. */
 const duck = { x: POND.x + 10, y: POND.y + 4, vx: 6, vy: 0, dir: 1, quacked: 0 };
 /** Fireflies hover near the glowing mushrooms and the forest's edge, and scatter when a hero comes close. */
@@ -509,7 +511,7 @@ function update(dt: number) {
 
   const z = zoneAt(me.x, me.y);
   const s = spotAt();
-  if (z !== zone || s?.id !== spot?.id || s?.i !== spot?.i || s?.verb !== spot?.verb) { zone = z; spot = s; hooks.onZone(z, s); }
+  if (z !== zone || s?.id !== spot?.id || s?.i !== spot?.i || s?.verb !== spot?.verb) { zone = z; spot = s; hooks.onZone(z, s && QUIET.has(s.id) ? null : s); }
 }
 
 const STONE_TIME = 1.1;

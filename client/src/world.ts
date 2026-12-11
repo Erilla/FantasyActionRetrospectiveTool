@@ -1,5 +1,5 @@
 import {
-  barrelSprite, boardSprite, brazierSprite, bushSprite, crateSprite, cropSprite, disc, dummySprite, fenceSprite, goldSprite, gongSprite, haySprite,
+  barrelSprite, boardSprite, brazierSprite, bushSprite, crateSprite, cropSprite, disc, fenceSprite, goldSprite, gongSprite, haySprite,
   lampSprite, mushroomSprite, noticeSprite, pillarSprite, reedSprite, rockSprite, scarecrowSprite, skullsSprite, stalagmiteSprite,
   treeSprite, wellSprite, backBarSprite, counterSprite, barkeepSprite, tableSprite, stoolSprite, postSprite,
 } from './sprites';
@@ -39,7 +39,6 @@ export function buildProps(): Prop[] {
         case O.Lamp: props.push({ x: cx, y: base, img: lampSprite(false), shadow: 4, sway: 'lamp', i: LAMPS.findIndex(([lx, ly]) => lx === x && ly === y) }); break;
         case O.Gong: props.push({ x: cx, y: base, img: gongSprite(), shadow: 9, sway: 'gong' }); break;
         case O.Notice: props.push({ x: cx, y: base, img: noticeSprite(), shadow: 9 }); break;
-        case O.Dummy: props.push({ x: cx, y: base, img: dummySprite(), shadow: 6, sway: 'dummy' }); break;
         case O.Table:
           props.push({ x: cx, y: base, img: tableSprite(), shadow: 9 });
           props.push({ x: cx - 13, y: base - 1, img: stoolSprite() }, { x: cx + 13, y: base - 1, img: stoolSprite() });
@@ -50,7 +49,7 @@ export function buildProps(): Prop[] {
         case O.Gold: props.push({ x: cx + 4, y: base, img: goldSprite(), shadow: 16 }); break;
         case O.Stalagmite: props.push({ x: cx, y: base, img: stalagmiteSprite(n < 0.5 ? 0 : 1), shadow: 5, tile: at(x, y) }); break;
         case O.Skulls: props.push({ x: cx, y: base, img: skullsSprite(), shadow: 8 }); break;
-        case O.Scarecrow: props.push({ x: cx, y: base, img: scarecrowSprite(), shadow: 5 }); break;
+        case O.Scarecrow: props.push({ x: cx, y: base, img: scarecrowSprite(), shadow: 5, sway: 'dummy' }); break;
         case O.Well: props.push({ x: cx, y: base + 2, img: wellSprite(), shadow: 12 }); break;
         case O.Fence: {
           const horizontal = isFence(x - 1, y) || isFence(x + 1, y);

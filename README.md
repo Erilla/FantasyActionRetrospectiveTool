@@ -50,16 +50,18 @@ something nearby, SPACE to strike or cheer, 1–4 for emotes, Esc to close a pan
 
 ### Things to do around the realm
 
-Walk up to these and press E. Most of them are shared, so the whole party sees
+Walk up to these and press E. A hint shows for most; the lamps, campfire, trees
+and rocks are left for you to discover. Most of them are shared, so the whole party sees
 and hears what you do.
 
 - **Gong** by the square: ring it to call the party together.
-- **Mood well** by the farm: drop a stone from stormy to sunny for how the
+- **Mood well** just west of the arena: drop a stone from stormy to sunny for how the
   sprint felt. Only the totals are shown, and they go into the Chronicle.
 - **Notice board** on the quest plaza: read the quest log and tick quests off.
-- **Training dummy** west of the arena: practise your class attack (E or SPACE).
+- **Scarecrow** in the farm: it doubles as a training dummy. Practise your class
+  attack on it (E or SPACE).
 - **Lamp posts** around the square: light them all for a surprise.
-- **The Foaming Tankard**, an open-air tavern yard west of the square: order a
+- **The Foaming Tankard**: an open-air tavern yard west of the square: order a
   beer at the bar. While you hold it, SPACE (or E out in the open) takes a sip;
   stand close to another hero with a beer to raise a toast. A tankard holds
   five sips and goes flat after a minute.
