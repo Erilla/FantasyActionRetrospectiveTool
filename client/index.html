@@ -12,7 +12,8 @@
     <form id="join" class="box">
       <h1>Retro Quest</h1>
       <p class="sub">A retrospective, told as an adventure</p>
-      <label>Hero name <input id="name" maxlength="16" required autocomplete="off" placeholder="Your name"></label>
+      <label for="name">Hero name</label>
+      <div class="row"><input id="name" maxlength="16" required autocomplete="off" placeholder="Your name"><button type="button" id="reroll" title="Roll another name">Reroll</button></div>
       <div class="label">Class</div>
       <div id="classes"></div>
       <label>Realm code <input id="room" maxlength="8" autocomplete="off" placeholder="Blank = found a new realm"></label>
