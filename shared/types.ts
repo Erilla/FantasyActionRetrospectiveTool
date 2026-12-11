@@ -22,7 +22,6 @@ export const ATTACK_NAME: Record<HeroClass, string> = {
 /** What a group of cards of each kind is called. */
 export const GROUP_NAME: Record<CardKind, string> = { monster: 'pack', treasure: 'hoard', quest: 'company' };
 
-export const PARTY = 'The whole party';
 export const MAX_GROUP_NAME = 60;
 export const MAX_TEXT = 280;
 
@@ -69,7 +68,6 @@ export interface PlayerView {
 
 export interface RoomView {
   code: string;
-  sprint: number;
   phase: Phase;
   gm: string;
   gmOnline: boolean;
@@ -111,7 +109,6 @@ export type ClientMsg =
   | { t: 'addAction'; text: string; owner: string; cardId: string | null }
   | { t: 'toggleAction'; id: string }
   | { t: 'delAction'; id: string }
-  | { t: 'newSprint' }
   | { t: 'claimGm' }
   | { t: 'emote'; e: number };
 

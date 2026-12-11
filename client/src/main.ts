@@ -72,8 +72,11 @@ function onMessage(msg: ServerMsg) {
         ui.closePanel();
         ui.followZone(game.currentZone());
       }
+      // Reaching the chronicle (or joining during it) opens the summary for everyone.
+      const toChronicle = msg.s.phase === 'chronicle' && lastPhase !== 'chronicle';
       lastPhase = msg.s.phase;
       ui.update(msg.s);
+      if (toChronicle) ui.openPanel('chronicle');
       break;
     }
     case 'pos':
@@ -88,12 +91,12 @@ function onMessage(msg: ServerMsg) {
       if (fx.k === 'coin') sfx.coin();
       if (fx.k === 'card') sfx.card();
       if (fx.k === 'quest') { sfx.quest(); ui.toast('A quest is pledged!'); }
-      if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner}.`); }
+      if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner || 'the party'}.`); }
       if (fx.k === 'levelUp') { sfx.levelUp(); ui.toast(`${fx.name} reached level ${fx.level}!`); }
       if (fx.k === 'slain') ui.toast('The monster is slain!');
       if (fx.k === 'phase') {
         sfx.phase();
-        ui.toast({ gather: 'A new sprint dawns: gather!', muster: 'All is revealed: muster the cards!', vote: 'Pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
+        ui.toast({ gather: 'Back to the gathering!', muster: 'All is revealed: muster the cards!', vote: 'Pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
       }
       break;
     }

@@ -1,5 +1,5 @@
 import {
-  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
+  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, PHASES, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView,
 } from '../../shared/types';
 import { G } from './state';
@@ -31,7 +31,7 @@ const PHASE: Record<Phase, { name: string; hint: string }> = {
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies.' },
   vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
-  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then begin the next sprint.' },
+  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle and copy it to keep.' },
 };
 
 /** Someone else's card during the gather: readable, but drawn dimmed until the muster reveals it in full. */
@@ -59,7 +59,7 @@ let open: PanelId | null = null;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
-let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLSelectElement; form: HTMLFormElement } | null = null;
+let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement } | null = null;
 
 export function toast(msg: string) {
   const el = h('div', { class: 'toast' }, msg);
@@ -92,38 +92,46 @@ export function closePanel() {
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
-function fillOwners(select: HTMLSelectElement, room: RoomView) {
-  const current = select.value || room.you.name;
-  const names = [...new Set([...room.players.map((p) => p.name), PARTY])];
-  select.replaceChildren(...names.map((n) => h('option', { value: n }, n)));
-  select.value = names.includes(current) ? current : room.you.name;
+/** Suggests online heroes for an owner box; the typed value is never touched. */
+function fillOwners(list: HTMLDataListElement, room: RoomView) {
+  const names = [...new Set(room.players.map((p) => p.name))];
+  if (names.join('\n') === [...list.options].map((o) => o.value).join('\n')) return;
+  list.replaceChildren(...names.map((n) => h('option', { value: n })));
 }
 
-function actionForm(cardId: string | null, label: string, prefill = '', after = () => {}): { form: HTMLFormElement; owner: HTMLSelectElement } {
+let ownerLists = 0;
+function actionForm(cardId: string | null, label: string, prefill = '', after = () => {}): { form: HTMLFormElement; owner: HTMLDataListElement } {
   const text = h('input', { maxlength: MAX_TEXT, placeholder: 'What will be done?', required: true, 'aria-label': 'Quest' });
   text.value = prefill;
-  const owner = h('select', { 'aria-label': 'Quest owner' });
+  const listId = `owners-${++ownerLists}`;
+  const owners = h('datalist', { id: listId });
+  const owner = h('input', { maxlength: 20, list: listId, placeholder: 'Owner (optional)', autocomplete: 'off', 'aria-label': 'Quest owner (optional)' });
   const form = h('form', {
     onsubmit: (e: Event) => {
       e.preventDefault();
       if (!text.value.trim()) return;
-      G.send({ t: 'addAction', text: text.value, owner: owner.value, cardId });
-      text.value = '';
+      G.send({ t: 'addAction', text: text.value, owner: owner.value.trim(), cardId });
+      text.value = owner.value = '';
       after();
     },
-  }, text, owner, h('button', { class: 'primary', type: 'submit' }, label));
-  return { form, owner };
+  }, text, owner, owners, h('button', { class: 'primary', type: 'submit' }, label));
+  return { form, owner: owners };
 }
 
-let logOwner: HTMLSelectElement | null = null;
+const ownerTag = (owner: string) => owner ? h('span', { class: 'tag' }, owner) : '';
+const ownerSuffix = (owner: string) => owner ? ` — ${owner}` : '';
+
+let logOwner: HTMLDataListElement | null = null;
 
 /**
  * Walking into a place opens its board, and walking out closes it. The board opens without taking
  * the keyboard, so WASD keeps moving the hero until the player clicks into the form.
  */
 export function followZone(zone: Zone | null) {
+  // The chronicle stays open while the hero walks about; only closing it hands the panel back to the places.
+  if (open === 'chronicle') return;
   if (zone && zone.id !== 'arena') { if (open !== zone.id) openPanel(zone.id, false); }
-  else if (open && open !== 'chronicle') closePanel();
+  else if (open) closePanel();
 }
 
 export function openPanel(id: PanelId, focus = true) {
@@ -158,7 +166,7 @@ export function openPanel(id: PanelId, focus = true) {
     panel.append(cardForm);
     if (id === 'quest') {
       const { form, owner } = actionForm(null, 'Add to log');
-      form.style.cssText = 'display:grid;grid-template-columns:1fr 130px auto;gap:6px;align-items:end';
+      form.style.cssText = 'display:grid;grid-template-columns:1fr 170px auto;gap:6px;align-items:end';
       logOwner = owner;
       panel.append(h('h3', {}, 'Pledge a quest directly'), form);
     }
@@ -294,7 +302,7 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
     box,
     h('span', { class: 't' }, a.text),
     h('div', { class: 'side' },
-      h('span', { class: 'tag' }, a.owner),
+      ownerTag(a.owner),
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
@@ -354,7 +362,7 @@ export function chronicle(room: RoomView): string {
   }
   out.push('## Quest log (actions)');
   if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}`);
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text}${ownerSuffix(a.owner)}`);
   return out.join('\n');
 }
 
@@ -443,7 +451,7 @@ function renderTopic(room: RoomView) {
   } else {
     d.status.textContent = card.accepted ? 'Accepted into the quest log.' : 'Talk it through, then accept it or move on.';
   }
-  d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text} — ${a.owner}`)));
+  d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text}${ownerSuffix(a.owner)}`)));
   d.linked.hidden = !pledged.length;
   fillOwners(d.owner, room);
 }
@@ -467,11 +475,6 @@ function renderGm(room: RoomView) {
   }
   if (at < PHASES.length - 1) {
     kids.push(h('button', { class: room.phase === 'adventure' ? '' : 'primary', onclick: () => G.send({ t: 'phase', phase: PHASES[at + 1] }) }, `${PHASE[PHASES[at + 1]].name} >`));
-  } else {
-    kids.push(h('button', {
-      class: 'primary',
-      onclick: () => { if (confirm('Begin the next sprint? Cards and quests are archived and the quest log is cleared.')) G.send({ t: 'newSprint' }); },
-    }, 'Begin next sprint'));
   }
   el.replaceChildren(...kids.filter((k): k is Node | string => !!k));
 }
