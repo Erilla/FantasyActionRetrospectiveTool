@@ -156,7 +156,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #topic.adrift::after { display: none; }
 #topic .kind { font: 8px var(--pixel); color: var(--dim); }
 #topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: 9em; overflow-y: auto; }
-#topic form { display: grid; grid-template-columns: 1fr 120px auto; gap: 6px; margin-top: 8px; align-items: end; }
+#topic form { display: grid; grid-template-columns: 1fr 165px auto; gap: 6px; margin-top: 8px; align-items: end; }
 #topic form input, #topic form select { margin: 0; }
 #topic ul { margin: 6px 0 0; padding-left: 18px; }
 #topic > button { margin-top: 8px; }
