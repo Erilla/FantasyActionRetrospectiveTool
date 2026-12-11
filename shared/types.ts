@@ -100,6 +100,7 @@ export type ClientMsg =
   | { t: 'delAction'; id: string }
   | { t: 'newSprint' }
   | { t: 'claimGm' }
+  | { t: 'setClass'; cls: HeroClass }
   | { t: 'emote'; e: number };
 
 export type ServerMsg =
