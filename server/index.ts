@@ -4,10 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  CLASSES, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
+  BEER_SIPS, BEER_TIME, CLASSES, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
+  type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type RoomView, type ServerMsg,
 } from '../shared/types.ts';
+import { FELL_HITS, MW, T, choppable } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,16 +45,23 @@ interface RoomData {
   xp: Record<string, number>;
   topicOrder: string[];
   topicIndex: number;
-  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean; title?: string; members?: string[] }[]; actions: Action[]; mood?: number[] }[];
+  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean; title?: string; members?: string[] }[]; actions: Action[]; mood?: number[]; stats?: Stats; felled?: number }[];
   /** Which lamp posts in the square are lit. */
   lamps: boolean[];
   /** Each hero's mood stone this sprint, 1 (stormy) to 5 (sunny). */
   mood: Record<string, number>;
+  /** Trees and rocks struck this sprint, by tile index. They grow back when the next sprint begins. */
+  felled: Record<string, { hits: number; at: number }>;
+  /** What each hero got up to this sprint. */
+  stats: Stats;
 }
-interface Room extends RoomData { conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number }
+interface Room extends RoomData { conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number; dirty: boolean }
 interface Conn {
   id: number; ws: WebSocket; name: string; cls: HeroClass; room: Room | null;
-  x: number; y: number; dir: number; moving: boolean; lastAttack: number; lastPoke: number;
+  x: number; y: number; dir: number; moving: boolean; lastAttack: number; lastPoke: number; lastChop: number; lastToast: number;
+  /** Whether a real position has arrived yet (the first one isn't counted as walking). */
+  placed: boolean;
+  beer: { sips: number; until: number } | null;
 }
 
 const rooms = new Map<string, Room>();
@@ -69,15 +78,17 @@ function loadRoom(code: string): Room {
   if (room) return room;
   let data: RoomData = {
     code, sprint: 1, phase: 'gather', gm: '', cards: [], actions: [], xp: {},
-    topicOrder: [], topicIndex: 0, archive: [], lamps: [], mood: {},
+    topicOrder: [], topicIndex: 0, archive: [], lamps: [], mood: {}, felled: {}, stats: {},
   };
   try {
     data = { ...data, ...JSON.parse(fs.readFileSync(roomFile(code), 'utf8')) };
   } catch { /* a new realm */ }
-  room = { ...data, conns: new Map(), lastGong: 0 };
+  room = { ...data, conns: new Map(), lastGong: 0, dirty: false };
   // Realms saved before the lamps and the mood well existed have neither.
   room.lamps = Array.from({ length: LAMP_COUNT }, (_, i) => !!room!.lamps?.[i]);
   room.mood ??= {};
+  room.felled ??= {};
+  room.stats ??= {};
   // Realms saved before mustering existed have no groups; repair any group whose lead has gone.
   for (const card of room.cards) {
     const lead = card.parentId ? room.cards.find((c) => c.id === card.parentId) : undefined;
@@ -91,7 +102,8 @@ function loadRoom(code: string): Room {
 function saveRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = setTimeout(() => {
-    const { conns: _c, saveTimer: _s, lastGong: _g, ...data } = room;
+    const { conns: _c, saveTimer: _s, lastGong: _g, dirty: _d, ...data } = room;
+    room.dirty = false;
     fs.mkdirSync(DATA, { recursive: true });
     fs.writeFile(roomFile(room.code), JSON.stringify(data), () => {});
   }, 500);
@@ -122,6 +134,23 @@ function coinsLeft(room: Room, name: string): Purse {
   return left;
 }
 
+/** Adds to a hero's tally for the sprint. */
+function bump(room: Room, name: string, key: StatKey, n = 1) {
+  if (!name || !n) return;
+  const s = (room.stats[name] ??= {});
+  s[key] = (s[key] ?? 0) + n;
+}
+function best(room: Room, name: string, key: StatKey, n: number) {
+  const s = (room.stats[name] ??= {});
+  if (n > (s[key] ?? 0)) s[key] = n;
+}
+const sipsLeft = (c: Conn) => (c.beer && c.beer.until > Date.now() ? c.beer.sips : 0);
+/** Blows on a tree or rock that was left alone for a minute are forgotten. */
+const blowsOn = (room: Room, i: number) => {
+  const f = room.felled[i];
+  return !f ? 0 : f.hits < FELL_HITS && Date.now() - f.at > 60_000 ? 0 : f.hits;
+};
+
 const moodCounts = (room: Room) => {
   const counts = MOODS.map(() => 0);
   for (const v of Object.values(room.mood)) if (counts[v - 1] !== undefined) counts[v - 1] += 1;
@@ -138,7 +167,7 @@ function view(room: Room, conn: Conn): RoomView {
     phase: room.phase,
     gm: room.gm,
     gmOnline: online.some((c) => c.name === room.gm),
-    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0) })),
+    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c) })),
     cards: room.cards.map((card) => {
       const mine = card.author === conn.name;
       return {
@@ -160,6 +189,8 @@ function view(room: Room, conn: Conn): RoomView {
     lamps: room.lamps,
     mood: moodCounts(room),
     myMood: room.mood[conn.name] ?? 0,
+    felled: Object.fromEntries(Object.keys(room.felled).map((i) => [i, blowsOn(room, Number(i))]).filter(([, n]) => n)),
+    stats: room.stats,
   };
 }
 
@@ -232,9 +263,14 @@ function newSprint(room: Room) {
     }),
     actions: room.actions,
     mood: moodCounts(room),
+    stats: room.stats,
+    felled: Object.values(room.felled).filter((f) => f.hits >= FELL_HITS).length,
   });
   room.actions = [];
   room.mood = {};
+  room.stats = {};
+  // The forest grows back for the next sprint.
+  room.felled = {};
   room.cards = [];
   room.topicOrder = [];
   room.topicIndex = 0;
@@ -306,10 +342,16 @@ function handle(conn: Conn, msg: ClientMsg) {
   const isGm = room.gm === conn.name;
 
   switch (msg.t) {
-    case 'move':
-      conn.x = Number(msg.x) || 0; conn.y = Number(msg.y) || 0;
+    case 'move': {
+      const x = Number(msg.x) || 0, y = Number(msg.y) || 0;
+      // Distance walked; a big jump (the first position, a reconnect) isn't walking.
+      const d = Math.hypot(x - conn.x, y - conn.y);
+      if (conn.placed && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); room.dirty = true; }
+      conn.placed = true;
+      conn.x = x; conn.y = y;
       conn.dir = Number(msg.dir) | 0; conn.moving = !!msg.moving;
       return;
+    }
 
     case 'addCard': {
       const text = clean(msg.text, MAX_TEXT);
@@ -378,6 +420,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       conn.lastAttack = now;
       if (card.kind === 'treasure') {
         card.cheers += 1;
+        bump(room, conn.name, 'treasureCheers');
         fxAll(room, { k: 'cheer', by: conn.id });
       } else if (card.kind === 'monster' && !card.slain && card.maxHp !== undefined) {
         // Blows alone can slay a monster; pledging a quest against it is optional and lands a heavy blow.
@@ -385,8 +428,10 @@ function handle(conn: Conn, msg: ClientMsg) {
         const before = card.hp ?? card.maxHp;
         card.hp = Math.max(0, before - dmg);
         addXp(room, conn.name, 1);
+        bump(room, conn.name, 'monsterDmg', before - card.hp);
+        best(room, conn.name, 'bigHit', before - card.hp);
         fxAll(room, { k: 'hit', by: conn.id, dmg: before - card.hp });
-        if (card.hp <= 0) slay(room, card);
+        if (card.hp <= 0) { bump(room, conn.name, 'kills'); slay(room, card); }
       } else return;
       break;
     }
@@ -402,10 +447,13 @@ function handle(conn: Conn, msg: ClientMsg) {
       fxAll(room, { k: 'quest' });
       if (card?.kind === 'quest') card.accepted = true;
       if (card?.kind === 'monster' && !card.slain && card.maxHp !== undefined) {
-        const dmg = Math.ceil(card.maxHp * 0.35);
-        card.hp = Math.max(0, (card.hp ?? card.maxHp) - dmg);
+        const before = card.hp ?? card.maxHp;
+        card.hp = Math.max(0, before - Math.ceil(card.maxHp * 0.35));
+        const dmg = before - card.hp;
+        bump(room, conn.name, 'monsterDmg', dmg);
+        best(room, conn.name, 'bigHit', dmg);
         fxAll(room, { k: 'hit', by: conn.id, dmg });
-        if (card.hp <= 0) slay(room, card);
+        if (card.hp <= 0) { bump(room, conn.name, 'kills'); slay(room, card); }
       }
       break;
     }
@@ -434,6 +482,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       room.gm = conn.name;
       break;
     case 'emote':
+      bump(room, conn.name, 'emotes');
+      room.dirty = true;
       return fxAll(room, { k: 'emote', by: conn.id, e: Number(msg.e) | 0 });
     case 'poke': {
       const now = Date.now();
@@ -445,9 +495,68 @@ function handle(conn: Conn, msg: ClientMsg) {
         room.lastGong = now;
       }
       const i = Number(msg.i) | 0;
-      if (msg.what === 'harvest') return fxAll(room, { k: 'poke', by: conn.id, what: 'harvest', i });
-      if (msg.what === 'dummy') return fxAll(room, { k: 'poke', by: conn.id, what: 'dummy', v: 3 + Math.floor(Math.random() * 4) });
-      return fxAll(room, { k: 'poke', by: conn.id, what: msg.what });
+      switch (msg.what) {
+        case 'harvest': bump(room, conn.name, 'crops'); fxAll(room, { k: 'poke', by: conn.id, what: 'harvest', i }); break;
+        case 'dummy': {
+          const v = 3 + Math.floor(Math.random() * 4);
+          bump(room, conn.name, 'dummyDmg', v);
+          fxAll(room, { k: 'poke', by: conn.id, what: 'dummy', v });
+          break;
+        }
+        case 'beer':
+          // A fresh tankard from the bar: a few sips, and it goes flat after a minute.
+          conn.beer = { sips: BEER_SIPS, until: now + BEER_TIME };
+          bump(room, conn.name, 'beers');
+          fxAll(room, { k: 'poke', by: conn.id, what: 'beer' });
+          return sync(room);
+        case 'sip': {
+          if (!sipsLeft(conn)) return;
+          conn.beer!.sips -= 1;
+          bump(room, conn.name, 'sips');
+          const left = conn.beer!.sips;
+          if (!left) conn.beer = null;
+          // Hiccups set in towards the bottom of the tankard.
+          fxAll(room, { k: 'poke', by: conn.id, what: 'sip', i: left, v: left <= 2 && Math.random() < 0.5 ? 1 : 0 });
+          return sync(room);
+        }
+        case 'cheers': {
+          if (!sipsLeft(conn) || now - conn.lastToast < 1200) return;
+          let mate: Conn | null = null, near = 40;
+          for (const c of room.conns.values()) {
+            const d = Math.hypot(c.x - conn.x, c.y - conn.y);
+            if (c !== conn && sipsLeft(c) && d < near) { mate = c; near = d; }
+          }
+          if (!mate) return;
+          conn.lastToast = now;
+          bump(room, conn.name, 'cheers');
+          fxAll(room, { k: 'poke', by: conn.id, what: 'cheers', i: mate.id });
+          break;
+        }
+        case 'fire': bump(room, conn.name, 'logs'); fxAll(room, { k: 'poke', by: conn.id, what: 'fire' }); break;
+        case 'stone': bump(room, conn.name, 'stones'); fxAll(room, { k: 'poke', by: conn.id, what: 'stone' }); break;
+        case 'gong': bump(room, conn.name, 'gongs'); fxAll(room, { k: 'poke', by: conn.id, what: 'gong' }); break;
+        default: return fxAll(room, { k: 'poke', by: conn.id, what: msg.what });
+      }
+      room.dirty = true;
+      return;
+    }
+    case 'chop': {
+      const i = Number(msg.i);
+      const kind = choppable(i);
+      const now = Date.now();
+      if (!kind || now - conn.lastChop < 280 || blowsOn(room, i) >= FELL_HITS) return;
+      // The hero has to be standing beside it.
+      const tx = (i % MW) * T + 8, ty = Math.floor(i / MW) * T + 8;
+      if (Math.hypot(conn.x - tx, conn.y - ty) > 32) return;
+      conn.lastChop = now;
+      const hits = blowsOn(room, i) + 1;
+      room.felled[i] = { hits, at: now };
+      const done = hits >= FELL_HITS;
+      const gem = kind === 'rock' && Math.random() < (done ? 0.5 : 0.08);
+      if (gem) bump(room, conn.name, 'gems');
+      if (done) bump(room, conn.name, kind === 'tree' ? 'trees' : 'rocks');
+      fxAll(room, { k: 'chop', by: conn.id, i, hits, done, gem });
+      break;
     }
     case 'lamp': {
       const i = Number(msg.i);
@@ -455,6 +564,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (!Number.isInteger(i) || i < 0 || i >= LAMP_COUNT || now - conn.lastPoke < 250) return;
       conn.lastPoke = now;
       room.lamps[i] = !room.lamps[i];
+      if (room.lamps[i]) bump(room, conn.name, 'lamps');
       if (room.lamps.every(Boolean)) fxAll(room, { k: 'aglow' });
       break;
     }
@@ -462,6 +572,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       const v = Number(msg.v);
       if (!Number.isInteger(v) || v < 1 || v > MOODS.length) return;
       room.mood[conn.name] = v;
+      bump(room, conn.name, 'moods');
       fxAll(room, { k: 'poke', by: conn.id, what: 'splash' });
       break;
     }
@@ -503,7 +614,7 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
 wss.on('connection', (ws) => {
-  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0 };
+  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null };
   ws.on('message', (raw) => {
     try {
       handle(conn, JSON.parse(String(raw)) as ClientMsg);
@@ -516,6 +627,17 @@ wss.on('connection', (ws) => {
 });
 
 // Positions are relayed ten times a second; everything else is sent when it changes.
+// Every few seconds tankards go flat, and tallies from walking, emotes and other pokes are sent and saved.
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    let flat = false;
+    for (const c of room.conns.values()) if (c.beer && c.beer.until <= now) { c.beer = null; flat = true; }
+    // fresh tallies reach everyone (the Chronicle's awards stay current) and get saved
+    if (flat || room.dirty) sync(room);
+  }
+}, 3000);
+
 setInterval(() => {
   for (const room of rooms.values()) {
     if (room.conns.size === 0) continue;

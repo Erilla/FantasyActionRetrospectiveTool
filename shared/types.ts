@@ -23,8 +23,17 @@ export const ATTACK_NAME: Record<HeroClass, string> = {
 export const GROUP_NAME: Record<CardKind, string> = { monster: 'pack', treasure: 'hoard', quest: 'company' };
 
 /** Things in the world a hero can poke with E; every hero sees and hears the result. */
-export type Poke = 'fire' | 'stone' | 'knock' | 'gong' | 'harvest' | 'dummy' | 'splash';
-export const POKES: Poke[] = ['fire', 'stone', 'knock', 'gong', 'harvest', 'dummy', 'splash'];
+export type Poke = 'fire' | 'stone' | 'gong' | 'harvest' | 'dummy' | 'splash' | 'beer' | 'sip' | 'cheers';
+export const POKES: Poke[] = ['fire', 'stone', 'gong', 'harvest', 'dummy', 'splash', 'beer', 'sip', 'cheers'];
+/** Sips in a tankard, and how long it stays full before it goes flat. */
+export const BEER_SIPS = 5;
+export const BEER_TIME = 60_000;
+
+/** Per-hero tallies of play for the sprint (not about the cards): see the Chronicle's awards. */
+export type StatKey =
+  | 'beers' | 'sips' | 'cheers' | 'monsterDmg' | 'kills' | 'bigHit' | 'dummyDmg' | 'logs' | 'stones' | 'gongs' | 'lamps'
+  | 'crops' | 'moods' | 'emotes' | 'treasureCheers' | 'distance' | 'trees' | 'rocks' | 'gems';
+export type Stats = Record<string, Partial<Record<StatKey, number>>>;
 /** How many lamp posts light the square and its roads. */
 export const LAMP_COUNT = 6;
 /** The stones a hero can drop in the mood well, from stormy (1) to sunny (5). */
@@ -79,6 +88,8 @@ export interface PlayerView {
   cls: HeroClass;
   xp: number;
   level: number;
+  /** Sips left in the tankard this hero holds, or 0. */
+  beer: number;
 }
 
 export interface RoomView {
@@ -99,6 +110,10 @@ export interface RoomView {
   mood: number[];
   /** The stone you dropped this sprint, 1–5, or 0 for none yet. */
   myMood: number;
+  /** Trees and rocks struck this sprint: tile index → blows so far (FELL_HITS or more means it's gone). */
+  felled: Record<string, number>;
+  /** What every hero got up to this sprint; nothing secret. */
+  stats: Stats;
 }
 
 export type Fx =
@@ -115,7 +130,9 @@ export type Fx =
   /** A hero poked something in the world; `i` picks which one (a crop), `v` is the dummy's damage. */
   | { k: 'poke'; by: number; what: Poke; i?: number; v?: number }
   /** Every lamp in the square is lit. */
-  | { k: 'aglow' };
+  | { k: 'aglow' }
+  /** A blow at a tree or rock on tile `i`; `done` when it falls or breaks, `gem` if a gem turned up. */
+  | { k: 'chop'; by: number; i: number; hits: number; done: boolean; gem: boolean };
 
 export type ClientMsg =
   | { t: 'join'; room: string; name: string; cls: HeroClass }
@@ -139,6 +156,8 @@ export type ClientMsg =
   | { t: 'emote'; e: number }
   | { t: 'poke'; what: Poke; i?: number }
   | { t: 'lamp'; i: number }
+  /** Chop the tree or mine the rock on tile `i`. */
+  | { t: 'chop'; i: number }
   /** Drop a mood stone in the well: 1 (stormy) to 5 (sunny). */
   | { t: 'mood'; v: number };
 

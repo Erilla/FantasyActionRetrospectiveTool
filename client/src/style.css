@@ -179,3 +179,11 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .moodbars { display: grid; gap: 4px; }
 .moodbar { display: grid; grid-template-columns: 64px 1fr 24px; gap: 8px; align-items: center; font-size: 12px; }
 .moodbar b { height: 10px; min-width: 2px; border: 1px solid var(--line); display: block; }
+
+/* tavern tales: awards in the chronicle */
+.awards ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.awards li { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px; background: #fff6dc; border: 1px solid #d9b877; padding: 5px 8px; font-size: 12px; }
+.stats { margin: 0 0 10px; font-size: 12px; }
+.stats table { border-collapse: collapse; margin-top: 6px; display: block; overflow-x: auto; }
+.stats th, .stats td { border: 1px solid #d9b877; padding: 3px 6px; text-align: right; white-space: nowrap; }
+.stats th:first-child, .stats td:first-child { text-align: left; }

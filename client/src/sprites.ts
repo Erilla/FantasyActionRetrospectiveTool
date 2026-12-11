@@ -654,50 +654,77 @@ export const boardSprite = () => sprite('board', 68, 46, (g) => {
   r('#5b2412', 0, 12, 68, 1);
 });
 
-/** A timber tavern with a shingled roof, shuttered windows and a hanging sign. */
-export const tavernSprite = () => sprite('tavern', 132, 108, (g) => {
-  const r = rect(g), rnd = seeded(21);
-  // chimney
-  r('#9a94a0', 94, 2, 13, 24); r('#6e6875', 92, 0, 17, 3); r('#b3adb9', 92, 0, 17, 1);
-  for (let y = 5; y < 24; y += 4) { r('#6e6875', 94, y, 13, 1); for (let x = 96 + ((y % 8) ? 0 : 3); x < 107; x += 6) r('#6e6875', x, y - 3, 1, 3); }
-  // walls
-  r('#f0c078', 6, 56, 120, 43);
-  for (let x = 12; x < 126; x += 6) { r('#d19a4c', x, 56, 1, 43); r('#f8d898', x + 1, 56, 1, 43); }
-  for (let i = 0; i < 70; i++) r('#d19a4c', 8 + rnd() * 116, 58 + rnd() * 40, 1, 2 + rnd() * 3);
-  r('#c98f45', 6, 56, 120, 4); r('#b07a38', 6, 56, 120, 2);
-  for (const x of [6, 122]) { r('#8a3b1e', x, 56, 5, 43); r('#b5552a', x, 56, 1, 43); r('#5b2412', x + 4, 56, 1, 43); }
-  r('#8a3b1e', 6, 95, 120, 4); r('#b5552a', 6, 95, 120, 1);
-  // foundation
-  r('#8d8794', 4, 99, 124, 9); r('#b3adb9', 4, 99, 124, 1);
-  for (let y = 102; y < 108; y += 3) { r('#6e6875', 4, y, 124, 1); for (let x = 6 + ((y % 2) * 5); x < 128; x += 10) r('#6e6875', x, y - 2, 1, 2); }
-  // roof
-  for (let y = 12; y < 56; y++) {
-    const inset = Math.round((56 - y) * 0.42), row = Math.floor((y - 12) / 6), line = (y - 12) % 6;
-    r(line === 5 ? '#7a2a1c' : line === 0 ? '#e0694a' : row % 2 ? '#b53f28' : '#c4472e', inset, y, 132 - inset * 2, 1);
-    if (line > 0 && line < 5) for (let x = inset + 2 + ((row % 2) * 4); x < 132 - inset; x += 8) r('#8a2f1f', x, y, 1, 1);
+/** The tavern's back bar: a plank wall of shelves and kegs under a striped awning, with a stove pipe and a tankard sign. */
+export const backBarSprite = () => sprite('backbar', 136, 64, (g) => {
+  const r = rect(g), rnd = seeded(31);
+  // stove pipe (the smoke rises from its top, at x 100..106)
+  r('#3b3442', 100, 0, 7, 30); r('#5a5266', 100, 0, 2, 30); r('#2a2430', 98, 0, 11, 3);
+  // back wall of dark planks
+  r('#6b4423', 4, 26, 128, 38);
+  for (let x = 4; x < 132; x += 8) { r('#5b3a1e', x, 26, 1, 38); r('#8a5a2e', x + 1, 26, 1, 38); }
+  // shelves of bottles and tankards
+  for (const sy of [36, 48]) {
+    r('#a8743c', 8, sy, 120, 2); r('#5b3a1e', 8, sy + 2, 120, 1);
+    for (let x = 10; x < 124; x += 5 + Math.floor(rnd() * 3)) {
+      const kind = rnd();
+      if (kind < 0.45) { const c = ['#2f8a3a', '#7a2a1c', '#3f6fb8', '#b9770e'][Math.floor(rnd() * 4)]; r(c, x, sy - 7, 3, 7); r(c, x + 1, sy - 9, 1, 2); r('#ffffff', x, sy - 6, 1, 2); }
+      else if (kind < 0.8) { r('#d9b877', x, sy - 5, 4, 5); r('#fff6dc', x, sy - 6, 4, 1); r('#8a5a2e', x + 4, sy - 4, 1, 3); }
+    }
   }
-  for (let i = 0; i < 60; i++) { const y = 14 + rnd() * 40, inset = (56 - y) * 0.42 + 2; r(rnd() < 0.5 ? '#d8573a' : '#a83a25', inset + rnd() * (128 - inset * 2), y, 2, 1); }
-  r('#8a2f1f', 18, 9, 96, 3); r('#e0694a', 18, 9, 96, 1);
-  r('#5b2412', 0, 56, 132, 3); r('#8a3b1e', 0, 55, 132, 1);
-  // door
-  r('#b5824a', 52, 99, 28, 6); r('#d9a066', 52, 99, 28, 1); r('#8a5a2e', 52, 102, 28, 1); r('#8a5a2e', 54, 105, 24, 3); r('#b5824a', 54, 105, 24, 1);
-  r('#5b2412', 56, 66, 20, 33); r('#c4472e', 58, 68, 16, 31); r('#e0694a', 58, 68, 1, 31);
-  r('#a83a25', 60, 80, 12, 7); r('#a83a25', 60, 89, 12, 8); r('#7a2a1c', 60, 86, 12, 1); r('#7a2a1c', 60, 96, 12, 1);
-  r('#5b2412', 60, 70, 12, 8); r('#9fd6f0', 61, 71, 10, 6); r('#dff4fb', 62, 72, 3, 2); r('#5b2412', 65, 71, 1, 6);
-  r(GOLD, 71, 87, 2, 2); r('#fff6c0', 71, 87, 1, 1);
-  // windows with shutters and flower boxes
-  for (const x of [20, 92]) {
-    r('#8a3b1e', x - 1, 65, 22, 20); r('#fff2cc', x, 66, 20, 18); r('#8fd0ee', x + 1, 67, 18, 16);
-    r('#bfe6f5', x + 2, 68, 6, 3); r('#dff4fb', x + 3, 69, 2, 5); r('#6fb8dd', x + 11, 76, 7, 6);
-    r('#fff2cc', x + 9, 67, 2, 16); r('#fff2cc', x + 1, 74, 18, 2);
-    for (const sx of [x - 7, x + 21]) { r('#c4472e', sx, 65, 6, 20); r('#e0694a', sx, 65, 1, 20); for (let y = 67; y < 84; y += 3) r('#7a2a1c', sx + 1, y, 4, 1); r('#7a2a1c', sx + 5, 65, 1, 20); }
-    r('#8a5a2e', x - 2, 86, 24, 4); r('#a8743c', x - 2, 86, 24, 1);
-    for (let i = 0; i < 7; i++) { r('#3fae3a', x - 1 + i * 3.3, 84, 2, 2); r(['#ff6b8b', '#ffd54a', '#ffffff'][i % 3], x - 1 + i * 3.3, 83, 2, 1); }
+  // two kegs on their sides
+  for (const kx of [18, 104]) { disc(g, kx, 58, 7, 6, '#8a5a2e'); disc(g, kx, 58, 5, 4, '#b5824a'); r('#3b3442', kx - 7, 55, 14, 1); r('#3b3442', kx - 7, 61, 14, 1); r('#c0c0c8', kx - 1, 57, 2, 2); }
+  // striped awning
+  for (let y = 12; y < 28; y++) {
+    const inset = Math.round((28 - y) * 0.5);
+    for (let x = inset; x < 136 - inset; x++) r(Math.floor((x - inset) / 8) % 2 ? '#fff2cc' : '#c4472e', x, y, 1, 1);
   }
-  // hanging sign and lantern
-  r('#3b3442', 42, 62, 12, 1); r('#3b3442', 44, 63, 1, 2); r('#3b3442', 51, 63, 1, 2);
-  r('#8a5a2e', 42, 65, 12, 10); r('#d9b877', 43, 66, 10, 8); r('#a8642a', 45, 68, 4, 5); r('#ffffff', 45, 67, 4, 2); r('#a8642a', 49, 69, 2, 3); r('#d9b877', 49, 70, 1, 1);
-  r('#3b3442', 79, 70, 5, 8); r('#ffe58a', 80, 72, 3, 5); r('#fff6c0', 80, 72, 1, 2);
-  // ivy
-  for (let i = 0; i < 46; i++) { const y = 58 + rnd() * 34; r(rnd() < 0.5 ? '#2f8a35' : '#4aa63f', 110 + rnd() * (16 - (y - 58) * 0.2), y, 2, 2); }
+  for (let x = 0; x < 136; x += 8) { r('#c4472e', x, 28, 4, 3); r('#fff2cc', x + 4, 28, 4, 3); r('#7a2a1c', x, 30, 8, 1); }
+  r('#7a2a1c', 6, 11, 124, 1);
+  // a hanging sign with a frothy tankard
+  r('#3b3442', 58, 31, 1, 4); r('#3b3442', 77, 31, 1, 4);
+  r('#5b3a1e', 54, 34, 28, 16); r('#d9a066', 55, 35, 26, 14); r('#b5824a', 55, 48, 26, 1);
+  r('#e8a820', 62, 39, 9, 9); r('#ffd54a', 63, 40, 3, 7); r('#b9770e', 69, 40, 2, 8);
+  disc(g, 66, 39, 5.5, 2.5, '#ffffff'); r('#fff6dc', 62, 37, 3, 2); r('#ffffff', 68, 36, 2, 2);
+  r('#8a5a2e', 71, 41, 3, 1); r('#8a5a2e', 73, 41, 1, 5); r('#8a5a2e', 71, 45, 3, 1);
+  // hanging lanterns
+  for (const lx of [20, 116]) { r('#3b3442', lx, 31, 1, 3); r('#3b3442', lx - 3, 34, 7, 8); r('#ffe58a', lx - 2, 36, 5, 5); r('#fff6c0', lx - 1, 37, 2, 2); }
+});
+
+/** The bar counter, with brass beer taps along the top. */
+export const counterSprite = () => sprite('counter', 100, 26, (g) => {
+  const r = rect(g);
+  r('#8a5a2e', 0, 6, 100, 20); r('#a8743c', 0, 6, 100, 3); r('#c9965a', 0, 6, 100, 1); r('#5b3a1e', 0, 24, 100, 2);
+  for (let x = 6; x < 96; x += 12) { r('#6b4423', x, 12, 1, 12); r('#b5824a', x + 1, 12, 1, 12); }
+  for (const tx of [30, 46, 62]) { r('#c99a2e', tx, 0, 3, 7); r('#ffe58a', tx, 0, 1, 7); r('#3b3442', tx - 1, 0, 5, 1); r('#e0455a', tx, -1 + 1, 3, 1); }
+  for (const [mx, full] of [[12, 1], [80, 0], [88, 1]] as [number, number][]) { r('#d9b877', mx, 1, 5, 6); if (full) r('#ffffff', mx, 0, 5, 2); r('#8a5a2e', mx + 5, 2, 1, 3); }
+});
+
+/** The barkeep: a stout fellow with a moustache and an apron. */
+export const barkeepSprite = () => sprite('barkeep', 16, 24, (g) => {
+  const r = rect(g);
+  r('#3f6fb8', 3, 11, 10, 9); r('#ffffff', 5, 12, 6, 10); r('#d9d3c8', 5, 20, 6, 2);
+  r('#f0c8a0', 1, 12, 2, 6); r('#f0c8a0', 13, 12, 2, 6);
+  r('#f0c8a0', 4, 2, 8, 9); r('#d9a880', 4, 9, 8, 2); r(INK, 6, 5, 1, 2); r(INK, 9, 5, 1, 2);
+  r('#6b4423', 5, 8, 6, 2); r('#6b4423', 4, 9, 1, 1); r('#6b4423', 11, 9, 1, 1);
+  r('#e0a080', 7, 6, 2, 2); r('#8a5a2e', 4, 1, 8, 2); r('#8a5a2e', 3, 2, 1, 3); r('#8a5a2e', 12, 2, 1, 3);
+});
+
+/** A round tavern table with a couple of tankards on it. */
+export const tableSprite = () => sprite('table', 20, 18, (g) => {
+  const r = rect(g);
+  r('#5b3a1e', 9, 8, 2, 10); r('#5b3a1e', 5, 16, 10, 2);
+  disc(g, 10, 6, 10, 5, '#8a5a2e'); disc(g, 10, 5.5, 9, 4, '#b5824a'); r('#d9a066', 4, 3, 8, 1);
+  for (const mx of [5, 12]) { r('#d9b877', mx, 1, 4, 5); r('#ffffff', mx, 0, 4, 2); r('#8a5a2e', mx + 4, 2, 1, 2); }
+});
+
+export const stoolSprite = () => sprite('stool', 8, 9, (g) => {
+  const r = rect(g);
+  r('#6b4423', 1, 4, 1, 5); r('#6b4423', 6, 4, 1, 5); disc(g, 4, 3, 4, 2, '#8a5a2e'); r('#b5824a', 2, 2, 4, 1);
+});
+
+/** A wooden post with a lantern; string lights hang between the two. */
+export const postSprite = () => sprite('post', 10, 30, (g) => {
+  const r = rect(g);
+  r('#6b4423', 4, 4, 3, 26); r('#8a5a2e', 4, 4, 1, 26); r('#5b3a1e', 2, 28, 7, 2);
+  r('#3b3442', 1, 8, 8, 8); r('#ffe58a', 2, 10, 6, 5); r('#fff6c0', 3, 11, 3, 2); r('#3b3442', 3, 6, 4, 2);
 });

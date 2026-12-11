@@ -57,9 +57,21 @@ and hears what you do.
 - **Notice board** on the quest plaza: read the quest log and tick quests off.
 - **Training dummy** west of the arena: practise your class attack (E or SPACE).
 - **Lamp posts** around the square: light them all for a surprise.
+- **The Foaming Tankard**, an open-air tavern yard west of the square: order a
+  beer at the bar. While you hold it, SPACE (or E out in the open) takes a sip;
+  stand close to another hero with a beer to raise a toast. A tankard holds
+  five sips and goes flat after a minute.
+- **Trees and rocks**: E or SPACE beside one to chop or mine it. Ten blows fell
+  a tree (leaving a stump and logs) or break a rock, sometimes with a gem.
+  Everyone sees it and can walk through the gap; the forest grows back when
+  the next sprint begins. The border forest can't be cut.
 - **Campfire**: toss on a log. **Pond**: skip a stone (and mind the duck).
-- **Cottage**: knock on the door. **Farm**: pick a ripe vegetable.
+  **Farm**: pick a ripe vegetable.
 - Mushrooms, reeds and crops rustle as you pass, and fireflies scatter.
+
+The Chronicle ends with **Tavern Tales**: playful awards for the sprint's play
+(Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with every
+hero's numbers beneath. They reset when the next sprint begins.
 
 ## Running it
 
@@ -89,6 +101,8 @@ live in that process's memory.
 - `server/index.ts`: a small Node server that serves the built client and
   relays the game over one WebSocket (`/ws`).
 - `shared/types.ts`: the message protocol and game constants (coin limits and values).
+- `shared/map.ts`: the realm's map, generated the same way in the browser and on
+  the server, so the server can check what a hero is chopping.
 
 Realms are saved as JSON files in `data/` (override with `DATA_DIR`), so cards,
 quests and XP survive a restart. There are no accounts: a hero is identified by

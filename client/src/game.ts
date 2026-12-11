@@ -1,10 +1,11 @@
-import type { CardKind, CardView, Fx, HeroClass } from '../../shared/types';
+import { BEER_SIPS, type CardKind, type CardView, type Fx, type HeroClass } from '../../shared/types';
 import { G } from './state';
 import { groupsOf } from './ui';
 import { footstep, sfx } from './audio';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash, lampSprite } from './sprites';
+import { FELL_HITS, MW as MAP_W, choppable, felled } from '../../shared/map';
 import {
-  BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
+  BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
   type Prop, type Spot, type Zone,
 } from './world';
 
@@ -59,6 +60,11 @@ let spot: Spot | null = null;
 // World toys: when each started, so they can animate for a while afterwards.
 let fireUntil = 0, gongAt = -9, dummyAt = -9, lastTrain = 0;
 const swayAt = new Map<Prop, number>();
+let barkeepAt = -9;
+/** Trees and rocks: when each was last struck, and when a felled one started to topple. */
+const struck = new Map<number, number>();
+const falling = new Map<number, number>();
+let felledFrom: Record<string, number> | null = null;
 /** Crops picked recently, by index, and when they grow back. */
 const picked = new Map<number, number>();
 const stones: Stone[] = [];
@@ -162,6 +168,24 @@ export function interact() {
   if (spot) useSpot(spot);
   else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
   else if (zone?.id === 'arena') attack();
+  else if (myBeer()) sip();
+}
+
+/** Sips left in the tankard a hero holds. */
+const beerOf = (id: number) => G.room?.players.find((p) => p.id === id)?.beer ?? 0;
+const myBeer = () => (G.room ? beerOf(G.room.you.id) : 0);
+let lastSip = 0, lastChop = 0;
+function sip() {
+  const now = performance.now();
+  if (now - lastSip < 500) return;
+  lastSip = now;
+  G.send({ t: 'poke', what: 'sip' });
+}
+function chop(i: number) {
+  const now = performance.now();
+  if (now - lastChop < 300) return;
+  lastChop = now;
+  G.send({ t: 'chop', i });
 }
 
 function useSpot(s: Spot) {
@@ -173,7 +197,9 @@ function useSpot(s: Spot) {
     case 'crop': return G.send({ t: 'poke', what: 'harvest', i: s.i ?? 0 });
     case 'fire': return G.send({ t: 'poke', what: 'fire' });
     case 'pond': return G.send({ t: 'poke', what: 'stone' });
-    case 'knock': return G.send({ t: 'poke', what: 'knock' });
+    case 'bar': return G.send({ t: 'poke', what: 'beer' });
+    case 'cheers': return G.send({ t: 'poke', what: 'cheers' });
+    case 'chop': return chop(s.i ?? 0);
     case 'gong': return G.send({ t: 'poke', what: 'gong' });
   }
 }
@@ -188,7 +214,14 @@ function train() {
 
 export function attack() {
   const room = G.room;
-  if (spot?.id === 'dummy' && !(room?.phase === 'adventure' && room.topicId && nearBoss())) return train();
+  const fighting = room?.phase === 'adventure' && !!room.topicId && nearBoss();
+  if (!fighting) {
+    // Away from the arena, SPACE trains on the dummy, chops and mines, toasts, or sips your beer.
+    if (spot?.id === 'dummy') return train();
+    if (spot?.id === 'chop') return chop(spot.i ?? 0);
+    if (spot?.id === 'cheers') return G.send({ t: 'poke', what: 'cheers' });
+    if (myBeer() && zone?.id !== 'arena') return sip();
+  }
   if (!room || room.phase !== 'adventure' || !room.topicId) return;
   const now = performance.now();
   if (now - lastAttack < 350) return;
@@ -255,6 +288,32 @@ export function onFx(fx: Fx) {
     case 'poke':
       poked(fx.by, fx.what, fx.i ?? 0, fx.v ?? 0);
       break;
+    case 'chop': {
+      const hero = heroPos(fx.by);
+      const tx = (fx.i % MAP_W) * T + 8, ty = Math.floor(fx.i / MAP_W) * T + 14;
+      const kind = choppable(fx.i);
+      if (hero) {
+        hero.swing = 0.3;
+        hero.dir = Math.abs(tx - hero.x) > Math.abs(ty - 6 - hero.y) ? (tx < hero.x ? 1 : 2) : ty - 6 < hero.y ? 3 : 0;
+      }
+      struck.set(fx.i, clock);
+      if (kind === 'tree') {
+        burst(tx, ty - 10, ['#3fae3a', '#2f8a35', '#c9965a', '#8a5a2e'], 8, 50);
+        sfx.chop();
+      } else {
+        burst(tx, ty - 6, ['#b3adb9', '#8d8794', '#ffe14a', '#ffffff'], 8, 60);
+        sfx.mine();
+      }
+      if (fx.gem && hero) floaters.push({ x: hero.x, y: hero.y - 34, text: '💎', colour: '#ffffff', life: 1.6 });
+      if (fx.done) {
+        falling.set(fx.i, clock);
+        felled.add(fx.i);
+        if (kind === 'tree') { sfx.fell(); shake = Math.max(shake, 0.2); }
+        else { burst(tx, ty - 6, ['#b3adb9', '#8d8794', '#6e6875'], 24, 90); sfx.crumble(); }
+        hooks.toast(kind === 'tree' ? 'Timber!' : 'The rock breaks apart!');
+      }
+      break;
+    }
     case 'aglow':
       for (let i = 0; i < 9; i++) fireworks.push({ at: clock + i * 0.28, x: 21 * T + Math.random() * 6 * T, y: 17 * T + Math.random() * 3 * T });
       sfx.aglow();
@@ -283,11 +342,29 @@ function poked(by: number, what: string, i: number, v: number) {
       sfx.skip();
       break;
     }
-    case 'knock':
-      for (let k = 0; k < 26; k++) particles.push({ x: CHIMNEY.x + Math.random() * 8, y: CHIMNEY.y - Math.random() * 4, vx: (Math.random() - 0.3) * 18, vy: -14 - Math.random() * 22, colour: Math.random() < 0.5 ? '#f0ece4' : '#c8c2b6', life: 1.4 + Math.random(), float: true });
-      if (hero) floaters.push({ x: hero.x, y: hero.y - 30, text: 'Knock knock!', colour: '#ffffff', life: 1.2 });
-      sfx.knock();
+    case 'beer':
+      if (hero) floaters.push({ x: hero.x, y: hero.y - 32, text: '🍺', colour: '#ffffff', life: 1.2 });
+      barkeepAt = clock;
+      sfx.pour();
       break;
+    case 'sip':
+      if (hero) {
+        const [mx, my] = mugAt(hero);
+        for (let k = 0; k < 5; k++) particles.push({ x: mx + Math.random() * 4 - 2, y: my - 3, vx: Math.random() * 16 - 8, vy: -14 - Math.random() * 10, colour: '#ffffff', life: 0.5, float: true });
+        if (v) floaters.push({ x: hero.x + 6, y: hero.y - 30, text: 'hic!', colour: '#ffd0e0', life: 1 });
+        else if (i === 0) floaters.push({ x: hero.x, y: hero.y - 30, text: 'Ahh!', colour: '#ffec70', life: 1 });
+      }
+      sfx.gulp();
+      if (v) setTimeout(sfx.hic, 350);
+      break;
+    case 'cheers': {
+      const mate = heroPos(i);
+      for (const h of [hero, mate]) if (h) { h.swing = 0.3; floaters.push({ x: h.x, y: h.y - 32, text: 'Cheers!', colour: '#ffec70', life: 1.4 }); }
+      const cx = hero && mate ? (hero.x + mate.x) / 2 : hero?.x ?? 0, cy = (hero && mate ? (hero.y + mate.y) / 2 : hero?.y ?? 0) - 16;
+      burst(cx, cy, ['#ffffff', '#fff6dc', '#ffd54a'], 16, 60);
+      sfx.clink();
+      break;
+    }
     case 'gong':
       gongAt = clock;
       shake = Math.max(shake, 0.25);
@@ -418,9 +495,18 @@ function update(dt: number) {
   moveFlies(dt);
   rustle();
 
+  // keep the felled trees and rocks in step with the realm
+  const room = G.room;
+  if (room && room.felled !== felledFrom) {
+    felledFrom = room.felled;
+    const gone = new Set(Object.entries(room.felled).filter(([, n]) => n >= FELL_HITS).map(([i]) => Number(i)));
+    for (const i of felled) if (!gone.has(i)) felled.delete(i);
+    for (const i of gone) felled.add(i);
+  }
+
   const z = zoneAt(me.x, me.y);
   const s = spotAt();
-  if (z !== zone || s?.id !== spot?.id || s?.i !== spot?.i) { zone = z; spot = s; hooks.onZone(z, s); }
+  if (z !== zone || s?.id !== spot?.id || s?.i !== spot?.i || s?.verb !== spot?.verb) { zone = z; spot = s; hooks.onZone(z, s); }
 }
 
 const STONE_TIME = 1.1;
@@ -428,6 +514,10 @@ const STONE_TIME = 1.1;
 /** The nearest thing within reach that E would act on. */
 function spotAt(): Spot | null {
   let best: Spot | null = null, bestD = Infinity;
+  // Two heroes with beers close together can raise a toast.
+  if (myBeer() && G.room?.players.some((p) => p.id !== G.room!.you.id && p.beer && (() => { const h = remotes.get(p.id); return !!h && Math.hypot(h.x - me.x, h.y - me.y) < 36; })())) {
+    return { id: 'cheers', x: me.x, y: me.y, r: 36, verb: 'raise a toast: Cheers!' };
+  }
   for (const s of SPOTS) {
     const d = Math.hypot(me.x - s.x, me.y - s.y);
     if (d < s.r && d < bestD) { best = s; bestD = d; }
@@ -437,7 +527,32 @@ function spotAt(): Spot | null {
     const d = Math.hypot(me.x - c.x, me.y - c.y);
     if (d < 12 && d < bestD && !picked.has(i)) { best = { id: 'crop', x: c.x, y: c.y, r: 12, verb: 'pick a vegetable', i }; bestD = d; }
   });
+  if (best) return best;
+  // the tree or rock right beside the hero
+  const hx = Math.floor(me.x / T), hy = Math.floor(me.y / T);
+  for (let ty = hy - 1; ty <= hy + 1; ty++) {
+    for (let tx = hx - 1; tx <= hx + 1; tx++) {
+      const i = ty * MAP_W + tx;
+      const kind = choppable(i);
+      if (!kind || felled.has(i)) continue;
+      const d = Math.hypot(me.x - (tx * T + 8), me.y - (ty * T + 8));
+      if (d < 22 && d < bestD) { best = { id: 'chop', x: tx * T + 8, y: ty * T + 8, r: 22, verb: kind === 'tree' ? 'chop the tree' : 'mine the rock', i }; bestD = d; }
+    }
+  }
   return best;
+}
+
+/** Where a hero holds their tankard. */
+function mugAt(h: { x: number; y: number; dir: number }): [number, number] {
+  return [h.x + (h.dir === 1 ? -7 : 7), h.y - 11];
+}
+
+function drawMug(x: number, y: number, sips: number) {
+  rect(INK, x - 3, y - 6, 7, 8); rect('#d9b877', x - 2, y - 5, 5, 6);
+  const full = Math.round((sips / BEER_SIPS) * 4);
+  if (full) rect('#e8a820', x - 2, y + 1 - full, 5, full);
+  if (full >= 3) { rect('#ffffff', x - 3, y - 7, 7, 2); rect('#ffffff', x - 2, y - 8, 3, 1); }
+  rect(INK, x + 4, y - 4, 2, 1); rect(INK, x + 5, y - 4, 1, 4); rect(INK, x + 4, y - 1, 2, 1);
 }
 
 function moveDuck(dt: number) {
@@ -650,6 +765,7 @@ function render() {
 
   for (const p of props) {
     if (p.x < camX - 24 || p.x > camX + vw + 24 || p.y < camY - 4 || p.y > camY + vh + 52) continue;
+    if (p.tile !== undefined && (struck.has(p.tile) || felled.has(p.tile))) { sprites.push({ y: p.y, draw: () => drawStruck(p) }); continue; }
     if (!p.sway) { sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x, p.y) }); continue; }
     if (p.sway === 'crop' && p.i !== undefined && picked.has(p.i)) continue;
     if (p.sway === 'lamp') {
@@ -661,8 +777,8 @@ function render() {
       continue;
     }
     // things that were brushed, struck or rung wobble for a moment
-    const since = clock - (p.sway === 'gong' ? gongAt : p.sway === 'dummy' ? dummyAt : swayAt.get(p) ?? -9);
-    const amp = p.sway === 'gong' ? 1.6 : p.sway === 'dummy' ? 2 : 1.4;
+    const since = clock - (p.sway === 'gong' ? gongAt : p.sway === 'dummy' ? dummyAt : p.sway === 'barkeep' ? barkeepAt : swayAt.get(p) ?? -9);
+    const amp = p.sway === 'gong' ? 1.6 : p.sway === 'dummy' ? 2 : p.sway === 'barkeep' ? 1 : 1.4;
     const off = since < 1 ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
     sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x + off, p.y) });
   }
@@ -752,7 +868,13 @@ function render() {
       const { x, y, dir, moving, swing } = pos;
       const hop = swing > 0 && topic?.kind === 'treasure' ? Math.round(Math.sin((swing / 0.3) * Math.PI) * 5) : 0;
       const seed = hash(p.name);
-      sprites.push({ y, draw: () => drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed) });
+      const beer = p.beer;
+      sprites.push({ y, draw: () => {
+        const [mx, my] = mugAt({ x, y: y - hop, dir });
+        if (beer && dir === 3) drawMug(mx, my, beer);
+        drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed);
+        if (beer && dir !== 3) drawMug(mx, my - (swing > 0 ? 4 : 0), beer);
+      } });
       labels.push({ x, y: y - 31, text: `${p.name} Lv${p.level}`, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff' });
       const em = emotes.get(p.id);
       if (em) labels.push({ x, y: y - 41, text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
@@ -784,6 +906,22 @@ function render() {
     g.fillStyle = 'rgba(220,255,140,.28)'; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
     g.fillStyle = '#eaff8a'; g.fillRect(Math.round(x), Math.round(y), 1, 1);
   }
+  // string lights over the tavern yard
+  const lx0 = TAVERN.x0 * T + 8, lx1 = TAVERN.x1 * T + 8, front = TAVERN.y1 * T - 8, back = TAVERN.y0 * T - 34;
+  for (const [ax, ay, bx, by, sag] of [[lx0, front, lx1, front, 8], [lx0 - 10, back, lx0, front, 4], [lx1 + 10, back, lx1, front, 4]] as const) {
+    let px = ax, py = ay;
+    for (let k = 1; k <= 24; k++) {
+      const t = k / 24, x = ax + (bx - ax) * t, y = ay + (by - ay) * t + Math.sin(t * Math.PI) * sag;
+      g.strokeStyle = '#3b3442'; g.lineWidth = 1; g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke();
+      if (k % 3 === 0) {
+        const c = ['#ffe58a', '#ff9ec0', '#9ad8ff', '#b8f08a'][(k / 3) % 4];
+        g.globalAlpha = 0.7 + 0.3 * Math.sin(clock * 2 + k);
+        rect(c, x - 1, y, 2, 2);
+        g.globalAlpha = 1;
+      }
+      px = x; py = y;
+    }
+  }
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
   for (const p of particles) { g.fillStyle = p.colour; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
@@ -807,6 +945,36 @@ function render() {
 
   if (tip) drawTip(tip);
   placeTopicCard(topic);
+}
+
+/** A tree or rock that has been struck: it shakes, a felled tree topples, and what is left is a stump with logs or rubble. */
+function drawStruck(p: Prop) {
+  const i = p.tile!;
+  const tree = choppable(i) === 'tree';
+  const since = clock - (struck.get(i) ?? -9);
+  const off = since < 0.4 ? Math.round(Math.sin(since * 40) * 1.5 * (1 - since / 0.4)) : 0;
+  if (!felled.has(i)) { blit(g, p.img, p.x + off, p.y); return; }
+  const fall = clock - (falling.get(i) ?? -9);
+  if (tree) {
+    // stump and logs
+    const x = Math.round(p.x), y = Math.round(p.y);
+    rect(INK, x - 5, y - 6, 10, 7); rect('#8a5a2e', x - 4, y - 5, 8, 5); rect('#d9b877', x - 4, y - 6, 8, 2); rect('#b98a4a', x - 2, y - 6, 3, 1);
+    for (const [lx, ly] of [[-11, -1], [7, 0], [-3, 4]]) { rect(INK, x + lx - 1, y + ly - 3, 9, 4); rect('#8a5a2e', x + lx, y + ly - 2, 7, 2); rect('#d9b877', x + lx + 6, y + ly - 2, 1, 2); }
+    if (fall < 0.8) {
+      // the tree topples away from the stump
+      const a = Math.min(1, fall / 0.6) ** 2 * (Math.PI / 2) * (i % 2 ? 1 : -1);
+      g.save();
+      g.globalAlpha = Math.max(0, 1 - Math.max(0, fall - 0.6) * 5);
+      g.translate(p.x, p.y - 4);
+      g.rotate(a);
+      g.drawImage(p.img, -Math.round(p.img.width / 2), -p.img.height + 5);
+      g.restore();
+    }
+  } else {
+    const x = Math.round(p.x), y = Math.round(p.y);
+    for (const [rx, ry, w] of [[-6, -2, 4], [-1, -1, 5], [4, -3, 3], [-3, 1, 3], [3, 1, 4]]) { rect(INK, x + rx - 1, y + ry - 1, w + 2, 4); rect('#a39eab', x + rx, y + ry, w, 2); rect('#d6d0dc', x + rx, y + ry, w - 1, 1); }
+    if (fall < 0.3) { g.globalAlpha = 1 - fall / 0.3; blit(g, p.img, p.x + off, p.y); g.globalAlpha = 1; }
+  }
 }
 
 /** A little white duck, `dir` -1 facing left and 1 facing right. */

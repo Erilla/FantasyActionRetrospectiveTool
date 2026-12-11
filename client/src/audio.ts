@@ -68,7 +68,7 @@ export function footstep() {
 }
 
 let hissBuf: AudioBuffer | null = null;
-/** A burst of filtered noise: crackles, splashes, puffs and knocks. */
+/** A burst of filtered noise: crackles, splashes, puffs and pours. */
 function hiss(at: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'lowpass') {
   const a = audio();
   if (!a) return;
@@ -94,7 +94,14 @@ const ambient = (fn: () => void) => () => { if (settings.sfx && unlocked()) fn()
 export const sfx = {
   crackle: play(() => { hiss(0, 0.5, 0.12, 900); for (let i = 0; i < 9; i++) hiss(0.05 + Math.random() * 1.2, 0.03, 0.1, 2500, 'highpass'); tone(80, 0, 0.4, 'triangle', 0.05, 50); }),
   skip: play(() => { for (const [at, f] of [[0.5, 900], [0.75, 1100], [0.95, 1300]]) { tone(f, at, 0.08, 'sine', 0.06, f * 0.5); hiss(at, 0.08, 0.05, 1500); } tone(300, 1.2, 0.18, 'sine', 0.05, 120); }),
-  knock: play(() => { for (const at of [0, 0.16, 0.32]) { tone(140, at, 0.08, 'triangle', 0.14, 70); hiss(at, 0.04, 0.08, 600); } }),
+  pour: play(() => { hiss(0, 0.7, 0.06, 900, 'bandpass'); tone(300, 0.05, 0.6, 'sine', 0.02, 700); tone(1400, 0.75, 0.06, 'triangle', 0.03); }),
+  gulp: play(() => { tone(220, 0, 0.09, 'sine', 0.09, 120); tone(200, 0.14, 0.09, 'sine', 0.08, 110); }),
+  hic: play(() => tone(520, 0, 0.07, 'square', 0.04, 900)),
+  clink: play(() => { tone(2093, 0, 0.25, 'triangle', 0.05); tone(2637, 0.01, 0.3, 'sine', 0.04); hiss(0, 0.05, 0.04, 4000, 'highpass'); }),
+  chop: play(() => { tone(180, 0, 0.07, 'triangle', 0.12, 90); hiss(0, 0.05, 0.08, 900); }),
+  mine: play(() => { tone(1500, 0, 0.08, 'square', 0.04, 1100); hiss(0, 0.06, 0.07, 3000, 'highpass'); }),
+  fell: play(() => { hiss(0, 0.9, 0.1, 500); tone(90, 0.55, 0.4, 'triangle', 0.14, 40); for (let i = 0; i < 6; i++) hiss(0.05 + i * 0.08, 0.04, 0.05, 2500, 'highpass'); }),
+  crumble: play(() => { hiss(0, 0.5, 0.1, 1200); tone(120, 0, 0.3, 'triangle', 0.08, 60); }),
   gong: play(() => { for (const [f, v] of [[110, 0.09], [165, 0.05], [233, 0.035], [311, 0.02]]) tone(f, 0, 2.6, 'sine', v, f * 0.97); hiss(0, 0.15, 0.06, 1200); }),
   pluck: play(() => { hiss(0, 0.08, 0.08, 1800); tone(520, 0.04, 0.08, 'triangle', 0.06, 900); }),
   splash: play(() => { hiss(0.12, 0.35, 0.1, 1400); tone(600, 0.1, 0.12, 'sine', 0.05, 180); }),

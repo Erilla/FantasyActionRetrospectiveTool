@@ -1,7 +1,8 @@
 import {
   ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PARTY, PHASES, levelOf, xpForLevel,
-  type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView,
+  type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView, type StatKey,
 } from '../../shared/types';
+import { FELL_HITS } from '../../shared/map';
 import { G } from './state';
 import { applyMusic, settings, toggle } from './audio';
 import type { Spot, Zone } from './world';
@@ -70,9 +71,18 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null) {
   promptAt = { zone, spot };
   const el = $('prompt');
   const room = G.room;
+  const beer = room?.players.find((p) => p.id === room.you.id)?.beer ?? 0;
   if (spot && room) {
-    const verb = spot.id === 'lamp' && room.lamps[spot.i ?? 0] ? 'put out the lamp' : spot.verb;
-    el.textContent = `${spot.id === 'dummy' ? 'E or SPACE' : 'E'} — ${verb}`;
+    let verb = spot.id === 'lamp' && room.lamps[spot.i ?? 0] ? 'put out the lamp' : spot.verb;
+    if (spot.id === 'chop') verb += ` (${room.felled[spot.i ?? 0] ?? 0}/${FELL_HITS})`;
+    if (spot.id === 'bar' && beer) verb = 'order another beer';
+    const both = spot.id === 'dummy' || spot.id === 'chop' || spot.id === 'cheers';
+    el.textContent = `${both ? 'E or SPACE' : 'E'} — ${verb}`;
+    el.hidden = false;
+    return;
+  }
+  if (!zone && beer && room) {
+    el.textContent = `SPACE — sip your beer (${beer} left)`;
     el.hidden = false;
     return;
   }
@@ -253,6 +263,18 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
+/** Every hero's numbers for the sprint, for the curious. */
+function statTable(room: RoomView): HTMLElement | '' {
+  const heroes = Object.keys(room.stats).sort();
+  const keys = AWARDS.map((a) => a.key).filter((k) => heroes.some((n) => room.stats[n][k]));
+  if (!heroes.length || !keys.length) return '';
+  const label: Partial<Record<StatKey, string>> = { monsterDmg: 'Monster dmg', dummyDmg: 'Dummy dmg', bigHit: 'Best hit', treasureCheers: 'Cheered', distance: 'Walked' };
+  return h('details', { class: 'stats' }, h('summary', {}, 'Every hero\'s numbers'),
+    h('table', {},
+      h('tr', {}, h('th', {}, 'Hero'), ...keys.map((k) => h('th', {}, label[k] ?? k[0].toUpperCase() + k.slice(1)))),
+      ...heroes.map((n) => h('tr', {}, h('td', {}, n), ...keys.map((k) => h('td', {}, k === 'distance' ? metres(room.stats[n][k] ?? 0) : String(Math.round(room.stats[n][k] ?? 0))))))));
+}
+
 const questLog = (room: RoomView) => room.actions.length
   ? h('ul', { class: 'cards' }, ...room.actions.map((a) => actionRow(a, room)))
   : h('div', { class: 'empty' }, 'No quests pledged yet. Completing one earns its owner 50 XP.');
@@ -279,7 +301,11 @@ function renderPanel(room: RoomView) {
   if (!open || !listEl) return;
   if (open === 'chronicle') {
     const md = chronicle(room);
+    const won = awards(room);
     listEl.replaceChildren(
+      won.length ? h('div', { class: 'awards' }, h('h3', {}, 'Tavern Tales'),
+        h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, a.who), h('span', { class: 'dim' }, a.text))))) : '',
+      statTable(room),
       h('pre', { class: 'chronicle' }, md),
       h('div', { class: 'row', style: 'margin-top:10px' },
         h('button', { class: 'primary', onclick: () => navigator.clipboard.writeText(md).then(() => toast('Chronicle copied as Markdown'), () => toast('Could not copy; select the text instead')) }, 'Copy as Markdown')));
@@ -312,6 +338,41 @@ function renderPanel(room: RoomView) {
   if (cardForm) cardForm.hidden = room.phase !== 'gather';
 }
 
+/** Playful awards for what heroes got up to; an award nobody earned is left out. */
+const AWARDS: { key: StatKey; title: string; unit: (n: number) => string }[] = [
+  { key: 'beers', title: 'Thirstiest Hero', unit: (n) => `${n} beer${n === 1 ? '' : 's'}` },
+  { key: 'cheers', title: 'Life of the Party', unit: (n) => `${n} toast${n === 1 ? '' : 's'}` },
+  { key: 'monsterDmg', title: 'Monster Slayer', unit: (n) => `${n} damage` },
+  { key: 'kills', title: 'Finishing Blow', unit: (n) => `${n} monster${n === 1 ? '' : 's'} finished off` },
+  { key: 'bigHit', title: 'Mightiest Blow', unit: (n) => `${n} in one hit` },
+  { key: 'dummyDmg', title: "Dummy's Nemesis", unit: (n) => `${n} damage` },
+  { key: 'treasureCheers', title: 'Cheerleader', unit: (n) => `${n} cheer${n === 1 ? '' : 's'}` },
+  { key: 'trees', title: 'Lumberjack', unit: (n) => `${n} tree${n === 1 ? '' : 's'}` },
+  { key: 'rocks', title: 'Prospector', unit: (n) => `${n} rock${n === 1 ? '' : 's'}` },
+  { key: 'gems', title: 'Gem Hunter', unit: (n) => `${n} gem${n === 1 ? '' : 's'}` },
+  { key: 'logs', title: 'Firestarter', unit: (n) => `${n} log${n === 1 ? '' : 's'}` },
+  { key: 'stones', title: 'Stone Skipper', unit: (n) => `${n} stone${n === 1 ? '' : 's'}` },
+  { key: 'gongs', title: 'Bell Ringer', unit: (n) => `${n} gong${n === 1 ? '' : 's'}` },
+  { key: 'lamps', title: 'Lamplighter', unit: (n) => `${n} lamp${n === 1 ? '' : 's'} lit` },
+  { key: 'crops', title: 'Green Thumb', unit: (n) => `${n} vegetable${n === 1 ? '' : 's'}` },
+  { key: 'moods', title: 'Well Wisher', unit: (n) => `${n} mood stone${n === 1 ? '' : 's'}` },
+  { key: 'emotes', title: 'Chatterbox', unit: (n) => `${n} emote${n === 1 ? '' : 's'}` },
+  { key: 'distance', title: 'Wanderer', unit: (n) => metres(n) },
+];
+/** A tile of the map is a metre. */
+const metres = (px: number) => (px >= 16_000 ? `${(px / 16_000).toFixed(1)} km` : `${Math.round(px / 16)} m`);
+
+/** The hero with the highest number for each award (ties go to the first alphabetically). */
+export function awards(room: RoomView) {
+  const heroes = Object.keys(room.stats).sort();
+  return AWARDS.flatMap((a) => {
+    let who = '', n = 0;
+    for (const h of heroes) { const v = room.stats[h][a.key] ?? 0; if (v > n) { who = h; n = v; } }
+    if (a.key === 'distance' && n < 16) return [];
+    return n > 0 ? [{ title: a.title, who, text: a.unit(Math.round(n)) }] : [];
+  });
+}
+
 export function chronicle(room: RoomView): string {
   const out = [`# Retro Quest chronicle: realm ${room.code}`, ''];
   const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
@@ -325,6 +386,12 @@ export function chronicle(room: RoomView): string {
       out.push(`- ${g.members.length ? `**${g.title}**` : c.text ?? '(sealed)'}${bits ? ` (${bits})` : ''}`);
       if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${t}`);
     }
+    out.push('');
+  }
+  const won = awards(room);
+  if (won.length) {
+    out.push('## Tavern tales (awards)');
+    for (const a of won) out.push(`- **${a.title}:** ${a.who}, ${a.text}`);
     out.push('');
   }
   const stones = room.mood.reduce((a, b) => a + b, 0);
