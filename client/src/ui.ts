@@ -263,7 +263,7 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
-/** Every hero's numbers for the sprint, for the curious. */
+/** Every hero's numbers, for the curious. */
 function statTable(room: RoomView): HTMLElement | '' {
   const heroes = Object.keys(room.stats).sort();
   const keys = AWARDS.map((a) => a.key).filter((k) => heroes.some((n) => room.stats[n][k]));

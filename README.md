@@ -63,15 +63,15 @@ and hears what you do.
   five sips and goes flat after a minute.
 - **Trees and rocks**: E or SPACE beside one to chop or mine it. Ten blows fell
   a tree (leaving a stump and logs) or break a rock, sometimes with a gem.
-  Everyone sees it and can walk through the gap; the forest grows back when
-  the next sprint begins. The border forest can't be cut.
+  Everyone sees it and can walk through the gap, and felled trees stay felled
+  for the life of the realm. The border forest can't be cut.
 - **Campfire**: toss on a log. **Pond**: skip a stone (and mind the duck).
   **Farm**: pick a ripe vegetable.
 - Mushrooms, reeds and crops rustle as you pass, and fireflies scatter.
 
-The Chronicle ends with **Tavern Tales**: playful awards for the sprint's play
-(Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with every
-hero's numbers beneath. They reset when the next sprint begins.
+The Chronicle ends with **Tavern Tales**: playful awards for how the party
+played (Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with
+every hero's numbers beneath.
 
 ## Running it
 

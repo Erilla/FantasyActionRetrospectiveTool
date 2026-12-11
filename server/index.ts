@@ -45,14 +45,14 @@ interface RoomData {
   xp: Record<string, number>;
   topicOrder: string[];
   topicIndex: number;
-  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean; title?: string; members?: string[] }[]; actions: Action[]; mood?: number[]; stats?: Stats; felled?: number }[];
+  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean; title?: string; members?: string[] }[]; actions: Action[] }[];
   /** Which lamp posts in the square are lit. */
   lamps: boolean[];
-  /** Each hero's mood stone this sprint, 1 (stormy) to 5 (sunny). */
+  /** Each hero's mood stone, 1 (stormy) to 5 (sunny). */
   mood: Record<string, number>;
-  /** Trees and rocks struck this sprint, by tile index. They grow back when the next sprint begins. */
+  /** Trees and rocks struck in this realm, by tile index. Felled ones stay felled. */
   felled: Record<string, { hits: number; at: number }>;
-  /** What each hero got up to this sprint. */
+  /** What each hero got up to in this realm. */
   stats: Stats;
 }
 interface Room extends RoomData { conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number; dirty: boolean }
@@ -78,7 +78,8 @@ function loadRoom(code: string): Room {
   if (room) return room;
   let data: RoomData = {
     code, sprint: 1, phase: 'gather', gm: '', cards: [], actions: [], xp: {},
-    topicOrder: [], topicIndex: 0, archive: [], lamps: [], mood: {}, felled: {}, stats: {},
+    topicOrder: [], topicIndex: 0, archive: [],
+    lamps: [], mood: {}, felled: {}, stats: {},
   };
   try {
     data = { ...data, ...JSON.parse(fs.readFileSync(roomFile(code), 'utf8')) };
@@ -134,7 +135,7 @@ function coinsLeft(room: Room, name: string): Purse {
   return left;
 }
 
-/** Adds to a hero's tally for the sprint. */
+/** Adds to a hero's tally. */
 function bump(room: Room, name: string, key: StatKey, n = 1) {
   if (!name || !n) return;
   const s = (room.stats[name] ??= {});
@@ -262,15 +263,8 @@ function newSprint(room: Room) {
       return { kind: c.kind, text: c.text, score: scoreOf(c), slain: c.slain, ...(members.length ? { title: c.title, members } : {}) };
     }),
     actions: room.actions,
-    mood: moodCounts(room),
-    stats: room.stats,
-    felled: Object.values(room.felled).filter((f) => f.hits >= FELL_HITS).length,
   });
   room.actions = [];
-  room.mood = {};
-  room.stats = {};
-  // The forest grows back for the next sprint.
-  room.felled = {};
   room.cards = [];
   room.topicOrder = [];
   room.topicIndex = 0;

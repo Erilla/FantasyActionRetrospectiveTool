@@ -29,7 +29,7 @@ export const POKES: Poke[] = ['fire', 'stone', 'gong', 'harvest', 'dummy', 'spla
 export const BEER_SIPS = 5;
 export const BEER_TIME = 60_000;
 
-/** Per-hero tallies of play for the sprint (not about the cards): see the Chronicle's awards. */
+/** Per-hero tallies of play in this realm (not about the cards): see the Chronicle's awards. */
 export type StatKey =
   | 'beers' | 'sips' | 'cheers' | 'monsterDmg' | 'kills' | 'bigHit' | 'dummyDmg' | 'logs' | 'stones' | 'gongs' | 'lamps'
   | 'crops' | 'moods' | 'emotes' | 'treasureCheers' | 'distance' | 'trees' | 'rocks' | 'gems';
@@ -106,13 +106,13 @@ export interface RoomView {
   you: { id: number; name: string; left: Purse };
   /** Which lamp posts are lit. */
   lamps: boolean[];
-  /** How many heroes dropped each mood stone this sprint (index 0 = stormy); who dropped which stays secret. */
+  /** How many heroes dropped each mood stone (index 0 = stormy); who dropped which stays secret. */
   mood: number[];
-  /** The stone you dropped this sprint, 1–5, or 0 for none yet. */
+  /** The stone you dropped, 1–5, or 0 for none yet. */
   myMood: number;
-  /** Trees and rocks struck this sprint: tile index → blows so far (FELL_HITS or more means it's gone). */
+  /** Trees and rocks struck: tile index → blows so far (FELL_HITS or more means it's gone). */
   felled: Record<string, number>;
-  /** What every hero got up to this sprint; nothing secret. */
+  /** What every hero got up to; nothing secret. */
   stats: Stats;
 }
 
