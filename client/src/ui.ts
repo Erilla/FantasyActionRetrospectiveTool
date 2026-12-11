@@ -140,7 +140,8 @@ function actionForm(cardId: string | null, label: string, prefill = '', after = 
 const ownerTag = (owner: string) => owner ? h('span', { class: 'tag' }, owner) : '';
 const ownerSuffix = (owner: string) => owner ? ` — ${owner}` : '';
 
-let logOwner: HTMLDataListElement | null = null;
+/** The Chronicle summary is the Game Master's to peek at; everyone else first sees it when the party reaches the end. */
+const canSeeChronicle = (room: RoomView) => room.gm === room.you.name || room.phase === 'chronicle';
 
 /**
  * Walking into a place opens its board, and walking out closes it. The board opens without taking
@@ -170,7 +171,6 @@ export function openPanel(id: PanelId, focus = true) {
     listEl,
   );
   cardForm = null;
-  logOwner = null;
   if (id !== 'chronicle' && id !== 'log' && id !== 'well') {
     const area = h('textarea', { maxlength: MAX_TEXT, placeholder: KIND[id].hint, 'aria-label': KIND[id].q });
     const submit = () => {
@@ -184,12 +184,6 @@ export function openPanel(id: PanelId, focus = true) {
       area,
       h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Others see it dimmed until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
     panel.append(cardForm);
-    if (id === 'quest') {
-      const { form, owner } = actionForm(null, 'Add to log');
-      form.style.cssText = 'display:grid;grid-template-columns:1fr 170px auto;gap:6px;align-items:end';
-      logOwner = owner;
-      panel.append(h('h3', {}, 'Pledge a quest directly'), form);
-    }
   }
   panel.hidden = false;
   renderPanel(room);
@@ -363,6 +357,8 @@ const sorted = (groups: Group[]) => [...groups].sort((a, b) => (b.lead.score ?? 
 function renderPanel(room: RoomView) {
   if (!open || !listEl) return;
   if (open === 'chronicle') {
+    // A player who isn't the GM loses the summary again if the GM steps back from the Chronicle.
+    if (!canSeeChronicle(room)) { closePanel(); return; }
     const md = chronicle(room);
     const won = awards(room);
     listEl.replaceChildren(
@@ -403,7 +399,6 @@ function renderPanel(room: RoomView) {
   }
   if (kind === 'quest') {
     listEl.append(h('h3', {}, 'Quest log: what the party has pledged to do'), questLog(room));
-    if (logOwner) fillOwners(logOwner, room);
   }
   if (cardForm) cardForm.hidden = room.phase !== 'gather';
 }
@@ -484,7 +479,7 @@ function renderTopLeft(room: RoomView) {
       h('div', {}, h('div', { class: 'pix code' }, room.code)),
       h('div', { class: 'row' },
         h('button', { class: 'mini', onclick: () => navigator.clipboard.writeText(location.href).then(() => toast('Invite link copied'), () => toast(location.href)) }, 'Invite'),
-        h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Log'))),
+        canSeeChronicle(room) && h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Log'))),
     h('div', { class: 'steps' }, ...PHASES.map((p, i) => h('span', { class: i === at ? 'on' : i < at ? 'done' : '' }, PHASE[p].name))));
 }
 

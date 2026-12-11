@@ -38,8 +38,11 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    - A *proposed quest* can be accepted into the quest log with an owner.
    - Quests (actions) are optional on every topic. Pledging one against a
      monster lands a heavy blow, but blows alone will also slay it.
+   - Quests are only added here, from the topic card; the Quest Board shows the
+     log so it can be ticked off.
 5. **Chronicle.** A summary of the retro, with each group's cards listed
-   beneath it, and a copy-as-Markdown button.
+   beneath it, and a copy-as-Markdown button. It opens for everyone on
+   arrival; until then only the Game Master can peek at it with **Log**.
 
 The Chronicle is the end of the retro; a realm holds one retro. Ticking a
 quest off earns its owner 50 XP, and XP is also earned for adding cards,
