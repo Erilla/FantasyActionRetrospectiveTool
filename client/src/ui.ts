@@ -1,10 +1,10 @@
 import {
-  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
+  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PARTY, PHASES, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView,
 } from '../../shared/types';
 import { G } from './state';
 import { applyMusic, settings, toggle } from './audio';
-import type { Zone } from './world';
+import type { Spot, Zone } from './world';
 
 type Kid = Node | string | null | false | undefined;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
@@ -51,7 +51,7 @@ export const groupOf = (room: RoomView, lead: CardView) => groupsOf(room.cards).
 export const memberTexts = (g: Group) => [...(g.lead.title ? [g.lead] : []), ...g.members].map((c) => c.text ?? '');
 const groupLabel = (g: Group) => `${GROUP_NAME[g.lead.kind]} of ${g.members.length + 1}`;
 
-type PanelId = CardKind | 'chronicle';
+type PanelId = CardKind | 'chronicle' | 'log' | 'well';
 let open: PanelId | null = null;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
@@ -64,9 +64,18 @@ export function toast(msg: string) {
   setTimeout(() => el.remove(), 3300);
 }
 
-export function setPrompt(zone: Zone | null) {
+let promptAt: { zone: Zone | null; spot: Spot | null } = { zone: null, spot: null };
+
+export function setPrompt(zone: Zone | null, spot: Spot | null = null) {
+  promptAt = { zone, spot };
   const el = $('prompt');
   const room = G.room;
+  if (spot && room) {
+    const verb = spot.id === 'lamp' && room.lamps[spot.i ?? 0] ? 'put out the lamp' : spot.verb;
+    el.textContent = `${spot.id === 'dummy' ? 'E or SPACE' : 'E'} — ${verb}`;
+    el.hidden = false;
+    return;
+  }
   if (!zone || !room) { el.hidden = true; return; }
   if (zone.id === 'arena') {
     const card = room.cards.find((c) => c.id === room.topicId);
@@ -118,8 +127,9 @@ export function openPanel(id: PanelId) {
   if (!room) return;
   open = id;
   const panel = $('panel');
-  const head = id === 'chronicle'
-    ? { title: 'The Chronicle', q: `Realm ${room.code}` }
+  const head = id === 'chronicle' ? { title: 'The Chronicle', q: `Realm ${room.code}` }
+    : id === 'log' ? { title: 'Quest Log', q: 'What the party has pledged to do. Tick one off when it is done.' }
+    : id === 'well' ? { title: 'Mood Well', q: 'How did this sprint feel? Drop a stone; nobody sees whose is whose.' }
     : KIND[id];
   listEl = h('div', { class: 'scroll' });
   panel.replaceChildren(
@@ -130,7 +140,7 @@ export function openPanel(id: PanelId) {
   );
   cardForm = null;
   logOwner = null;
-  if (id !== 'chronicle') {
+  if (id !== 'chronicle' && id !== 'log' && id !== 'well') {
     const area = h('textarea', { maxlength: MAX_TEXT, placeholder: KIND[id].hint, 'aria-label': KIND[id].q });
     const submit = () => {
       if (!area.value.trim()) return;
@@ -243,6 +253,26 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
+const questLog = (room: RoomView) => room.actions.length
+  ? h('ul', { class: 'cards' }, ...room.actions.map((a) => actionRow(a, room)))
+  : h('div', { class: 'empty' }, 'No quests pledged yet. Completing one earns its owner 50 XP.');
+
+/** Five stones from stormy to sunny, and how many of each lie in the well so far. */
+function moodWell(room: RoomView): HTMLElement {
+  const most = Math.max(1, ...room.mood);
+  const total = room.mood.reduce((a, b) => a + b, 0);
+  return h('div', { class: 'well' },
+    h('div', { class: 'stones' }, ...MOODS.map((m, i) => h('button', {
+      class: `stone ${room.myMood === i + 1 ? 'on' : ''}`, type: 'button', title: m.name,
+      onclick: () => G.send({ t: 'mood', v: i + 1 }),
+    }, h('i', { style: `background:${m.colour}` }), m.name))),
+    h('div', { class: 'dim', style: 'margin:10px 0 6px' }, total ? `${total} stone${total === 1 ? '' : 's'} in the well${room.myMood ? `; yours is ${MOODS[room.myMood - 1].name.toLowerCase()} (click another to change it)` : ''}.` : 'The well is empty. Be the first to drop a stone.'),
+    h('div', { class: 'moodbars' }, ...MOODS.map((m, i) => h('div', { class: 'moodbar' },
+      h('span', {}, m.name),
+      h('b', { style: `width:${Math.round((room.mood[i] / most) * 100)}%;background:${m.colour}` }),
+      h('span', { class: 'dim' }, String(room.mood[i]))))));
+}
+
 const sorted = (groups: Group[]) => [...groups].sort((a, b) => (b.lead.score ?? 0) - (a.lead.score ?? 0));
 
 function renderPanel(room: RoomView) {
@@ -253,6 +283,14 @@ function renderPanel(room: RoomView) {
       h('pre', { class: 'chronicle' }, md),
       h('div', { class: 'row', style: 'margin-top:10px' },
         h('button', { class: 'primary', onclick: () => navigator.clipboard.writeText(md).then(() => toast('Chronicle copied as Markdown'), () => toast('Could not copy; select the text instead')) }, 'Copy as Markdown')));
+    return;
+  }
+  if (open === 'log') {
+    listEl.replaceChildren(questLog(room));
+    return;
+  }
+  if (open === 'well') {
+    listEl.replaceChildren(moodWell(room));
     return;
   }
   const kind = open;
@@ -268,8 +306,7 @@ function renderPanel(room: RoomView) {
     list.addEventListener('drop', (e) => { e.preventDefault(); if (moving) G.send({ t: 'ungroup', id: moving }); moving = null; });
   }
   if (kind === 'quest') {
-    listEl.append(h('h3', {}, 'Quest log: what the party has pledged to do'),
-      room.actions.length ? h('ul', { class: 'cards' }, ...room.actions.map((a) => actionRow(a, room))) : h('div', { class: 'empty' }, 'No quests pledged yet. Completing one earns its owner 50 XP.'));
+    listEl.append(h('h3', {}, 'Quest log: what the party has pledged to do'), questLog(room));
     if (logOwner) fillOwners(logOwner, room);
   }
   if (cardForm) cardForm.hidden = room.phase !== 'gather';
@@ -289,6 +326,11 @@ export function chronicle(room: RoomView): string {
       if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${t}`);
     }
     out.push('');
+  }
+  const stones = room.mood.reduce((a, b) => a + b, 0);
+  if (stones) {
+    out.push('## Mood of the party');
+    out.push(MOODS.map((m, i) => `${m.name}: ${room.mood[i]}`).join(' · '), '');
   }
   out.push('## Quest log (actions)');
   if (!room.actions.length) out.push('- (none)');
@@ -415,6 +457,7 @@ function renderGm(room: RoomView) {
 }
 
 export function update(room: RoomView) {
+  setPrompt(promptAt.zone, promptAt.spot);
   renderTopLeft(room);
   renderParty(room);
   renderPurse(room);

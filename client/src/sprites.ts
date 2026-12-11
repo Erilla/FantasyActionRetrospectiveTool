@@ -511,11 +511,46 @@ export const brazierSprite = () => sprite('brazier', 14, 16, (g) => {
   r('#3b3442', 1, 2, 12, 5); r('#5a5266', 2, 2, 10, 1); r('#e8501c', 3, 3, 8, 1); r('#3b3442', 3, 6, 8, 2);
 });
 
-export const lampSprite = () => sprite('lamp', 10, 34, (g) => {
+/** A lamp post; its glass (2..8, 4..10) glows when lit. */
+export const lampSprite = (lit: boolean) => sprite(`lamp|${lit}`, 10, 34, (g) => {
   const r = rect(g);
   r('#3b3442', 4, 11, 2, 21); r('#5a5266', 4, 11, 1, 21); r('#3b3442', 2, 32, 6, 2); r('#3b3442', 3, 20, 4, 1);
   r('#3b3442', 1, 2, 8, 9); r('#3b3442', 3, 0, 4, 2); r('#5a5266', 2, 2, 6, 1);
-  r('#ffe58a', 2, 4, 6, 6); r('#fff6c0', 3, 5, 3, 3); r('#ffb02e', 4, 8, 2, 2); r('#3b3442', 4, 4, 1, 6);
+  if (lit) { r('#ffe58a', 2, 4, 6, 6); r('#fff6c0', 3, 5, 3, 3); r('#ffb02e', 4, 8, 2, 2); }
+  else { r('#6a7a8a', 2, 4, 6, 6); r('#9aaab8', 3, 5, 2, 2); r('#4a5260', 4, 8, 2, 2); }
+  r('#3b3442', 4, 4, 1, 6);
+});
+
+/** A bronze gong in a wooden frame; the disc hangs at (5..15, 8..18). */
+export const gongSprite = () => sprite('gong', 20, 28, (g) => {
+  const r = rect(g);
+  r('#6b4423', 1, 2, 3, 26); r('#6b4423', 16, 2, 3, 26); r('#8a5a2e', 1, 2, 1, 26); r('#8a5a2e', 16, 2, 1, 26);
+  r('#5b3a1e', 0, 1, 20, 3); r('#a8743c', 0, 1, 20, 1); r('#c4472e', 0, 0, 3, 2); r('#c4472e', 17, 0, 3, 2);
+  r('#d9b877', 7, 4, 1, 4); r('#d9b877', 12, 4, 1, 4);
+  disc(g, 10, 13, 6, 6, '#8a5a12'); disc(g, 10, 13, 5, 5, '#e8b030'); disc(g, 10, 13, 2.5, 2.5, '#c98a1e');
+  r('#fff2a0', 7, 10, 2, 1); r('#fff2a0', 6, 11, 1, 2);
+  r('#3b3442', 2, 25, 16, 2);
+});
+
+/** A small notice board where the quest log is pinned. */
+export const noticeSprite = () => sprite('notice', 22, 28, (g) => {
+  const r = rect(g);
+  r('#6b4423', 3, 14, 3, 14); r('#6b4423', 16, 14, 3, 14);
+  r('#8a5a2e', 0, 2, 22, 16); r('#a8743c', 0, 2, 22, 1); r('#d9b877', 2, 4, 18, 12);
+  r('#5b2412', 0, 0, 22, 2); r('#c4472e', 1, 0, 20, 1);
+  for (const [x, y, done] of [[3, 5, 1], [11, 5, 0], [4, 10, 0], [12, 10, 1]] as [number, number, number][]) {
+    r('#fff6dc', x, y, 6, 5); r('#b9a37a', x + 1, y + 2, 4, 1); r(done ? '#2f8a3a' : '#c0392b', x + 2, y - 1, 2, 2);
+  }
+});
+
+/** A straw training dummy on a post. */
+export const dummySprite = () => sprite('dummy', 16, 28, (g) => {
+  const r = rect(g);
+  r('#6b4423', 7, 12, 2, 16); r('#6b4423', 2, 12, 12, 2);
+  disc(g, 8, 17, 5, 6, '#d9b45a'); r('#b98a3a', 4, 16, 8, 1); r('#b98a3a', 4, 19, 8, 1); r('#a35a1e', 3, 17, 10, 1);
+  disc(g, 8, 6, 4, 4, '#e8c870'); r('#b98a3a', 5, 4, 6, 1);
+  r('#c0392b', 6, 5, 4, 1); r('#c0392b', 7, 7, 2, 1); r('#fff6dc', 7, 6, 2, 1);
+  r('#e8c870', 1, 11, 2, 3); r('#e8c870', 13, 11, 2, 3);
 });
 
 export const wellSprite = () => sprite('well', 24, 32, (g) => {

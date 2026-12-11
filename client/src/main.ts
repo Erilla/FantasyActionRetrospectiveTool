@@ -98,6 +98,7 @@ function onMessage(msg: ServerMsg) {
 
 game.hooks.onZone = ui.setPrompt;
 game.hooks.onInteract = (zone) => { if (zone.id !== 'arena') ui.openPanel(zone.id); };
+game.hooks.onOpen = (what) => ui.openPanel(what);
 game.hooks.toast = ui.toast;
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();

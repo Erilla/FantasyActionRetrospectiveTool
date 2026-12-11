@@ -43,8 +43,23 @@ Then the GM begins the next sprint: cards and quests are archived and the
 quest log starts empty. Ticking a quest off earns its owner 50 XP, and XP is
 also earned for adding cards, voting and fighting.
 
-Controls: WASD or arrow keys (or click/tap) to move, E to open a place, SPACE
-to strike or cheer, 1–4 for emotes, Esc to close a panel.
+Controls: WASD or arrow keys (or click/tap) to move, E to open a place or use
+something nearby, SPACE to strike or cheer, 1–4 for emotes, Esc to close a panel.
+
+### Things to do around the realm
+
+Walk up to these and press E. Most of them are shared, so the whole party sees
+and hears what you do.
+
+- **Gong** by the square: ring it to call the party together.
+- **Mood well** by the farm: drop a stone from stormy to sunny for how the
+  sprint felt. Only the totals are shown, and they go into the Chronicle.
+- **Notice board** on the quest plaza: read the quest log and tick quests off.
+- **Training dummy** west of the arena: practise your class attack (E or SPACE).
+- **Lamp posts** around the square: light them all for a surprise.
+- **Campfire**: toss on a log. **Pond**: skip a stone (and mind the duck).
+- **Cottage**: knock on the door. **Farm**: pick a ripe vegetable.
+- Mushrooms, reeds and crops rustle as you pass, and fireflies scatter.
 
 ## Running it
 

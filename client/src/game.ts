@@ -2,10 +2,10 @@ import type { CardKind, CardView, Fx, HeroClass } from '../../shared/types';
 import { G } from './state';
 import { groupsOf } from './ui';
 import { footstep, sfx } from './audio';
-import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash } from './sprites';
+import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash, lampSprite } from './sprites';
 import {
-  BOSS, CHIMNEY, FLAMES, MH, MW, SIGNS, SPAWN, T, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
-  type Prop, type Zone,
+  BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
+  type Prop, type Spot, type Zone,
 } from './world';
 
 const SPEED = 118;
@@ -22,12 +22,18 @@ const topicHeight = (kind: CardKind) => TOPIC_HEIGHT[kind] + (kind === 'monster'
 interface Remote { x: number; y: number; tx: number; ty: number; dir: number; moving: boolean; swing: number }
 interface Floater { x: number; y: number; text: string; colour: string; life: number }
 interface Particle { x: number; y: number; vx: number; vy: number; colour: string; life: number; float?: boolean }
-interface Attack { cls: HeroClass; x0: number; y0: number; t: number; dur: number; dmg: number }
-interface Mark { cls: HeroClass; life: number; flip: number }
+/** A class attack in flight from (x0, y0) to (tx, ty): at the topic in the arena, or at the training dummy. */
+interface Attack { cls: HeroClass; x0: number; y0: number; tx: number; ty: number; t: number; dur: number; dmg: number; dummy: boolean }
+interface Mark { cls: HeroClass; x: number; y: number; life: number; flip: number }
+interface Stone { x0: number; y0: number; x1: number; y1: number; t: number; skips: number }
+interface Ring { x: number; y: number; t: number; colour: string; max: number; flat: number }
 
 export const hooks = {
-  onZone: (_zone: Zone | null) => {},
+  /** The place and the nearby thing (if any) that the E key would act on. */
+  onZone: (_zone: Zone | null, _spot: Spot | null) => {},
   onInteract: (_zone: Zone) => {},
+  /** Opens a panel for something in the world: the quest log's notice board or the mood well. */
+  onOpen: (_what: 'log' | 'well') => {},
   toast: (_msg: string) => {},
 };
 
@@ -49,6 +55,24 @@ let topicEl: HTMLElement | null = null;
 let scale = 3;
 let camX = 0, camY = 0, ox = 0, oy = 0;
 let zone: Zone | null = null;
+let spot: Spot | null = null;
+// World toys: when each started, so they can animate for a while afterwards.
+let fireUntil = 0, gongAt = -9, dummyAt = -9, lastTrain = 0;
+const swayAt = new Map<Prop, number>();
+/** Crops picked recently, by index, and when they grow back. */
+const picked = new Map<number, number>();
+const stones: Stone[] = [];
+const rings: Ring[] = [];
+const fireworks: { at: number; x: number; y: number }[] = [];
+const VEG = ['🥕', '🥬', '🍅', '🌽', '🥔', '🧅'];
+const DUMMY = SPOTS.find((s) => s.id === 'dummy')!;
+const WELL = SPOTS.find((s) => s.id === 'well')!;
+const GONG = SPOTS.find((s) => s.id === 'gong')!;
+const DUMMY_TARGET = { x: DUMMY.x, y: DUMMY.y - 16 };
+/** The pond's duck paddles about and keeps its distance from heroes. */
+const duck = { x: POND.x + 10, y: POND.y + 4, vx: 6, vy: 0, dir: 1, quacked: 0 };
+/** Fireflies hover near the glowing mushrooms and the forest's edge, and scatter when a hero comes close. */
+const flies = GLOWS.flatMap((g, k) => Array.from({ length: 5 }, (_, i) => ({ hx: g.x, hy: g.y, seed: k * 7 + i, ox: 0, oy: 0 })));
 let shake = 0, flash = 0, lastAttack = 0, lastSent = '';
 let clock = 0;
 /** Where the mouse is over the game, in screen pixels. */
@@ -135,12 +159,36 @@ function resize() {
 const nearBoss = () => Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 72;
 
 export function interact() {
-  if (zone && zone.id !== 'arena') hooks.onInteract(zone);
+  if (spot) useSpot(spot);
+  else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
   else if (zone?.id === 'arena') attack();
+}
+
+function useSpot(s: Spot) {
+  switch (s.id) {
+    case 'notice': return hooks.onOpen('log');
+    case 'well': return hooks.onOpen('well');
+    case 'dummy': return train();
+    case 'lamp': return G.send({ t: 'lamp', i: s.i ?? 0 });
+    case 'crop': return G.send({ t: 'poke', what: 'harvest', i: s.i ?? 0 });
+    case 'fire': return G.send({ t: 'poke', what: 'fire' });
+    case 'pond': return G.send({ t: 'poke', what: 'stone' });
+    case 'knock': return G.send({ t: 'poke', what: 'knock' });
+    case 'gong': return G.send({ t: 'poke', what: 'gong' });
+  }
+}
+
+/** Practise your class attack on the training dummy. */
+function train() {
+  const now = performance.now();
+  if (now - lastTrain < 350) return;
+  lastTrain = now;
+  G.send({ t: 'poke', what: 'dummy' });
 }
 
 export function attack() {
   const room = G.room;
+  if (spot?.id === 'dummy' && !(room?.phase === 'adventure' && room.topicId && nearBoss())) return train();
   if (!room || room.phase !== 'adventure' || !room.topicId) return;
   const now = performance.now();
   if (now - lastAttack < 350) return;
@@ -180,7 +228,7 @@ export function onFx(fx: Fx) {
       const hero = heroPos(fx.by);
       const cls = G.room?.players.find((p) => p.id === fx.by)?.cls ?? 'knight';
       if (hero) hero.swing = 0.3;
-      attacks.push({ cls, x0: hero?.x ?? BOSS.x, y0: (hero?.y ?? BOSS.y + 50) - 14, t: 0, dur: ATTACK_TIME[cls], dmg: fx.dmg });
+      attacks.push({ cls, x0: hero?.x ?? BOSS.x, y0: (hero?.y ?? BOSS.y + 50) - 14, tx: TARGET.x, ty: TARGET.y, t: 0, dur: ATTACK_TIME[cls], dmg: fx.dmg, dummy: false });
       sfx[cls]();
       break;
     }
@@ -204,16 +252,88 @@ export function onFx(fx: Fx) {
       emotes.set(fx.by, { e: fx.e, life: 2.2 });
       sfx.emote();
       break;
+    case 'poke':
+      poked(fx.by, fx.what, fx.i ?? 0, fx.v ?? 0);
+      break;
+    case 'aglow':
+      for (let i = 0; i < 9; i++) fireworks.push({ at: clock + i * 0.28, x: 21 * T + Math.random() * 6 * T, y: 17 * T + Math.random() * 3 * T });
+      sfx.aglow();
+      hooks.toast('The square is aglow!');
+      break;
+  }
+}
+
+/** Plays out what a hero did to something in the world. Everyone in the realm sees it. */
+function poked(by: number, what: string, i: number, v: number) {
+  const hero = heroPos(by);
+  const name = G.room?.players.find((p) => p.id === by)?.name ?? 'Someone';
+  const fire = FLAMES[0];
+  switch (what) {
+    case 'fire':
+      fireUntil = clock + 2.2;
+      burst(fire.x, fire.y - 6, ['#ffb02e', '#ffe14a', '#ff7a1a', '#ffffff'], 26, 90);
+      sfx.crackle();
+      break;
+    case 'stone': {
+      const hx = hero?.x ?? POND.x, hy = hero?.y ?? POND.y + 30;
+      const d = Math.hypot(POND.x - hx, POND.y - hy) || 1;
+      // The stone flies over the pond and out the far side, skipping three times on the way.
+      stones.push({ x0: hx, y0: hy - 10, x1: POND.x + ((POND.x - hx) / d) * 24, y1: POND.y + ((POND.y - hy) / d) * 16, t: 0, skips: 0 });
+      if (hero) hero.swing = 0.3;
+      sfx.skip();
+      break;
+    }
+    case 'knock':
+      for (let k = 0; k < 26; k++) particles.push({ x: CHIMNEY.x + Math.random() * 8, y: CHIMNEY.y - Math.random() * 4, vx: (Math.random() - 0.3) * 18, vy: -14 - Math.random() * 22, colour: Math.random() < 0.5 ? '#f0ece4' : '#c8c2b6', life: 1.4 + Math.random(), float: true });
+      if (hero) floaters.push({ x: hero.x, y: hero.y - 30, text: 'Knock knock!', colour: '#ffffff', life: 1.2 });
+      sfx.knock();
+      break;
+    case 'gong':
+      gongAt = clock;
+      shake = Math.max(shake, 0.25);
+      for (let k = 0; k < 3; k++) rings.push({ x: GONG.x, y: GONG.y - 13, t: -k * 0.18, colour: '#ffd54a', max: 70, flat: 1 });
+      sfx.gong();
+      hooks.toast(`${name} rings the gong: gather at the square!`);
+      break;
+    case 'harvest': {
+      const c = CROPS[i];
+      if (!c) return;
+      picked.set(i, clock + 20);
+      burst(c.x, c.y - 4, ['#3fae3a', '#7acb4c', '#8a5a2e'], 10, 50);
+      if (hero) floaters.push({ x: hero.x, y: hero.y - 32, text: VEG[i % VEG.length], colour: '#ffffff', life: 1.4 });
+      sfx.pluck();
+      break;
+    }
+    case 'dummy': {
+      const cls = G.room?.players.find((p) => p.id === by)?.cls ?? 'knight';
+      if (hero) {
+        hero.swing = 0.3;
+        hero.dir = Math.abs(DUMMY.x - hero.x) > Math.abs(DUMMY.y - hero.y) ? (DUMMY.x < hero.x ? 1 : 2) : DUMMY.y < hero.y ? 3 : 0;
+      }
+      attacks.push({ cls, x0: hero?.x ?? DUMMY.x, y0: (hero?.y ?? DUMMY.y + 20) - 14, tx: DUMMY_TARGET.x, ty: DUMMY_TARGET.y, t: 0, dur: ATTACK_TIME[cls] * 0.6, dmg: v, dummy: true });
+      sfx[cls]();
+      break;
+    }
+    case 'splash':
+      for (let k = 0; k < 14; k++) particles.push({ x: WELL.x + Math.random() * 10 - 5, y: WELL.y - 12, vx: Math.random() * 40 - 20, vy: -40 - Math.random() * 40, colour: Math.random() < 0.5 ? '#8fd0ee' : '#ffffff', life: 0.6 });
+      rings.push({ x: WELL.x, y: WELL.y - 12, t: 0, colour: '#bfe8f8', max: 10, flat: 0.35 });
+      sfx.splash();
+      break;
   }
 }
 
 function land(a: Attack) {
   const hit = IMPACT[a.cls];
-  burst(TARGET.x, TARGET.y, hit.colours, hit.n, hit.power);
-  marks.push({ cls: a.cls, life: 0.22, flip: Math.random() < 0.5 ? 1 : -1 });
-  floaters.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 30, text: `-${a.dmg}`, colour: '#ffec70', life: 0.9 });
-  shake = Math.max(shake, a.cls === 'mage' ? 0.22 : 0.12);
-  flash = 0.08;
+  const small = a.dummy ? 0.5 : 1;
+  burst(a.tx, a.ty, hit.colours, Math.ceil(hit.n * small), hit.power * small);
+  marks.push({ cls: a.cls, x: a.tx, y: a.ty, life: 0.22, flip: Math.random() < 0.5 ? 1 : -1 });
+  floaters.push({ x: a.tx + (Math.random() * 16 - 8), y: a.ty - (a.dummy ? 8 : 4), text: `-${a.dmg}`, colour: '#ffec70', life: 0.9 });
+  if (a.dummy) {
+    dummyAt = clock;
+  } else {
+    shake = Math.max(shake, a.cls === 'mage' ? 0.22 : 0.12);
+    flash = 0.08;
+  }
   sfx.hit();
 }
 
@@ -275,13 +395,107 @@ function update(dt: number) {
   shake = Math.max(0, shake - dt);
   flash = Math.max(0, flash - dt);
 
+  for (const st of stones) {
+    st.t += dt;
+    // skips land at these points of the flight
+    const at = [0.45, 0.68, 0.86][st.skips];
+    if (at !== undefined && st.t / STONE_TIME >= at) {
+      st.skips++;
+      rings.push({ x: st.x0 + (st.x1 - st.x0) * at, y: st.y0 + 10 + (st.y1 - st.y0 - 10) * at, t: 0, colour: '#e4f8fc', max: 9 - st.skips * 2, flat: 0.45 });
+    }
+  }
+  for (let i = stones.length - 1; i >= 0; i--) if (stones[i].t >= STONE_TIME) stones.splice(i, 1);
+  for (const r of rings) r.t += dt;
+  for (let i = rings.length - 1; i >= 0; i--) if (rings[i].t > 0.9) rings.splice(i, 1);
+  for (let i = fireworks.length - 1; i >= 0; i--) {
+    const f = fireworks[i];
+    if (clock < f.at) continue;
+    burst(f.x, f.y, [['#ff6b8b', '#ffd54a'], ['#6fe0ff', '#ffffff'], ['#7dff9a', '#ffe14a'], ['#c58cff', '#ff9ec0']][i % 4], 30, 110);
+    fireworks.splice(i, 1);
+  }
+  for (const [i, until] of picked) if (clock > until) picked.delete(i);
+  moveDuck(dt);
+  moveFlies(dt);
+  rustle();
+
   const z = zoneAt(me.x, me.y);
-  if (z !== zone) { zone = z; hooks.onZone(z); }
+  const s = spotAt();
+  if (z !== zone || s?.id !== spot?.id || s?.i !== spot?.i) { zone = z; spot = s; hooks.onZone(z, s); }
 }
 
-function flame(x: number, y: number, big: boolean) {
+const STONE_TIME = 1.1;
+
+/** The nearest thing within reach that E would act on. */
+function spotAt(): Spot | null {
+  let best: Spot | null = null, bestD = Infinity;
+  for (const s of SPOTS) {
+    const d = Math.hypot(me.x - s.x, me.y - s.y);
+    if (d < s.r && d < bestD) { best = s; bestD = d; }
+  }
+  if (best) return best;
+  CROPS.forEach((c, i) => {
+    const d = Math.hypot(me.x - c.x, me.y - c.y);
+    if (d < 12 && d < bestD && !picked.has(i)) { best = { id: 'crop', x: c.x, y: c.y, r: 12, verb: 'pick a vegetable', i }; bestD = d; }
+  });
+  return best;
+}
+
+function moveDuck(dt: number) {
+  let near = Infinity, fx = 0, fy = 0;
+  for (const h of [me, ...remotes.values()]) {
+    const d = Math.hypot(duck.x - h.x, duck.y - h.y);
+    if (d < near) { near = d; fx = duck.x - h.x; fy = duck.y - h.y; }
+  }
+  if (near < 44) {
+    // paddle away, and quack about it now and then
+    const k = 34 / (Math.hypot(fx, fy) || 1);
+    duck.vx += (fx * k - duck.vx) * Math.min(1, dt * 4);
+    duck.vy += (fy * k - duck.vy) * Math.min(1, dt * 4);
+    if (clock - duck.quacked > 2.5 && Math.hypot(me.x - duck.x, me.y - duck.y) < 44) { duck.quacked = clock; sfx.quack(); }
+  } else {
+    duck.vx += (Math.sin(clock * 0.37) * 6 - duck.vx) * Math.min(1, dt);
+    duck.vy += (Math.cos(clock * 0.29) * 4 - duck.vy) * Math.min(1, dt);
+  }
+  duck.x = Math.max(POND.x - 26, Math.min(POND.x + 26, duck.x + duck.vx * dt));
+  duck.y = Math.max(POND.y - 18, Math.min(POND.y + 18, duck.y + duck.vy * dt));
+  if (Math.abs(duck.vx) > 1) duck.dir = duck.vx < 0 ? -1 : 1;
+}
+
+function moveFlies(dt: number) {
+  for (const f of flies) {
+    const x = f.hx + f.ox, y = f.hy + f.oy;
+    for (const h of [me, ...remotes.values()]) {
+      const d = Math.hypot(x - h.x, y - (h.y - 10));
+      if (d < 30) { const k = ((30 - d) / (d || 1)) * dt * 6; f.ox += (x - h.x) * k; f.oy += (y - h.y + 10) * k; }
+    }
+    // drift slowly home
+    f.ox -= f.ox * Math.min(1, dt * 0.5);
+    f.oy -= f.oy * Math.min(1, dt * 0.5);
+  }
+}
+
+/** Mushrooms, reeds and crops sway as heroes brush past; mushrooms puff their spores. */
+function rustle() {
+  const heroes = [me, ...remotes.values()];
+  for (const p of props) {
+    if (p.sway !== 'shroom' && p.sway !== 'crop' && p.sway !== 'reed') continue;
+    if (clock - (swayAt.get(p) ?? -9) < 0.7) continue;
+    for (const h of heroes) {
+      if (!h.moving || Math.abs(h.x - p.x) > 7 || Math.abs(h.y - p.y) > 6) continue;
+      swayAt.set(p, clock);
+      if (p.sway === 'shroom') {
+        for (let k = 0; k < 6; k++) particles.push({ x: p.x + Math.random() * 6 - 3, y: p.y - 6, vx: Math.random() * 16 - 8, vy: -8 - Math.random() * 10, colour: Math.random() < 0.5 ? '#f0e0ff' : '#d8f8c0', life: 0.9, float: true });
+        if (h === me) sfx.puff();
+      }
+      break;
+    }
+  }
+}
+
+function flame(x: number, y: number, big: boolean, boost = 0) {
   const flick = Math.floor(clock * 9 + x) % 3;
-  const s = big ? 1 : 0.6;
+  const s = (big ? 1 : 0.6) * (1 + boost * 0.8);
+  if (boost > 0 && Math.random() < 0.4) particles.push({ x: x + Math.random() * 8 - 4, y: y - 10, vx: Math.random() * 20 - 10, vy: -30 - Math.random() * 20, colour: Math.random() < 0.5 ? '#ffe14a' : '#ff7a1a', life: 0.6, float: true });
   disc(g, x, y - 4 * s - flick, 4.5 * s, 6 * s + flick, '#e8501c');
   disc(g, x, y - 3 * s, 3 * s, 4 * s + flick * 0.5, '#ffb02e');
   disc(g, x, y - 2 * s, 1.5 * s, 2 * s, '#fff2a0');
@@ -293,7 +507,7 @@ const rect = (colour: string, x: number, y: number, w: number, h: number) => { g
 /** Each class attacks in its own way: a sword wave, a fireball, an arrow, thrown daggers or a pillar of light. */
 function drawAttack(a: Attack) {
   const p = Math.min(1, a.t / a.dur);
-  const dx = TARGET.x - a.x0, dy = TARGET.y - a.y0;
+  const dx = a.tx - a.x0, dy = a.ty - a.y0;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
   const x = a.x0 + dx * p, y = a.y0 + dy * p;
@@ -327,11 +541,11 @@ function drawAttack(a: Attack) {
       break;
     case 'cleric': {
       const w = Math.round(4 + 10 * Math.sin(p * Math.PI));
-      g.globalAlpha = 0.35; rect('#fff6c0', TARGET.x - w, TARGET.y - 150, w * 2, 176);
-      g.globalAlpha = 0.75; rect('#ffe680', TARGET.x - w / 2, TARGET.y - 150, w, 176);
-      g.globalAlpha = 1; rect('#ffffff', TARGET.x - 1, TARGET.y - 150, 2, 176);
+      g.globalAlpha = 0.35; rect('#fff6c0', a.tx - w, a.ty - 150, w * 2, 176);
+      g.globalAlpha = 0.75; rect('#ffe680', a.tx - w / 2, a.ty - 150, w, 176);
+      g.globalAlpha = 1; rect('#ffffff', a.tx - 1, a.ty - 150, 2, 176);
       disc(g, a.x0, a.y0 - 16, 3 + p * 3, 3 + p * 3, 'rgba(255,246,192,.7)');
-      if (Math.random() < 0.6) particles.push({ x: TARGET.x + Math.random() * 30 - 15, y: TARGET.y - Math.random() * 60, vx: 0, vy: 30, colour: '#ffd54a', life: 0.4, float: true });
+      if (Math.random() < 0.6) particles.push({ x: a.tx + Math.random() * 30 - 15, y: a.ty - Math.random() * 60, vx: 0, vy: 30, colour: '#ffd54a', life: 0.4, float: true });
       break;
     }
   }
@@ -343,17 +557,17 @@ function drawMark(m: Mark) {
   if (m.cls === 'knight' || m.cls === 'rogue') {
     const col = m.cls === 'knight' ? '#ffffff' : '#e2c8ff';
     for (let k = -12; k <= 12; k++) {
-      rect(col, TARGET.x + k, TARGET.y + k * 0.8 * m.flip, 2, 2);
-      if (m.cls === 'rogue') rect(col, TARGET.x + k, TARGET.y - k * 0.8 * m.flip, 2, 2);
+      rect(col, m.x + k, m.y + k * 0.8 * m.flip, 2, 2);
+      if (m.cls === 'rogue') rect(col, m.x + k, m.y - k * 0.8 * m.flip, 2, 2);
     }
   } else if (m.cls === 'mage') {
     const r = 6 + (0.22 - m.life) * 60;
-    disc(g, TARGET.x, TARGET.y, r, r, 'rgba(255,122,26,.55)'); disc(g, TARGET.x, TARGET.y, r * 0.55, r * 0.55, 'rgba(255,225,74,.8)');
+    disc(g, m.x, m.y, r, r, 'rgba(255,122,26,.55)'); disc(g, m.x, m.y, r * 0.55, r * 0.55, 'rgba(255,225,74,.8)');
   } else if (m.cls === 'cleric') {
     const r = 4 + (0.22 - m.life) * 70;
-    rect('#fff6c0', TARGET.x - r, TARGET.y - 1, r * 2, 2); rect('#fff6c0', TARGET.x - 1, TARGET.y - r, 2, r * 2);
+    rect('#fff6c0', m.x - r, m.y - 1, r * 2, 2); rect('#fff6c0', m.x - 1, m.y - r, 2, r * 2);
   } else {
-    rect('#8a5a2e', TARGET.x - 1, TARGET.y - 6, 1, 7); rect('#d0453a', TARGET.x - 2, TARGET.y - 8, 3, 2);
+    rect('#8a5a2e', m.x - 1, m.y - 6, 1, 7); rect('#d0453a', m.x - 2, m.y - 8, 3, 2);
   }
   g.globalAlpha = 1;
 }
@@ -436,10 +650,35 @@ function render() {
 
   for (const p of props) {
     if (p.x < camX - 24 || p.x > camX + vw + 24 || p.y < camY - 4 || p.y > camY + vh + 52) continue;
-    sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x, p.y) });
+    if (!p.sway) { sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x, p.y) }); continue; }
+    if (p.sway === 'crop' && p.i !== undefined && picked.has(p.i)) continue;
+    if (p.sway === 'lamp') {
+      const lit = !!room?.lamps[p.i ?? 0];
+      sprites.push({ y: p.y, draw: () => {
+        if (lit) { disc(g, p.x, p.y - 27, 11 + Math.sin(clock * 3 + p.x) * 0.6, 11, 'rgba(255,230,140,.22)'); disc(g, p.x, p.y - 27, 6, 6, 'rgba(255,240,180,.3)'); }
+        blit(g, lampSprite(lit), p.x, p.y);
+      } });
+      continue;
+    }
+    // things that were brushed, struck or rung wobble for a moment
+    const since = clock - (p.sway === 'gong' ? gongAt : p.sway === 'dummy' ? dummyAt : swayAt.get(p) ?? -9);
+    const amp = p.sway === 'gong' ? 1.6 : p.sway === 'dummy' ? 2 : 1.4;
+    const off = since < 1 ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
+    sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x + off, p.y) });
   }
   for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(sign) });
-  for (const f of FLAMES) sprites.push({ y: f.sort, draw: () => flame(f.x, f.y, f.big) });
+  for (const [k, f] of FLAMES.entries()) sprites.push({ y: f.sort, draw: () => flame(f.x, f.y, f.big, k === 0 ? Math.max(0, Math.min(1, fireUntil - clock)) : 0) });
+  // the duck on the pond
+  sprites.push({ y: duck.y, draw: () => drawDuck(duck.x, duck.y, duck.dir) });
+  for (const st of stones) {
+    const p = Math.min(1, st.t / STONE_TIME);
+    const hop = [0, 0.45, 0.68, 0.86, 1];
+    const k = hop.findIndex((h) => h > p) || 4;
+    const local = (p - hop[k - 1]) / (hop[k] - hop[k - 1]);
+    const height = (k === 1 ? 10 * (1 - local) + 6 : 0) + Math.sin(local * Math.PI) * (k === 1 ? 4 : 5 - k);
+    const x = st.x0 + (st.x1 - st.x0) * p, y = st.y0 + 10 + (st.y1 - st.y0 - 10) * p;
+    sprites.push({ y: y + 2, draw: () => { rect('#2e1a12', x - 1, y - height - 1, 3, 3); rect('#8d8794', x - 1, y - height - 1, 2, 2); } });
+  }
 
   let topic: CardView | undefined;
   if (room) {
@@ -528,6 +767,23 @@ function render() {
     const w = Math.floor(clock * 10 + i) % 2 ? 2 : 1;
     rect(b.colour, bx - w, by, w, 2); rect(b.colour, bx + 1, by, w, 2); rect(INK, bx, by, 1, 2);
   });
+  for (const r of rings) {
+    if (r.t < 0) continue;
+    const rad = 2 + (r.t / 0.9) * r.max;
+    g.globalAlpha = Math.max(0, 1 - r.t / 0.9);
+    g.strokeStyle = r.colour;
+    g.lineWidth = 1;
+    g.beginPath(); g.ellipse(r.x, r.y, rad, rad * r.flat, 0, 0, Math.PI * 2); g.stroke();
+    g.globalAlpha = 1;
+  }
+  for (const f of flies) {
+    const x = f.hx + f.ox + Math.sin(clock * 0.9 + f.seed) * 10 + Math.sin(clock * 2.1 + f.seed * 3) * 3;
+    const y = f.hy + f.oy + Math.cos(clock * 0.7 + f.seed * 2) * 6 + Math.sin(clock * 1.7 + f.seed) * 2;
+    const on = Math.sin(clock * 3 + f.seed * 1.7) > -0.3;
+    if (!on) continue;
+    g.fillStyle = 'rgba(220,255,140,.28)'; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
+    g.fillStyle = '#eaff8a'; g.fillRect(Math.round(x), Math.round(y), 1, 1);
+  }
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
   for (const p of particles) { g.fillStyle = p.colour; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
@@ -551,6 +807,20 @@ function render() {
 
   if (tip) drawTip(tip);
   placeTopicCard(topic);
+}
+
+/** A little white duck, `dir` -1 facing left and 1 facing right. */
+function drawDuck(x: number, y: number, dir: number) {
+  const bob = Math.round(Math.sin(clock * 3) * 0.6);
+  const X = (dx: number) => Math.round(x + dx * dir);
+  disc(g, x, y + 1, 5, 1.5, 'rgba(30,80,140,.35)');
+  rect(INK, Math.min(X(-4), X(3)), y - 4 + bob, 8, 5);
+  rect('#ffffff', Math.min(X(-3), X(2)), y - 3 + bob, 6, 3);
+  rect(INK, Math.min(X(2), X(5)), y - 8 + bob, 4, 5);
+  rect('#ffffff', Math.min(X(2), X(4)), y - 7 + bob, 3, 3);
+  rect('#ff9a2e', dir > 0 ? X(5) : X(5) - 1, y - 6 + bob, 2, 1);
+  rect(INK, X(3), y - 6 + bob, 1, 1);
+  rect('#d6d0c8', Math.min(X(-2), X(0)), y - 2 + bob, 3, 1);
 }
 
 const BOARD_PIN_Y = 25 * T + 31.5;

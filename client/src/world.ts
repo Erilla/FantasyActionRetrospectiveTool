@@ -1,7 +1,8 @@
 import type { CardKind } from '../../shared/types';
 import {
-  barrelSprite, boardSprite, brazierSprite, bushSprite, crateSprite, cropSprite, disc, fenceSprite, goldSprite, haySprite, lampSprite,
-  mushroomSprite, pillarSprite, reedSprite, rockSprite, scarecrowSprite, skullsSprite, stalagmiteSprite, tavernSprite, treeSprite, wellSprite,
+  barrelSprite, boardSprite, brazierSprite, bushSprite, crateSprite, cropSprite, disc, dummySprite, fenceSprite, goldSprite, gongSprite, haySprite,
+  lampSprite, mushroomSprite, noticeSprite, pillarSprite, reedSprite, rockSprite, scarecrowSprite, skullsSprite, stalagmiteSprite, tavernSprite,
+  treeSprite, wellSprite,
 } from './sprites';
 
 export const T = 16;
@@ -11,7 +12,7 @@ export const MH = 34;
 const enum G { Grass, Path, Sand, Cave, Stone, Water, Cobble, Dock, Soil }
 const enum O {
   None, Tree, Rock, Cliff, Board, Fire, Bush, Pillar, Fence, Barrel, Lamp,
-  Building, Crate, Hay, Palm, Gold, Stalagmite, Skulls, Scarecrow, Well, Brazier,
+  Building, Crate, Hay, Palm, Gold, Stalagmite, Skulls, Scarecrow, Well, Brazier, Gong, Notice, Dummy,
 }
 
 const ground = new Uint8Array(MW * MH);
@@ -31,6 +32,13 @@ export const BOSS = { x: 24 * T, y: 15 * T + 8 };
 export const BOARD = { x: 26 * T, y: 25 * T };
 export const SPAWN = { x: 24 * T, y: 22 * T + 10 };
 const FIRE = { x: 26, y: 22 };
+/** Lamp posts around the square and its roads, in the order the server numbers them. */
+const LAMPS: [number, number][] = [[22, 21], [25, 21], [22, 24], [25, 24], [16, 15], [31, 15]];
+const GONG = { x: 20, y: 22 };
+const NOTICE = { x: 19, y: 29 };
+const DUMMY = { x: 15, y: 19 };
+const WELL = { x: 32, y: 28 };
+export const POND = { x: 22 * 16, y: 6 * 16 + 8 };
 const TAVERN = { x0: 6, y0: 20, x1: 13, y1: 24 };
 export const CHIMNEY = { x: 194, y: 292 };
 /** Everything that burns: the campfire, the lair's torches and the arena's braziers. */
@@ -64,6 +72,13 @@ const put = (v: O, ...tiles: [number, number][]) => { for (const [x, y] of tiles
 
 /** Small things underfoot that never block the way: crops, reeds and mushrooms. */
 const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' | 'shroom' | 'glow' }[] = [];
+
+/** Something a hero can walk up to and press E at. `id` says what it is; `i` picks one of several (a lamp). */
+export interface Spot { id: 'fire' | 'pond' | 'knock' | 'gong' | 'notice' | 'well' | 'dummy' | 'lamp' | 'crop'; x: number; y: number; r: number; verb: string; i?: number }
+export const SPOTS: Spot[] = [];
+/** Ripe crops that can be picked, by index; and where fireflies gather. */
+export const CROPS: { x: number; y: number }[] = [];
+export const GLOWS: { x: number; y: number }[] = [];
 
 (function generate() {
   // the trove: a beach by the water
@@ -106,7 +121,10 @@ const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' 
   fill(ground, G.Cobble, 18, 25, 29, 30);
   fill(objects, O.Board, 26, 25, 29, 26);
   put(O.Fence, [17, 26], [17, 29], [17, 30], [30, 26], [30, 27], [30, 28], [30, 29], [30, 30]);
-  put(O.Lamp, [22, 21], [25, 21]);
+  put(O.Lamp, ...LAMPS);
+  put(O.Gong, [GONG.x, GONG.y]);
+  put(O.Notice, [NOTICE.x, NOTICE.y]);
+  put(O.Dummy, [DUMMY.x, DUMMY.y]);
   objects[at(FIRE.x, FIRE.y)] = O.Fire;
 
   // the tavern
@@ -121,7 +139,7 @@ const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' 
   for (let y = 21; y <= 27; y++) { if (y !== 24 && y !== 25) put(O.Fence, [33, y]); put(O.Fence, [43, y]); }
   ground[at(33, 24)] = ground[at(33, 25)] = G.Path;
   put(O.Scarecrow, [38, 24]);
-  put(O.Well, [32, 28]);
+  put(O.Well, [WELL.x, WELL.y]);
   for (let y = 21; y <= 27; y++) {
     if (y === 24) continue;
     for (let x = 34; x <= 42; x++) decor.push({ x: x * T + 8, y: y * T + 13, kind: y < 23 ? 'crop0' : y < 26 ? 'crop1' : 'crop2' });
@@ -155,6 +173,21 @@ const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' 
       else if (n > 0.975) decor.push({ x: x * T + 8, y: y * T + 12, kind: 'shroom' });
     }
   }
+  for (const d of decor) if (d.kind === 'crop2') CROPS.push({ x: d.x, y: d.y });
+  for (const d of decor) if (d.kind === 'glow') GLOWS.push({ x: d.x, y: d.y - 4 });
+  GLOWS.push({ x: 3 * T, y: 30 * T }, { x: 45 * T, y: 22 * T }, { x: 14 * T, y: 31 * T });
+
+  const foot = (x: number, y: number) => ({ x: x * T + 8, y: y * T + 14 });
+  SPOTS.push(
+    { id: 'fire', x: FIRE.x * T + 8, y: FIRE.y * T + 10, r: 26, verb: 'toss a log on the fire' },
+    { id: 'pond', x: POND.x, y: POND.y, r: 54, verb: 'skip a stone' },
+    { id: 'knock', x: ((TAVERN.x0 + TAVERN.x1 + 1) / 2) * T, y: (TAVERN.y1 + 1) * T + 6, r: 18, verb: 'knock on the door' },
+    { id: 'gong', ...foot(GONG.x, GONG.y), r: 22, verb: 'ring the gong' },
+    { id: 'notice', ...foot(NOTICE.x, NOTICE.y), r: 22, verb: 'read the quest log' },
+    { id: 'well', ...foot(WELL.x, WELL.y), r: 26, verb: 'drop a mood stone in the well' },
+    { id: 'dummy', ...foot(DUMMY.x, DUMMY.y), r: 26, verb: 'train on the dummy' },
+    ...LAMPS.map(([x, y], i) => ({ id: 'lamp' as const, ...foot(x, y), r: 16, verb: 'light the lamp', i })),
+  );
 })();
 
 export function solidTile(tx: number, ty: number) {
@@ -218,7 +251,8 @@ export function boardPin(i: number): [number, number] {
 
 // ---------- scenery that is depth-sorted with the heroes ----------
 
-export interface Prop { x: number; y: number; img: HTMLCanvasElement; shadow?: number }
+/** `sway` marks scenery that moves: plants rustle as heroes pass, a lamp can be lit, a crop picked. `i` numbers lamps and crops. */
+export interface Prop { x: number; y: number; img: HTMLCanvasElement; shadow?: number; sway?: 'shroom' | 'crop' | 'reed' | 'lamp' | 'gong' | 'dummy'; i?: number }
 
 export function buildProps(): Prop[] {
   const props: Prop[] = [];
@@ -241,7 +275,10 @@ export function buildProps(): Prop[] {
         case O.Barrel: props.push({ x: cx, y: base, img: barrelSprite(), shadow: 6 }); break;
         case O.Crate: props.push({ x: cx, y: base, img: crateSprite(), shadow: 7 }); break;
         case O.Hay: props.push({ x: cx, y: base, img: haySprite(), shadow: 8 }); break;
-        case O.Lamp: props.push({ x: cx, y: base, img: lampSprite(), shadow: 4 }); break;
+        case O.Lamp: props.push({ x: cx, y: base, img: lampSprite(false), shadow: 4, sway: 'lamp', i: LAMPS.findIndex(([lx, ly]) => lx === x && ly === y) }); break;
+        case O.Gong: props.push({ x: cx, y: base, img: gongSprite(), shadow: 9, sway: 'gong' }); break;
+        case O.Notice: props.push({ x: cx, y: base, img: noticeSprite(), shadow: 9 }); break;
+        case O.Dummy: props.push({ x: cx, y: base, img: dummySprite(), shadow: 6, sway: 'dummy' }); break;
         case O.Pillar: props.push({ x: cx, y: base, img: pillarSprite(x < 24 ? '#c0392b' : '#3f6fb8'), shadow: 8 }); break;
         case O.Brazier: props.push({ x: cx, y: base, img: brazierSprite(), shadow: 6 }); break;
         case O.Gold: props.push({ x: cx + 4, y: base, img: goldSprite(), shadow: 16 }); break;
@@ -258,9 +295,11 @@ export function buildProps(): Prop[] {
       }
     }
   }
+  let crop = 0;
   for (const d of decor) {
     const img = d.kind === 'reed' ? reedSprite() : d.kind === 'shroom' ? mushroomSprite(false) : d.kind === 'glow' ? mushroomSprite(true) : cropSprite(Number(d.kind[4]));
-    props.push({ x: d.x, y: d.y, img });
+    const sway = d.kind === 'reed' ? 'reed' : d.kind === 'shroom' || d.kind === 'glow' ? 'shroom' : 'crop';
+    props.push({ x: d.x, y: d.y, img, sway, ...(d.kind === 'crop2' ? { i: crop++ } : {}) });
   }
   props.push({ x: BOARD.x + 32, y: BOARD.y + 31, img: boardSprite() });
   props.push({ x: ((TAVERN.x0 + TAVERN.x1 + 1) / 2) * T, y: (TAVERN.y1 + 1) * T - 1, img: tavernSprite() });

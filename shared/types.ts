@@ -22,6 +22,20 @@ export const ATTACK_NAME: Record<HeroClass, string> = {
 /** What a group of cards of each kind is called. */
 export const GROUP_NAME: Record<CardKind, string> = { monster: 'pack', treasure: 'hoard', quest: 'company' };
 
+/** Things in the world a hero can poke with E; every hero sees and hears the result. */
+export type Poke = 'fire' | 'stone' | 'knock' | 'gong' | 'harvest' | 'dummy' | 'splash';
+export const POKES: Poke[] = ['fire', 'stone', 'knock', 'gong', 'harvest', 'dummy', 'splash'];
+/** How many lamp posts light the square and its roads. */
+export const LAMP_COUNT = 6;
+/** The stones a hero can drop in the mood well, from stormy (1) to sunny (5). */
+export const MOODS = [
+  { name: 'Stormy', colour: '#5b5f8a' },
+  { name: 'Rainy', colour: '#4f8fd0' },
+  { name: 'Cloudy', colour: '#b9b3a6' },
+  { name: 'Bright', colour: '#ffd54a' },
+  { name: 'Sunny', colour: '#ff9a4a' },
+];
+
 export const PARTY = 'The whole party';
 export const MAX_GROUP_NAME = 60;
 export const MAX_TEXT = 280;
@@ -79,6 +93,12 @@ export interface RoomView {
   topicOrder: string[];
   topicId: string | null;
   you: { id: number; name: string; left: Purse };
+  /** Which lamp posts are lit. */
+  lamps: boolean[];
+  /** How many heroes dropped each mood stone this sprint (index 0 = stormy); who dropped which stays secret. */
+  mood: number[];
+  /** The stone you dropped this sprint, 1–5, or 0 for none yet. */
+  myMood: number;
 }
 
 export type Fx =
@@ -91,7 +111,11 @@ export type Fx =
   | { k: 'phase'; phase: Phase }
   | { k: 'quest' }
   | { k: 'questDone'; owner: string }
-  | { k: 'levelUp'; name: string; level: number };
+  | { k: 'levelUp'; name: string; level: number }
+  /** A hero poked something in the world; `i` picks which one (a crop), `v` is the dummy's damage. */
+  | { k: 'poke'; by: number; what: Poke; i?: number; v?: number }
+  /** Every lamp in the square is lit. */
+  | { k: 'aglow' };
 
 export type ClientMsg =
   | { t: 'join'; room: string; name: string; cls: HeroClass }
@@ -112,7 +136,11 @@ export type ClientMsg =
   | { t: 'delAction'; id: string }
   | { t: 'newSprint' }
   | { t: 'claimGm' }
-  | { t: 'emote'; e: number };
+  | { t: 'emote'; e: number }
+  | { t: 'poke'; what: Poke; i?: number }
+  | { t: 'lamp'; i: number }
+  /** Drop a mood stone in the well: 1 (stormy) to 5 (sunny). */
+  | { t: 'mood'; v: number };
 
 export type ServerMsg =
   | { t: 'state'; s: RoomView }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  CLASSES, COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_GROUP_NAME, MAX_TEXT, PHASES, levelOf,
+  CLASSES, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type RoomView, type ServerMsg,
 } from '../shared/types.ts';
@@ -43,12 +43,16 @@ interface RoomData {
   xp: Record<string, number>;
   topicOrder: string[];
   topicIndex: number;
-  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean; title?: string; members?: string[] }[]; actions: Action[] }[];
+  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean; title?: string; members?: string[] }[]; actions: Action[]; mood?: number[] }[];
+  /** Which lamp posts in the square are lit. */
+  lamps: boolean[];
+  /** Each hero's mood stone this sprint, 1 (stormy) to 5 (sunny). */
+  mood: Record<string, number>;
 }
-interface Room extends RoomData { conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout }
+interface Room extends RoomData { conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number }
 interface Conn {
   id: number; ws: WebSocket; name: string; cls: HeroClass; room: Room | null;
-  x: number; y: number; dir: number; moving: boolean; lastAttack: number;
+  x: number; y: number; dir: number; moving: boolean; lastAttack: number; lastPoke: number;
 }
 
 const rooms = new Map<string, Room>();
@@ -65,12 +69,15 @@ function loadRoom(code: string): Room {
   if (room) return room;
   let data: RoomData = {
     code, sprint: 1, phase: 'gather', gm: '', cards: [], actions: [], xp: {},
-    topicOrder: [], topicIndex: 0, archive: [],
+    topicOrder: [], topicIndex: 0, archive: [], lamps: [], mood: {},
   };
   try {
     data = { ...data, ...JSON.parse(fs.readFileSync(roomFile(code), 'utf8')) };
   } catch { /* a new realm */ }
-  room = { ...data, conns: new Map() };
+  room = { ...data, conns: new Map(), lastGong: 0 };
+  // Realms saved before the lamps and the mood well existed have neither.
+  room.lamps = Array.from({ length: LAMP_COUNT }, (_, i) => !!room!.lamps?.[i]);
+  room.mood ??= {};
   // Realms saved before mustering existed have no groups; repair any group whose lead has gone.
   for (const card of room.cards) {
     const lead = card.parentId ? room.cards.find((c) => c.id === card.parentId) : undefined;
@@ -84,7 +91,7 @@ function loadRoom(code: string): Room {
 function saveRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = setTimeout(() => {
-    const { conns: _c, saveTimer: _s, ...data } = room;
+    const { conns: _c, saveTimer: _s, lastGong: _g, ...data } = room;
     fs.mkdirSync(DATA, { recursive: true });
     fs.writeFile(roomFile(room.code), JSON.stringify(data), () => {});
   }, 500);
@@ -115,6 +122,12 @@ function coinsLeft(room: Room, name: string): Purse {
   return left;
 }
 
+const moodCounts = (room: Room) => {
+  const counts = MOODS.map(() => 0);
+  for (const v of Object.values(room.mood)) if (counts[v - 1] !== undefined) counts[v - 1] += 1;
+  return counts;
+};
+
 function view(room: Room, conn: Conn): RoomView {
   const reveal = room.phase !== 'gather';
   const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
@@ -144,6 +157,9 @@ function view(room: Room, conn: Conn): RoomView {
     topicOrder: room.phase === 'adventure' ? room.topicOrder : [],
     topicId: room.phase === 'adventure' ? room.topicOrder[room.topicIndex] ?? null : null,
     you: { id: conn.id, name: conn.name, left: coinsLeft(room, conn.name) },
+    lamps: room.lamps,
+    mood: moodCounts(room),
+    myMood: room.mood[conn.name] ?? 0,
   };
 }
 
@@ -215,8 +231,10 @@ function newSprint(room: Room) {
       return { kind: c.kind, text: c.text, score: scoreOf(c), slain: c.slain, ...(members.length ? { title: c.title, members } : {}) };
     }),
     actions: room.actions,
+    mood: moodCounts(room),
   });
   room.actions = [];
+  room.mood = {};
   room.cards = [];
   room.topicOrder = [];
   room.topicIndex = 0;
@@ -417,6 +435,36 @@ function handle(conn: Conn, msg: ClientMsg) {
       break;
     case 'emote':
       return fxAll(room, { k: 'emote', by: conn.id, e: Number(msg.e) | 0 });
+    case 'poke': {
+      const now = Date.now();
+      if (!POKES.includes(msg.what) || now - conn.lastPoke < 250) return;
+      conn.lastPoke = now;
+      if (msg.what === 'gong') {
+        // The gong calls the whole party, so it can't be rung over and over.
+        if (now - room.lastGong < 3000) return;
+        room.lastGong = now;
+      }
+      const i = Number(msg.i) | 0;
+      if (msg.what === 'harvest') return fxAll(room, { k: 'poke', by: conn.id, what: 'harvest', i });
+      if (msg.what === 'dummy') return fxAll(room, { k: 'poke', by: conn.id, what: 'dummy', v: 3 + Math.floor(Math.random() * 4) });
+      return fxAll(room, { k: 'poke', by: conn.id, what: msg.what });
+    }
+    case 'lamp': {
+      const i = Number(msg.i);
+      const now = Date.now();
+      if (!Number.isInteger(i) || i < 0 || i >= LAMP_COUNT || now - conn.lastPoke < 250) return;
+      conn.lastPoke = now;
+      room.lamps[i] = !room.lamps[i];
+      if (room.lamps.every(Boolean)) fxAll(room, { k: 'aglow' });
+      break;
+    }
+    case 'mood': {
+      const v = Number(msg.v);
+      if (!Number.isInteger(v) || v < 1 || v > MOODS.length) return;
+      room.mood[conn.name] = v;
+      fxAll(room, { k: 'poke', by: conn.id, what: 'splash' });
+      break;
+    }
     default:
       return;
   }
@@ -455,7 +503,7 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
 wss.on('connection', (ws) => {
-  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0 };
+  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0 };
   ws.on('message', (raw) => {
     try {
       handle(conn, JSON.parse(String(raw)) as ClientMsg);

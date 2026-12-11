@@ -67,7 +67,40 @@ export function footstep() {
   tone(95 + Math.random() * 25, 0, 0.05, 'triangle', 0.025, 70);
 }
 
+let hissBuf: AudioBuffer | null = null;
+/** A burst of filtered noise: crackles, splashes, puffs and knocks. */
+function hiss(at: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'lowpass') {
+  const a = audio();
+  if (!a) return;
+  if (!hissBuf) {
+    hissBuf = a.createBuffer(1, a.sampleRate, a.sampleRate);
+    const d = hissBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t0 = a.currentTime + at;
+  const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = hissBuf;
+  f.type = type;
+  f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(f).connect(g).connect(a.destination);
+  src.start(t0, Math.random() * 0.4);
+  src.stop(t0 + dur + 0.02);
+}
+/** Sounds that heroes set off just by walking about; silent until the page has had a click or key press. */
+const ambient = (fn: () => void) => () => { if (settings.sfx && unlocked()) fn(); };
+
 export const sfx = {
+  crackle: play(() => { hiss(0, 0.5, 0.12, 900); for (let i = 0; i < 9; i++) hiss(0.05 + Math.random() * 1.2, 0.03, 0.1, 2500, 'highpass'); tone(80, 0, 0.4, 'triangle', 0.05, 50); }),
+  skip: play(() => { for (const [at, f] of [[0.5, 900], [0.75, 1100], [0.95, 1300]]) { tone(f, at, 0.08, 'sine', 0.06, f * 0.5); hiss(at, 0.08, 0.05, 1500); } tone(300, 1.2, 0.18, 'sine', 0.05, 120); }),
+  knock: play(() => { for (const at of [0, 0.16, 0.32]) { tone(140, at, 0.08, 'triangle', 0.14, 70); hiss(at, 0.04, 0.08, 600); } }),
+  gong: play(() => { for (const [f, v] of [[110, 0.09], [165, 0.05], [233, 0.035], [311, 0.02]]) tone(f, 0, 2.6, 'sine', v, f * 0.97); hiss(0, 0.15, 0.06, 1200); }),
+  pluck: play(() => { hiss(0, 0.08, 0.08, 1800); tone(520, 0.04, 0.08, 'triangle', 0.06, 900); }),
+  splash: play(() => { hiss(0.12, 0.35, 0.1, 1400); tone(600, 0.1, 0.12, 'sine', 0.05, 180); }),
+  aglow: play(() => { for (let i = 0; i < 9; i++) { hiss(i * 0.28, 0.5, 0.08, 700); tone(1200 + Math.random() * 800, i * 0.28 + 0.05, 0.3, 'triangle', 0.025, 300); } }),
+  quack: ambient(() => { tone(420, 0, 0.09, 'sawtooth', 0.04, 300); tone(400, 0.13, 0.11, 'sawtooth', 0.04, 260); }),
+  puff: ambient(() => hiss(0, 0.18, 0.04, 2200, 'bandpass')),
   coin: play(() => { tone(988, 0, 0.07); tone(1319, 0.07, 0.18); }),
   card: play(() => { tone(440, 0, 0.06, 'triangle', 0.08); tone(660, 0.06, 0.1, 'triangle', 0.08); }),
   hit: play(() => tone(220, 0, 0.12, 'sawtooth', 0.07, 60)),

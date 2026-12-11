@@ -170,3 +170,12 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 
 #join .row input { margin-top: 0; }
 #join #reroll { flex: none; padding: 10px; }
+
+/* the mood well */
+.well .stones { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.well .stone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; font-size: 11px; }
+.well .stone i { width: 22px; height: 16px; border-radius: 50%; border: 2px solid var(--line); display: block; }
+.well .stone.on { outline: 3px solid #2f8a3a; }
+.moodbars { display: grid; gap: 4px; }
+.moodbar { display: grid; grid-template-columns: 64px 1fr 24px; gap: 8px; align-items: center; font-size: 12px; }
+.moodbar b { height: 10px; min-width: 2px; border: 1px solid var(--line); display: block; }
