@@ -364,7 +364,7 @@ function handle(conn: Conn, msg: ClientMsg) {
     case 'addAction': {
       const text = clean(msg.text, MAX_TEXT);
       const owner = clean(msg.owner, 20);
-      if (!text || !owner || room.actions.length >= MAX_CARDS) return;
+      if (!text || room.actions.length >= MAX_CARDS) return;
       const found = room.cards.find((c) => c.id === msg.cardId);
       // A quest pledged against any card of a group belongs to the group's lead.
       const card = found && leadOf(room, found);

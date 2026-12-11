@@ -22,7 +22,6 @@ export const ATTACK_NAME: Record<HeroClass, string> = {
 /** What a group of cards of each kind is called. */
 export const GROUP_NAME: Record<CardKind, string> = { monster: 'pack', treasure: 'hoard', quest: 'company' };
 
-export const PARTY = 'The whole party';
 export const MAX_GROUP_NAME = 60;
 export const MAX_TEXT = 280;
 
