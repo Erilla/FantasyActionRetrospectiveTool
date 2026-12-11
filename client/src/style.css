@@ -67,9 +67,9 @@ button.x { padding: 4px 7px; }
 
 /* HUD */
 #hud > * { position: fixed; z-index: 2; }
-#hud-tl { top: 10px; left: 10px; width: 236px; }
+#hud-tl { top: 10px; left: 10px; width: 256px; }
 #hud-tr { top: 10px; right: 10px; width: 214px; }
-#hud-top { top: 10px; left: 256px; right: 234px; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+#hud-top { top: 10px; left: 276px; right: 234px; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
 #hud-top > * { pointer-events: auto; width: min(560px, 100%); }
 #hud-bl { bottom: 10px; left: 10px; width: 236px; }
 #gm { bottom: 10px; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 380px; align-items: center; }
@@ -161,3 +161,8 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 
 a.btn { font-family: var(--pixel); text-decoration: none; display: inline-block; white-space: nowrap; }
 a.btn:hover { background: #ffc46e; }
+
+.classes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 10px; }
+.classes button { padding: 2px 0 0; background: var(--panel-2); box-shadow: 0 2px 0 var(--ink); display: grid; place-items: center; }
+.classes button.on { background: #fff2c0; box-shadow: inset 0 0 0 2px #e8892b, 0 2px 0 var(--ink); }
+.classes canvas { width: 33px; height: 45px; image-rendering: pixelated; }

@@ -40,6 +40,9 @@ Then the GM begins the next sprint: cards are archived and unfinished quests
 carry over. Ticking a quest off earns its owner 50 XP, so levels build up from
 sprint to sprint. XP is also earned for adding cards, voting and fighting.
 
+You can change class at any time from the row of heroes in the bottom-left
+panel; your level and XP stay with you.
+
 Controls: WASD or arrow keys (or click/tap) to move, E to open a place, SPACE
 to strike or cheer, 1–4 for emotes, Esc to close a panel.
 

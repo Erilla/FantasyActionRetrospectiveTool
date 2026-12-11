@@ -1,10 +1,11 @@
 import {
-  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
+  ATTACK_NAME, CLASSES, COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView,
 } from '../../shared/types';
 import { G } from './state';
 import { applyMusic, settings, toggle } from './audio';
 import type { Zone } from './world';
+import { hash, heroSprite } from './sprites';
 
 type Kid = Node | string | null | false | undefined;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
@@ -46,7 +47,9 @@ export function toast(msg: string) {
   setTimeout(() => el.remove(), 3300);
 }
 
+let promptZone: Zone | null = null;
 export function setPrompt(zone: Zone | null) {
+  promptZone = zone;
   const el = $('prompt');
   const room = G.room;
   if (!zone || !room) { el.hidden = true; return; }
@@ -242,7 +245,15 @@ function renderPurse(room: RoomView) {
     h('div', { class: 'row between' }, h('span', { class: 'pix', style: 'font-size:8px' }, `Level ${level}`), h('span', { class: 'dim' }, `${xp} / ${to} XP`)),
     h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(((xp - from) / (to - from)) * 100)}%` })),
     purse,
-    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, 'Move: WASD, arrows or click. Emote: 1–4.'));
+    h('div', { class: 'classes' }, ...CLASSES.map((c) => {
+      const pic = h('canvas', { width: 22, height: 30 });
+      pic.getContext('2d')!.drawImage(heroSprite(c, 0, 0, false, hash(room.you.name)), 0, 0);
+      return h('button', {
+        class: c === me?.cls ? 'on' : '', title: `${c}: ${ATTACK_NAME[c]}`, 'aria-label': `Play as ${c}`, 'aria-pressed': String(c === me?.cls),
+        onclick: () => { localStorage.setItem('rq.cls', c); G.send({ t: 'setClass', cls: c }); },
+      }, pic);
+    })),
+    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, 'Click a hero to change class. Move: WASD, arrows or click. Emote: 1–4.'));
 }
 
 function renderBanner(room: RoomView) {
@@ -330,6 +341,7 @@ export function update(room: RoomView) {
   renderTopic(room);
   renderGm(room);
   renderPanel(room);
+  setPrompt(promptZone);
 }
 
 export function init() {

@@ -329,6 +329,10 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (!isGm) return;
       newSprint(room);
       break;
+    case 'setClass':
+      if (!CLASSES.includes(msg.cls) || msg.cls === conn.cls) return;
+      conn.cls = msg.cls;
+      break;
     case 'claimGm':
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
       room.gm = conn.name;
