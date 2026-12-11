@@ -32,7 +32,7 @@ export const xpForLevel = (level: number) => 20 * (level - 1) ** 2;
 export interface CardView {
   id: string;
   kind: CardKind;
-  /** null while the card is still sealed (gather phase, someone else's card). */
+  /** The card's text. Everyone can read it from the gather on (someone else's gather card is drawn dimmed). */
   text: string | null;
   mine: boolean;
   /** Set on a card mustered into a group: the id of the group's lead card. Votes, topics and quests go to the lead. */
@@ -98,6 +98,7 @@ export type ClientMsg =
   | { t: 'move'; x: number; y: number; dir: number; moving: boolean }
   | { t: 'addCard'; kind: CardKind; text: string }
   | { t: 'delCard'; id: string }
+  | { t: 'editCard'; id: string; text: string }
   | { t: 'vote'; id: string; coin: Coin; d: 1 | -1 }
   /** Muster card `id` (and any group it leads) into the group of card `into`. */
   | { t: 'group'; id: string; into: string }
