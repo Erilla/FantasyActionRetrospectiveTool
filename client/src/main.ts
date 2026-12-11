@@ -89,7 +89,7 @@ function onMessage(msg: ServerMsg) {
       if (fx.k === 'slain') ui.toast('The monster is slain!');
       if (fx.k === 'phase') {
         sfx.phase();
-        ui.toast({ gather: 'A new sprint dawns: gather!', vote: 'All is revealed: pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
+        ui.toast({ gather: 'A new sprint dawns: gather!', muster: 'All is revealed: muster the cards!', vote: 'Pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
       }
       break;
     }

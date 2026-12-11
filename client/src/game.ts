@@ -1,5 +1,6 @@
 import type { CardKind, CardView, Fx, HeroClass } from '../../shared/types';
 import { G } from './state';
+import { groupsOf } from './ui';
 import { sfx } from './audio';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash } from './sprites';
 import {
@@ -12,6 +13,11 @@ const EMOTES = ['👍', '❤️', '😂', '❓'];
 /** How far above the ground the current topic's sprite reaches, so its card can float over it. */
 const TOPIC_HEIGHT: Record<CardKind, number> = { monster: 62, treasure: 48, quest: 48 };
 const BOSS_SIZE = 3.5;
+/** A monster pack faces the party as one bigger boss. */
+const bossSize = (members: number) => BOSS_SIZE + Math.min(2, members) * 0.5;
+/** How many cards stand in the arena with the topic. */
+let topicMembers = 0;
+const topicHeight = (kind: CardKind) => TOPIC_HEIGHT[kind] + (kind === 'monster' ? (bossSize(topicMembers) - BOSS_SIZE) * 16 : 0);
 
 interface Remote { x: number; y: number; tx: number; ty: number; dir: number; moving: boolean; swing: number }
 interface Floater { x: number; y: number; text: string; colour: string; life: number }
@@ -379,8 +385,9 @@ function render() {
   camY = vh >= mapH ? (mapH - vh) / 2 : Math.max(0, Math.min(mapH - vh, me.y - 8 - vh / 2));
   // In the arena, lift the view so the topic card has room above whatever stands there.
   const facing = room?.cards.find((c) => c.id === room.topicId);
+  topicMembers = facing ? room!.cards.filter((c) => c.parentId === facing.id).length : 0;
   if (facing && topicEl && vh < mapH && Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 130) {
-    const want = BOSS.y - TOPIC_HEIGHT[facing.kind] - (topicEl.offsetHeight + 24) / scale;
+    const want = BOSS.y - topicHeight(facing.kind) - (topicEl.offsetHeight + 24) / scale;
     camY = Math.max(0, Math.min(camY, Math.max(want, me.y + 12 - vh)));
   }
   const sx = shake > 0 ? (Math.random() - 0.5) * 4 : 0, sy = shake > 0 ? (Math.random() - 0.5) * 4 : 0;
@@ -408,8 +415,8 @@ function render() {
   let tipDist = 20;
   // A card's text shows when the mouse hovers over it, or failing that when the hero stands beside it.
   const mwx = mouse ? (mouse.x - ox) / scale : -999, mwy = mouse ? (mouse.y - oy) / scale : -999;
-  const considerTip = (card: CardView, x: number, y: number, reach = 13) => {
-    const text = card.text ?? 'Sealed until the tribute';
+  const considerTip = (card: CardView, x: number, y: number, reach = 13, title?: string) => {
+    const text = title ?? card.text ?? 'Sealed until the muster';
     if (Math.hypot(mwx - x, mwy - (y - reach * 0.6)) < reach) { tipDist = -1; tip = { x, y: y - 22, text }; return; }
     const d = Math.hypot(me.x - x, me.y - y);
     if (card.text && reach > 8 && d < tipDist) { tipDist = d; tip = { x, y: y - 22, text }; }
@@ -426,16 +433,26 @@ function render() {
   if (room) {
     const count: Record<CardKind, number> = { treasure: 0, monster: 0, quest: 0 };
     topic = room.cards.find((c) => c.id === room.topicId);
-    const pins: [number, number, boolean][] = [];
-    for (const card of room.cards) {
+    const pins: [number, number, boolean, number][] = [];
+    // A group stands in one slot, its lead in front with the rest of its cards stacked behind.
+    for (const grp of groupsOf(room.cards)) {
+      const card = grp.lead;
       const i = count[card.kind]++;
+      const extra = Math.min(2, grp.members.length);
+      const tip = grp.members.length ? `${grp.title} (+${grp.members.length} more)` : undefined;
       if (card.kind === 'quest') {
-        if (card !== topic) { const [bx, by] = boardPin(i); pins.push([bx, by, !!card.accepted]); considerTip(card, bx + 3, by + 8, 5); }
+        if (card !== topic) { const [bx, by] = boardPin(i); pins.push([bx, by, !!card.accepted, extra]); considerTip(card, bx + 3, by + 8, 5, tip); }
         continue;
       }
       if (card === topic) continue;
       const [x, y] = slotPos(card.kind, i);
       const sealed = card.text === null;
+      grp.members.slice(0, 2).forEach((m, k) => {
+        const mx = x + (k ? 5 : -5), my = y - 3;
+        if (card.kind === 'treasure') sprites.push({ y: my, draw: () => drawChest(g, mx, my, true, 0.75) });
+        else if (card.slain) sprites.push({ y: my, draw: () => drawGrave(g, mx, my, 0.75) });
+        else sprites.push({ y: my, draw: () => drawMonster(g, m.id, mx, my - (Math.floor(clock * 3 + i + k + 1) % 2), 1) });
+      });
       if (card.kind === 'treasure') {
         sprites.push({ y, draw: () => drawChest(g, x, y, !sealed) });
       } else if (card.slain) {
@@ -444,13 +461,15 @@ function render() {
         const bob = Math.floor(clock * 3 + i) % 2;
         sprites.push({ y, draw: () => drawMonster(g, card.id, x, y - bob, 1.5, sealed ? 'shadow' : 'normal') });
       }
-      considerTip(card, x, y);
+      considerTip(card, x, y, 13, tip);
     }
     // notes pinned to the quest board
     sprites.push({
       y: BOARD_PIN_Y,
       draw: () => {
-        for (const [px, py, accepted] of pins) {
+        for (const [px, py, accepted, extra] of pins) {
+          // a company of quests is a little stack of notes
+          for (let k = extra; k > 0; k--) { rect(INK, px - 1 + k, py - 1 - k, 7, 8); rect('#efe2bd', px + k, py - k, 5, 6); }
           rect(INK, px - 1, py - 1, 7, 8); rect('#fff6dc', px, py, 5, 6); rect('#b9a37a', px + 1, py + 2, 3, 1); rect('#b9a37a', px + 1, py + 4, 2, 1);
           rect(accepted ? '#2f8a3a' : '#c0392b', px + 2, py - 1, 1, 2);
         }
@@ -465,7 +484,7 @@ function render() {
         draw: () => {
           if (card.kind === 'monster') {
             if (card.slain) drawGrave(g, BOSS.x, BOSS.y, 3);
-            else drawMonster(g, card.id, BOSS.x, BOSS.y - bob * 2, BOSS_SIZE, flash > 0 ? 'flash' : 'normal');
+            else drawMonster(g, card.id, BOSS.x, BOSS.y - bob * 2, bossSize(topicMembers), flash > 0 ? 'flash' : 'normal');
           } else if (card.kind === 'treasure') {
             drawChest(g, BOSS.x, BOSS.y, true, 3);
             if (Math.random() < 0.15) particles.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 26, vx: 0, vy: -40, colour: '#fff2a0', life: 0.6, float: true });
@@ -530,7 +549,7 @@ const BUTTERFLIES = [[250, 330, '#ffd54a'], [130, 250, '#ffffff'], [470, 400, '#
 function placeTopicCard(topic: CardView | undefined) {
   if (!topicEl || !topic || topicEl.hidden) return;
   const w = topicEl.offsetWidth, h = topicEl.offsetHeight;
-  const x = BOSS.x * scale + ox, y = (BOSS.y - TOPIC_HEIGHT[topic.kind]) * scale + oy;
+  const x = BOSS.x * scale + ox, y = (BOSS.y - topicHeight(topic.kind)) * scale + oy;
   const left = Math.max(w / 2 + 8, Math.min(innerWidth - w / 2 - 8, x));
   const top = Math.max(h + 8, Math.min(innerHeight - 8, y));
   topicEl.style.left = `${Math.round(left)}px`;

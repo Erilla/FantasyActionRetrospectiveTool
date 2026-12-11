@@ -1,5 +1,5 @@
 import {
-  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
+  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView,
 } from '../../shared/types';
 import { G } from './state';
@@ -27,11 +27,29 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; sea
   quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', sealed: 'A sealed scroll…', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
 const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. Cards stay sealed until the tribute.' },
-  vote: { name: 'Tribute', hint: 'Everything is revealed. Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
+  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. Cards stay sealed until the muster.' },
+  muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies.' },
+  vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
   chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then carry your quests into the next sprint.' },
 };
+
+/** A lead card and the cards mustered under it (a lone card is a group of one). */
+export interface Group { lead: CardView; members: CardView[]; title: string }
+
+export function groupsOf(cards: CardView[]): Group[] {
+  const ids = new Set(cards.map((c) => c.id));
+  const leads = cards.filter((c) => !c.parentId || !ids.has(c.parentId));
+  return leads.map((lead) => ({
+    lead,
+    members: cards.filter((c) => c.parentId === lead.id),
+    title: lead.title || (lead.text ?? KIND[lead.kind].sealed),
+  }));
+}
+export const groupOf = (room: RoomView, lead: CardView) => groupsOf(room.cards).find((g) => g.lead.id === lead.id)!;
+/** Every card's text in a group; the lead's own text is left out when it already stands as the title. */
+export const memberTexts = (g: Group) => [...(g.lead.title ? [g.lead] : []), ...g.members].map((c) => c.text ?? '');
+const groupLabel = (g: Group) => `${GROUP_NAME[g.lead.kind]} of ${g.members.length + 1}`;
 
 type PanelId = CardKind | 'chronicle';
 let open: PanelId | null = null;
@@ -123,7 +141,7 @@ export function openPanel(id: PanelId) {
     area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
     cardForm = h('form', { onsubmit: (e: Event) => { e.preventDefault(); submit(); } },
       area,
-      h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Only you can read it until the tribute.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
+      h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Only you can read it until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
     panel.append(cardForm);
     if (id === 'quest') {
       const { form, owner } = actionForm(null, 'Add to log');
@@ -137,10 +155,51 @@ export function openPanel(id: PanelId) {
   if (cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
 }
 
-function cardRow(card: CardView, room: RoomView): HTMLElement {
+/** The card being dragged (or picked by a click) to muster it into another. */
+let moving: string | null = null;
+
+function musterTarget(el: HTMLElement, card: CardView) {
+  const ok = () => !!moving && moving !== card.id && G.room?.cards.find((c) => c.id === moving)?.kind === card.kind;
+  el.draggable = true;
+  el.classList.add('musters');
+  el.addEventListener('dragstart', (e) => { e.stopPropagation(); moving = card.id; e.dataTransfer?.setData('text/plain', card.id); el.classList.add('lifted'); });
+  el.addEventListener('dragend', () => { moving = null; el.classList.remove('lifted'); });
+  el.addEventListener('dragover', (e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); el.classList.add('over'); });
+  el.addEventListener('dragleave', () => el.classList.remove('over'));
+  el.addEventListener('drop', (e) => {
+    if (!ok()) return;
+    e.preventDefault(); e.stopPropagation();
+    G.send({ t: 'group', id: moving!, into: card.id });
+    moving = null;
+  });
+  // Without a mouse to drag with: click one card, then the card to muster it into.
+  el.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.stopPropagation();
+    if (ok()) { G.send({ t: 'group', id: moving!, into: card.id }); moving = null; return; }
+    moving = moving === card.id ? null : card.id;
+    if (G.room) renderPanel(G.room);
+  });
+  if (moving === card.id) el.classList.add('picked');
+}
+
+function cardRow(group: Group, room: RoomView): HTMLElement {
+  const card = group.lead;
   const side = h('div', { class: 'side' });
+  const grouped = group.members.length > 0;
   if (room.phase === 'gather') {
     if (card.mine) side.append(h('button', { class: 'mini danger', onclick: () => G.send({ t: 'delCard', id: card.id }) }, 'Burn'));
+  } else if (room.phase === 'muster') {
+    if (grouped) {
+      side.append(h('button', {
+        class: 'mini', title: `Give this ${GROUP_NAME[card.kind]} a name`,
+        onclick: () => {
+          const name = prompt(`Name this ${GROUP_NAME[card.kind]} (leave empty to use its first card)`, card.title ?? '');
+          if (name !== null) G.send({ t: 'nameGroup', id: card.id, name: name.slice(0, MAX_GROUP_NAME) });
+        },
+      }, 'Name'));
+      if (!card.title) side.append(h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: card.id }) }, 'Split'));
+    }
   } else if (room.phase === 'vote') {
     for (const c of COINS) {
       for (let i = 0; i < card.my[c]; i++) {
@@ -157,7 +216,20 @@ function cardRow(card: CardView, room: RoomView): HTMLElement {
     if (card.accepted) side.append(h('span', { class: 'tag good' }, 'Accepted'));
   }
   const sealed = card.text === null;
-  return h('li', { class: `${card.kind} ${sealed ? 'sealed' : ''}` }, h('span', { class: 't' }, sealed ? KIND[card.kind].sealed : card.text), side);
+  const li = h('li', { class: `${card.kind} ${sealed ? 'sealed' : ''} ${grouped ? 'group' : ''}` },
+    h('span', { class: 't' }, grouped && h('span', { class: 'tag kin' }, groupLabel(group)), grouped ? h('b', {}, group.title) : sealed ? KIND[card.kind].sealed : card.text),
+    side);
+  if (grouped) {
+    const shown = [...(card.title ? [card] : []), ...group.members];
+    li.append(h('ul', { class: 'members' }, ...shown.map((m) => {
+      const row = h('li', {}, h('span', { class: 't' }, m.text ?? ''),
+        room.phase === 'muster' && h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: m.id }) }, 'Split'));
+      if (room.phase === 'muster') musterTarget(row, m);
+      return row;
+    })));
+  }
+  if (room.phase === 'muster') musterTarget(li, card);
+  return li;
 }
 
 function actionRow(a: ActionView, room: RoomView): HTMLElement {
@@ -172,7 +244,7 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
-const sorted = (cards: CardView[]) => [...cards].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+const sorted = (groups: Group[]) => [...groups].sort((a, b) => (b.lead.score ?? 0) - (a.lead.score ?? 0));
 
 function renderPanel(room: RoomView) {
   if (!open || !listEl) return;
@@ -185,9 +257,17 @@ function renderPanel(room: RoomView) {
     return;
   }
   const kind = open;
-  const cards = sorted(room.cards.filter((c) => c.kind === kind));
-  listEl.replaceChildren(
-    cards.length ? h('ul', { class: 'cards' }, ...cards.map((c) => cardRow(c, room))) : h('div', { class: 'empty' }, 'Nothing here yet.'));
+  const groups = sorted(groupsOf(room.cards.filter((c) => c.kind === kind)));
+  if (moving && !room.cards.some((c) => c.id === moving && c.kind === kind)) moving = null;
+  const list = groups.length ? h('ul', { class: 'cards' }, ...groups.map((g) => cardRow(g, room))) : h('div', { class: 'empty' }, 'Nothing here yet.');
+  listEl.replaceChildren(list);
+  if (room.phase === 'muster' && groups.length) {
+    listEl.prepend(h('div', { class: 'dim muster-hint' },
+      `Drag a ${KIND[kind].one.toLowerCase()} onto another (or click one, then the other) to muster them into a ${GROUP_NAME[kind]}. Split a card to set it free again.`));
+    // Dropping a grouped card on the empty space below the list also sets it free.
+    list.addEventListener('dragover', (e) => { if (moving && room.cards.find((c) => c.id === moving)?.parentId) e.preventDefault(); });
+    list.addEventListener('drop', (e) => { e.preventDefault(); if (moving) G.send({ t: 'ungroup', id: moving }); moving = null; });
+  }
   if (kind === 'quest') {
     listEl.append(h('h3', {}, 'Quest log: what the party has pledged to do'),
       room.actions.length ? h('ul', { class: 'cards' }, ...room.actions.map((a) => actionRow(a, room))) : h('div', { class: 'empty' }, 'No quests pledged yet. Completing one earns its owner 50 XP.'));
@@ -201,11 +281,13 @@ export function chronicle(room: RoomView): string {
   const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
   for (const kind of KINDS) {
     out.push(`## ${heads[kind]}`);
-    const cards = sorted(room.cards.filter((c) => c.kind === kind));
-    if (!cards.length) out.push('- (none)');
-    for (const c of cards) {
-      const bits = [c.score !== null ? `${c.score} pts` : '', c.slain ? 'slain' : '', c.accepted ? 'accepted' : ''].filter(Boolean).join(', ');
-      out.push(`- ${c.text ?? '(sealed)'}${bits ? ` (${bits})` : ''}`);
+    const groups = sorted(groupsOf(room.cards.filter((c) => c.kind === kind)));
+    if (!groups.length) out.push('- (none)');
+    for (const g of groups) {
+      const c = g.lead;
+      const bits = [g.members.length ? groupLabel(g) : '', c.score !== null ? `${c.score} pts` : '', c.slain ? 'slain' : '', c.accepted ? 'accepted' : ''].filter(Boolean).join(', ');
+      out.push(`- ${g.members.length ? `**${g.title}**` : c.text ?? '(sealed)'}${bits ? ` (${bits})` : ''}`);
+      if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${t}`);
     }
     out.push('');
   }
@@ -265,8 +347,10 @@ function renderTopic(room: RoomView) {
   const card = room.cards.find((c) => c.id === room.topicId);
   if (!card) { box.hidden = true; topicKey = ''; topicDyn = null; return; }
   box.hidden = false;
-  if (topicKey !== card.id || !topicDyn) {
-    topicKey = card.id;
+  const group = groupOf(room, card);
+  const key = `${card.id}|${group.members.length}|${group.title}`;
+  if (topicKey !== key || !topicDyn) {
+    topicKey = key;
     const n = room.topicOrder.indexOf(card.id) + 1;
     const coins = h('span', {});
     if (card.coins) for (const c of COINS) for (let i = 0; i < card.coins[c]; i++) coins.append(coin(c));
@@ -275,14 +359,15 @@ function renderTopic(room: RoomView) {
     const linked = h('ul', {});
     const isQuest = card.kind === 'quest';
     const toggle = h('button', { class: 'mini', type: 'button' }, isQuest ? '+ Accept into the quest log' : '+ Pledge a quest (optional)');
-    const { form, owner } = actionForm(card.id, isQuest ? 'Accept' : 'Pledge', isQuest ? card.text ?? '' : '', () => { form.hidden = true; toggle.hidden = false; });
+    const { form, owner } = actionForm(card.id, isQuest ? 'Accept' : 'Pledge', isQuest ? group.title : '', () => { form.hidden = true; toggle.hidden = false; });
     form.hidden = true;
     toggle.addEventListener('click', () => { form.hidden = false; toggle.hidden = true; form.querySelector('input')?.focus(); });
     box.replaceChildren(
       h('div', { class: 'row between' },
-        h('span', { class: 'kind' }, `Topic ${n}/${room.topicOrder.length} · ${KIND[card.kind].one}`),
+        h('span', { class: 'kind' }, `Topic ${n}/${room.topicOrder.length} · ${KIND[card.kind].one}${group.members.length ? ` ${groupLabel(group)}` : ''}`),
         h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`))),
-      h('div', { class: 'text' }, card.text),
+      h('div', { class: 'text' }, group.title),
+      group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : '',
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
     topicDyn = { bar, status, linked, owner, form };
@@ -291,7 +376,7 @@ function renderTopic(room: RoomView) {
   const pledged = room.actions.filter((a) => a.cardId === card.id);
   if (card.kind === 'monster') {
     d.bar!.style.width = `${card.maxHp ? Math.round(((card.hp ?? 0) / card.maxHp) * 100) : 0}%`;
-    d.status.textContent = card.slain ? 'Slain! The party earned 20 XP each.' : 'Talk it through and strike it down (SPACE).';
+    d.status.textContent = card.slain ? 'Slain! The party earned 20 XP each.' : group.members.length ? 'A whole pack! Talk them through and strike it down (SPACE).' : 'Talk it through and strike it down (SPACE).';
   } else if (card.kind === 'treasure') {
     d.status.textContent = `Celebrate it (SPACE). Cheers: ${card.cheers}`;
   } else {

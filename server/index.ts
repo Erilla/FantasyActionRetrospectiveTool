@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  CLASSES, COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_TEXT, PHASES, levelOf,
+  CLASSES, COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_GROUP_NAME, MAX_TEXT, PHASES, levelOf,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type RoomView, type ServerMsg,
 } from '../shared/types.ts';
@@ -22,6 +22,10 @@ interface Card {
   author: string;
   votes: Record<string, Purse>;
   created: number;
+  /** Set on a card mustered into a group: the id of the group's lead card. Groups are one level deep. */
+  parentId?: string;
+  /** A name the party gave the group (lead cards only). */
+  title?: string;
   hp?: number;
   maxHp?: number;
   slain?: boolean;
@@ -39,7 +43,7 @@ interface RoomData {
   xp: Record<string, number>;
   topicOrder: string[];
   topicIndex: number;
-  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean }[]; actions: Action[] }[];
+  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean; title?: string; members?: string[] }[]; actions: Action[] }[];
 }
 interface Room extends RoomData { conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout }
 interface Conn {
@@ -67,6 +71,12 @@ function loadRoom(code: string): Room {
     data = { ...data, ...JSON.parse(fs.readFileSync(roomFile(code), 'utf8')) };
   } catch { /* a new realm */ }
   room = { ...data, conns: new Map() };
+  // Realms saved before mustering existed have no groups; repair any group whose lead has gone.
+  for (const card of room.cards) {
+    const lead = card.parentId ? room.cards.find((c) => c.id === card.parentId) : undefined;
+    if (!lead || lead.parentId || lead.kind !== card.kind) delete card.parentId;
+  }
+  for (const card of room.cards) if (card.title && (card.parentId || !room.cards.some((c) => c.parentId === card.id))) delete card.title;
   rooms.set(code, room);
   return room;
 }
@@ -92,6 +102,10 @@ const scoreOf = (card: Card) => {
   return COINS.reduce((s, c) => s + t[c] * COIN_VALUE[c], 0);
 };
 
+/** The cards mustered under a lead card, in the order they were added. */
+const membersOf = (room: Room, lead: Card) => room.cards.filter((c) => c.parentId === lead.id);
+const leadOf = (room: Room, card: Card) => (card.parentId && room.cards.find((c) => c.id === card.parentId)) || card;
+
 function coinsLeft(room: Room, name: string): Purse {
   const left = { ...COIN_LIMIT };
   for (const card of room.cards) {
@@ -116,6 +130,9 @@ function view(room: Room, conn: Conn): RoomView {
       const mine = card.author === conn.name;
       return {
         id: card.id, kind: card.kind, mine,
+        // Groups are formed after the gather, so while cards are sealed every card stands alone.
+        parentId: reveal ? card.parentId ?? null : null,
+        title: reveal ? card.title : undefined,
         text: reveal || mine ? card.text : null,
         my: card.votes[conn.name] ?? zero(),
         coins: showVotes ? totals(card) : null,
@@ -156,7 +173,9 @@ const topicCard = (room: Room) => room.cards.find((c) => c.id === room.topicOrde
 function prepareTopic(room: Room) {
   const card = topicCard(room);
   if (card?.kind === 'monster' && card.maxHp === undefined) {
-    card.maxHp = 40 + scoreOf(card) * 8;
+    // A pack is one bigger boss: every monster in it adds half again to its strength.
+    const size = 1 + membersOf(room, card).length;
+    card.maxHp = Math.round((40 + scoreOf(card) * 8) * (1 + (size - 1) / 2));
     card.hp = card.maxHp;
   }
 }
@@ -177,7 +196,7 @@ function setPhase(room: Room, phase: Phase) {
         for (const [name, v] of Object.entries(card.votes)) addXp(room, name, 2 * (v.gold + v.silver + v.copper));
       }
     }
-    room.topicOrder = [...room.cards]
+    room.topicOrder = room.cards.filter((c) => !c.parentId)
       .sort((a, b) => scoreOf(b) - scoreOf(a) || a.created - b.created)
       .map((c) => c.id);
     room.topicIndex = 0;
@@ -191,7 +210,10 @@ function newSprint(room: Room) {
   room.archive.push({
     sprint: room.sprint,
     endedAt: new Date().toISOString(),
-    cards: room.cards.map((c) => ({ kind: c.kind, text: c.text, score: scoreOf(c), slain: c.slain })),
+    cards: room.cards.filter((c) => !c.parentId).map((c) => {
+      const members = membersOf(room, c).map((m) => m.text);
+      return { kind: c.kind, text: c.text, score: scoreOf(c), slain: c.slain, ...(members.length ? { title: c.title, members } : {}) };
+    }),
     actions: room.actions.filter((a) => a.done),
   });
   room.actions = room.actions.filter((a) => !a.done);
@@ -201,6 +223,43 @@ function newSprint(room: Room) {
   room.sprint += 1;
   room.phase = 'gather';
   fxAll(room, { k: 'phase', phase: 'gather' });
+}
+
+/** Takes a card out of its group. A lead that leaves hands the group (and its name) to the next member. */
+function detach(room: Room, card: Card) {
+  const lead = leadOf(room, card);
+  if (card.parentId) {
+    delete card.parentId;
+  } else {
+    const [next, ...rest] = membersOf(room, card);
+    if (!next) return;
+    delete next.parentId;
+    if (card.title) next.title = card.title;
+    for (const m of rest) m.parentId = next.id;
+  }
+  delete card.title;
+  // A name belongs to a group: a card left on its own drops it.
+  for (const c of [lead, ...room.cards.filter((x) => !x.parentId && x.title)]) if (!membersOf(room, c).length) delete c.title;
+}
+
+/** Musters a card, and any group it leads, into the group of another card of the same kind. */
+function group(room: Room, card: Card, into: Card) {
+  const lead = leadOf(room, into);
+  if (card.kind !== lead.kind || leadOf(room, card) === lead) return;
+  const moving = [card, ...(card.parentId ? [] : membersOf(room, card))];
+  if (card.parentId) delete card.parentId;
+  for (const c of moving) {
+    // Coins already placed (if the GM stepped back from the tribute) follow the cards into the group.
+    for (const [name, v] of Object.entries(c.votes)) {
+      const to = (lead.votes[name] ??= zero());
+      for (const k of COINS) to[k] += v[k];
+    }
+    c.votes = {};
+    c.parentId = lead.id;
+    delete c.title;
+  }
+  // A grown pack is a different foe: let its strength be measured again.
+  if (!lead.slain) { delete lead.maxHp; delete lead.hp; }
 }
 
 const clean = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -245,12 +304,33 @@ function handle(conn: Conn, msg: ClientMsg) {
     case 'delCard': {
       const card = room.cards.find((c) => c.id === msg.id);
       if (!card || room.phase !== 'gather' || (card.author !== conn.name && !isGm)) return;
+      detach(room, card);
       room.cards = room.cards.filter((c) => c !== card);
+      break;
+    }
+    case 'group': {
+      const card = room.cards.find((c) => c.id === msg.id);
+      const into = room.cards.find((c) => c.id === msg.into);
+      if (!card || !into || card === into || room.phase !== 'muster' || card.kind !== into.kind) return;
+      group(room, card, into);
+      break;
+    }
+    case 'ungroup': {
+      const card = room.cards.find((c) => c.id === msg.id);
+      if (!card || room.phase !== 'muster') return;
+      detach(room, card);
+      break;
+    }
+    case 'nameGroup': {
+      const card = room.cards.find((c) => c.id === msg.id);
+      if (!card || room.phase !== 'muster' || card.parentId || !membersOf(room, card).length) return;
+      const name = clean(msg.name, MAX_GROUP_NAME);
+      if (name) card.title = name; else delete card.title;
       break;
     }
     case 'vote': {
       const card = room.cards.find((c) => c.id === msg.id);
-      if (!card || room.phase !== 'vote' || !COINS.includes(msg.coin)) return;
+      if (!card || card.parentId || room.phase !== 'vote' || !COINS.includes(msg.coin)) return;
       const mine = (card.votes[conn.name] ??= zero());
       if (msg.d === 1) {
         if (coinsLeft(room, conn.name)[msg.coin] <= 0) return;
@@ -296,7 +376,9 @@ function handle(conn: Conn, msg: ClientMsg) {
       const text = clean(msg.text, MAX_TEXT);
       const owner = clean(msg.owner, 20);
       if (!text || !owner || room.actions.length >= MAX_CARDS) return;
-      const card = room.cards.find((c) => c.id === msg.cardId);
+      const found = room.cards.find((c) => c.id === msg.cardId);
+      // A quest pledged against any card of a group belongs to the group's lead.
+      const card = found && leadOf(room, found);
       room.actions.push({ id: uid(), text, owner, by: conn.name, cardId: card?.id ?? null, done: false, sprint: room.sprint });
       addXp(room, conn.name, 5);
       fxAll(room, { k: 'quest' });

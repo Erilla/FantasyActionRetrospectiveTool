@@ -67,9 +67,9 @@ button.x { padding: 4px 7px; }
 
 /* HUD */
 #hud > * { position: fixed; z-index: 2; }
-#hud-tl { top: 10px; left: 10px; width: 236px; }
+#hud-tl { top: 10px; left: 10px; width: 272px; }
 #hud-tr { top: 10px; right: 10px; width: 214px; }
-#hud-top { top: 10px; left: 256px; right: 234px; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+#hud-top { top: 10px; left: 292px; right: 234px; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
 #hud-top > * { pointer-events: auto; width: min(560px, 100%); }
 #hud-bl { bottom: 10px; left: 10px; width: 236px; }
 #gm { bottom: 10px; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 380px; align-items: center; }
@@ -80,8 +80,8 @@ button.x { padding: 4px 7px; }
 .row.between { justify-content: space-between; }
 .dim { color: var(--dim); }
 .code { color: var(--head); letter-spacing: 1px; }
-.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 10px; }
-.steps span { font: 6px var(--pixel); text-align: center; padding: 5px 0; background: #e2c283; color: var(--dim); }
+.steps { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 10px; }
+.steps span { flex: 1 0 auto; font: 6px var(--pixel); text-align: center; padding: 5px 2px; background: #e2c283; color: var(--dim); }
 .steps span.on { background: var(--ink); color: #fff2cc; }
 .steps span.done { color: var(--good); }
 #banner { text-align: center; }
@@ -132,6 +132,18 @@ button.x { padding: 4px 7px; }
 .placed { cursor: pointer; background: none; border: 0; box-shadow: none; padding: 0 1px; }
 .placed:hover:not(:disabled) { background: none; filter: brightness(.6); }
 .placed:active:not(:disabled) { box-shadow: none; }
+/* mustering: cards drag onto each other to form packs, hoards and companies */
+.muster-hint { font-size: 12px; margin: 0 0 8px; }
+.cards li.musters { cursor: grab; }
+.cards li.lifted { opacity: .5; }
+.cards li.over, .cards li.picked { outline: 3px dashed var(--head); outline-offset: -2px; background: #fff2c0; }
+.cards li.group { flex-wrap: wrap; box-shadow: 3px 3px 0 #e2c283, 6px 6px 0 #d9b877; margin-bottom: 6px; }
+.cards li.group > .t b { font-weight: bold; }
+.tag.kin { margin-right: 6px; vertical-align: 1px; text-transform: uppercase; }
+ul.members { list-style: none; margin: 2px 0 0 14px; padding: 0; flex-basis: 100%; display: grid; gap: 3px; }
+ul.members li { background: #fffaf0; border: 1px dashed #d9b877; border-left-width: 1px; padding: 4px 8px; display: flex; gap: 8px; align-items: center; }
+#topic ul.members { list-style: disc; margin: 0 0 6px; padding-left: 18px; display: block; max-height: 7em; overflow-y: auto; }
+#topic ul.members li { background: none; border: 0; padding: 0; display: list-item; }
 pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff6dc; border: 1px solid #d9b877; padding: 12px; margin: 0; font: 12px/1.6 var(--body); }
 
 /* the topic card floats above whatever stands in the arena; game.ts sets left and top every frame */

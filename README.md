@@ -13,14 +13,22 @@ runs the retro there.
 
 ## How a retro runs
 
-The hero who founds the realm is the Game Master (GM) and moves the party through four phases.
+The hero who founds the realm is the Game Master (GM) and moves the party through five phases.
 
 1. **Gather.** Walk to each place and add cards. Cards are anonymous, and sealed
    (others see only a closed chest or a shadow) until the next phase.
-2. **Tribute.** Everything is revealed. Each hero spends **1 gold, 3 silver and
+2. **Muster.** Everything is revealed. In each place, drag a card onto another
+   of the same kind to group duplicates: monsters form a **pack**, treasures a
+   **hoard** and quests a **company**. Anyone can group cards or split one back
+   out, and the party can give a group a name (otherwise its first card's text
+   is its title).
+3. **Tribute.** Each hero spends **1 gold, 3 silver and
    5 copper** coins on the cards most worth discussing (worth 5, 2 and 1 points).
-   Votes stay secret until the adventure begins.
-3. **Adventure.** Cards come to the arena one at a time, richest first.
+   Coins go on a whole group, never on a card inside one. Votes stay secret
+   until the adventure begins.
+4. **Adventure.** Cards come to the arena one at a time, richest first.
+   A group comes as one topic. A monster pack is a single, bigger boss with
+   more HP for every monster in it.
    - A *monster* becomes a boss. Strike it down with SPACE. Each class attacks
      in its own way: Sword Wave (knight), Fireball (mage), Arrow Shot (ranger),
      Dagger Throw (rogue) and Holy Smite (cleric).
@@ -28,7 +36,8 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    - A *proposed quest* can be accepted into the quest log with an owner.
    - Quests (actions) are optional on every topic. Pledging one against a
      monster lands a heavy blow, but blows alone will also slay it.
-4. **Chronicle.** A summary of the retro, with a copy-as-Markdown button.
+5. **Chronicle.** A summary of the retro, with each group's cards listed
+   beneath it, and a copy-as-Markdown button.
 
 Then the GM begins the next sprint: cards are archived and unfinished quests
 carry over. Ticking a quest off earns its owner 50 XP, so levels build up from

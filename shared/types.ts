@@ -1,10 +1,10 @@
 export type CardKind = 'treasure' | 'monster' | 'quest';
-export type Phase = 'gather' | 'vote' | 'adventure' | 'chronicle';
+export type Phase = 'gather' | 'muster' | 'vote' | 'adventure' | 'chronicle';
 export type Coin = 'gold' | 'silver' | 'copper';
 export type HeroClass = 'knight' | 'mage' | 'ranger' | 'rogue' | 'cleric';
 export type Purse = Record<Coin, number>;
 
-export const PHASES: Phase[] = ['gather', 'vote', 'adventure', 'chronicle'];
+export const PHASES: Phase[] = ['gather', 'muster', 'vote', 'adventure', 'chronicle'];
 export const KINDS: CardKind[] = ['treasure', 'monster', 'quest'];
 export const COINS: Coin[] = ['gold', 'silver', 'copper'];
 export const CLASSES: HeroClass[] = ['knight', 'mage', 'ranger', 'rogue', 'cleric'];
@@ -19,7 +19,11 @@ export const ATTACK_NAME: Record<HeroClass, string> = {
   knight: 'Sword Wave', mage: 'Fireball', ranger: 'Arrow Shot', rogue: 'Dagger Throw', cleric: 'Holy Smite',
 };
 
+/** What a group of cards of each kind is called. */
+export const GROUP_NAME: Record<CardKind, string> = { monster: 'pack', treasure: 'hoard', quest: 'company' };
+
 export const PARTY = 'The whole party';
+export const MAX_GROUP_NAME = 60;
 export const MAX_TEXT = 280;
 
 export const levelOf = (xp: number) => 1 + Math.floor(Math.sqrt(Math.max(0, xp) / 20));
@@ -31,6 +35,10 @@ export interface CardView {
   /** null while the card is still sealed (gather phase, someone else's card). */
   text: string | null;
   mine: boolean;
+  /** Set on a card mustered into a group: the id of the group's lead card. Votes, topics and quests go to the lead. */
+  parentId: string | null;
+  /** A name the party gave the group (lead cards only); otherwise the lead card's text is its title. */
+  title?: string;
   /** Coins the viewing player has placed on this card. */
   my: Purse;
   /** Everyone's coins; null until voting has finished. */
@@ -92,6 +100,11 @@ export type ClientMsg =
   | { t: 'addCard'; kind: CardKind; text: string }
   | { t: 'delCard'; id: string }
   | { t: 'vote'; id: string; coin: Coin; d: 1 | -1 }
+  /** Muster card `id` (and any group it leads) into the group of card `into`. */
+  | { t: 'group'; id: string; into: string }
+  /** Split card `id` back out of its group. */
+  | { t: 'ungroup'; id: string }
+  | { t: 'nameGroup'; id: string; name: string }
   | { t: 'phase'; phase: Phase }
   | { t: 'topic'; d: 1 | -1 }
   | { t: 'attack' }
