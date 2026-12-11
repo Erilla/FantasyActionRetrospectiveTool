@@ -349,6 +349,39 @@ function leave(conn: Conn) {
   sync(room);
 }
 
+// ---------- markdown export ----------
+
+const HEADS: Record<CardKind, string> = {
+  treasure: 'What went well',
+  monster: 'What went badly',
+  quest: 'What we should start doing',
+};
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** The current retrospective as plain Markdown, with none of the game's flavour. */
+function exportMarkdown(room: Room): string {
+  const reveal = room.phase !== 'gather';
+  const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
+  const out = ['# Retrospective', '', `Exported ${new Date().toISOString().slice(0, 10)}.`];
+  if (!reveal) out.push('', '_Cards are still hidden while people are adding them, so only their number is shown._');
+  else if (!showVotes) out.push('', '_Voting is still in progress, so votes are not shown._');
+  for (const kind of KINDS) {
+    const cards = room.cards.filter((c) => c.kind === kind).sort((a, b) => scoreOf(b) - scoreOf(a) || a.created - b.created);
+    out.push('', `## ${HEADS[kind]}`, '');
+    if (!cards.length) out.push('- (none)');
+    else if (!reveal) out.push(`- ${cards.length} hidden`);
+    else for (const card of cards) {
+      const score = scoreOf(card);
+      out.push(`- ${oneLine(card.text)}${showVotes ? ` (${score} ${score === 1 ? 'point' : 'points'})` : ''}`);
+      for (const a of room.actions.filter((x) => x.cardId === card.id)) out.push(`  - Action: ${oneLine(a.text)} — ${a.owner}${a.done ? ' (done)' : ''}`);
+    }
+  }
+  out.push('', '## Actions', '');
+  if (!room.actions.length) out.push('- (none)');
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${oneLine(a.text)} — ${a.owner}${a.sprint < room.sprint ? ' (carried over)' : ''}`);
+  return out.join('\n') + '\n';
+}
+
 // ---------- http + websocket ----------
 
 const MIME: Record<string, string> = {
@@ -359,6 +392,17 @@ const MIME: Record<string, string> = {
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
   if (urlPath === '/healthz') { res.writeHead(200).end('ok'); return; }
+  const exp = /^\/export\/([A-Za-z0-9]{3,8})\.md$/.exec(urlPath);
+  if (exp) {
+    const code = exp[1].toUpperCase();
+    if (!rooms.has(code) && !fs.existsSync(roomFile(code))) { res.writeHead(404).end('No such realm.'); return; }
+    res.writeHead(200, {
+      'Content-Type': 'text/markdown; charset=utf-8',
+      'Content-Disposition': `inline; filename="retro-quest-${code}.md"`,
+      'Cache-Control': 'no-store',
+    }).end(exportMarkdown(loadRoom(code)));
+    return;
+  }
   let file = path.normalize(path.join(DIST, urlPath));
   if (!file.startsWith(DIST)) { res.writeHead(403).end(); return; }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
