@@ -14,6 +14,11 @@ export const COIN_LIMIT: Purse = { gold: 1, silver: 3, copper: 5 };
 /** How much each coin counts towards a card's score. */
 export const COIN_VALUE: Purse = { gold: 5, silver: 2, copper: 1 };
 
+/** The signature attack of each class. */
+export const ATTACK_NAME: Record<HeroClass, string> = {
+  knight: 'Sword Wave', mage: 'Fireball', ranger: 'Arrow Shot', rogue: 'Dagger Throw', cleric: 'Holy Smite',
+};
+
 export const PARTY = 'The whole party';
 export const MAX_TEXT = 280;
 
@@ -70,7 +75,7 @@ export interface RoomView {
 }
 
 export type Fx =
-  | { k: 'hit'; by: number; dmg: number; blocked: boolean }
+  | { k: 'hit'; by: number; dmg: number }
   | { k: 'slain'; text: string }
   | { k: 'cheer'; by: number }
   | { k: 'emote'; by: number; e: number }

@@ -1,5 +1,5 @@
 import {
-  COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
+  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView,
 } from '../../shared/types';
 import { G } from './state';
@@ -29,7 +29,7 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; sea
 const PHASE: Record<Phase, { name: string; hint: string }> = {
   gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. Cards stay sealed until the tribute.' },
   vote: { name: 'Tribute', hint: 'Everything is revealed. Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
-  adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first.' },
+  adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
   chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then carry your quests into the next sprint.' },
 };
 
@@ -53,7 +53,8 @@ export function setPrompt(zone: Zone | null) {
   if (zone.id === 'arena') {
     const card = room.cards.find((c) => c.id === room.topicId);
     if (!card || card.kind === 'quest' || card.slain) { el.hidden = true; return; }
-    el.textContent = card.kind === 'monster' ? 'SPACE — strike the monster' : 'SPACE — cheer the treasure';
+    const cls = room.players.find((p) => p.id === room.you.id)?.cls ?? 'knight';
+    el.textContent = card.kind === 'monster' ? `SPACE — ${ATTACK_NAME[cls]}` : 'SPACE — cheer the treasure';
   } else {
     el.textContent = `E — open the ${KIND[zone.id].title}`;
   }
@@ -76,7 +77,7 @@ function fillOwners(select: HTMLSelectElement, room: RoomView) {
   select.value = names.includes(current) ? current : room.you.name;
 }
 
-function actionForm(cardId: string | null, label: string, prefill = ''): { form: HTMLFormElement; owner: HTMLSelectElement } {
+function actionForm(cardId: string | null, label: string, prefill = '', after = () => {}): { form: HTMLFormElement; owner: HTMLSelectElement } {
   const text = h('input', { maxlength: MAX_TEXT, placeholder: 'What will be done?', required: true, 'aria-label': 'Quest' });
   text.value = prefill;
   const owner = h('select', { 'aria-label': 'Quest owner' });
@@ -86,6 +87,7 @@ function actionForm(cardId: string | null, label: string, prefill = ''): { form:
       if (!text.value.trim()) return;
       G.send({ t: 'addAction', text: text.value, owner: owner.value, cardId });
       text.value = '';
+      after();
     },
   }, text, owner, h('button', { class: 'primary', type: 'submit' }, label));
   return { form, owner };
@@ -271,30 +273,32 @@ function renderTopic(room: RoomView) {
     const bar = card.kind === 'monster' ? h('i', {}) : undefined;
     const status = h('div', { class: 'dim' });
     const linked = h('ul', {});
-    const label = card.kind === 'monster' ? 'Pledge quest' : card.kind === 'quest' ? 'Accept quest' : 'Pledge quest';
-    const { form, owner } = actionForm(card.id, label, card.kind === 'quest' ? card.text ?? '' : '');
+    const isQuest = card.kind === 'quest';
+    const toggle = h('button', { class: 'mini', type: 'button' }, isQuest ? '+ Accept into the quest log' : '+ Pledge a quest (optional)');
+    const { form, owner } = actionForm(card.id, isQuest ? 'Accept' : 'Pledge', isQuest ? card.text ?? '' : '', () => { form.hidden = true; toggle.hidden = false; });
+    form.hidden = true;
+    toggle.addEventListener('click', () => { form.hidden = false; toggle.hidden = true; form.querySelector('input')?.focus(); });
     box.replaceChildren(
       h('div', { class: 'row between' },
         h('span', { class: 'kind' }, `Topic ${n}/${room.topicOrder.length} · ${KIND[card.kind].one}`),
         h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`))),
       h('div', { class: 'text' }, card.text),
       bar ? h('div', { class: 'bar hp' }, bar) : '',
-      status, linked, form);
+      status, linked, toggle, form);
     topicDyn = { bar, status, linked, owner, form };
   }
   const d = topicDyn;
   const pledged = room.actions.filter((a) => a.cardId === card.id);
   if (card.kind === 'monster') {
     d.bar!.style.width = `${card.maxHp ? Math.round(((card.hp ?? 0) / card.maxHp) * 100) : 0}%`;
-    d.status.textContent = card.slain ? 'Slain! The party earned 20 XP each.'
-      : pledged.length ? 'A quest is pledged: the monster can now be finished off. Strike!'
-      : 'Strike it in the arena (SPACE). It cannot fall below the white mark until the party pledges a quest against it.';
+    d.status.textContent = card.slain ? 'Slain! The party earned 20 XP each.' : 'Talk it through and strike it down (SPACE).';
   } else if (card.kind === 'treasure') {
-    d.status.textContent = `Celebrate it in the arena (SPACE). Cheers: ${card.cheers}. Pledge a quest if there is something to keep doing.`;
+    d.status.textContent = `Celebrate it (SPACE). Cheers: ${card.cheers}`;
   } else {
-    d.status.textContent = card.accepted ? 'Accepted and added to the quest log.' : 'Discuss it, then accept it into the quest log with an owner, or move on.';
+    d.status.textContent = card.accepted ? 'Accepted into the quest log.' : 'Talk it through, then accept it or move on.';
   }
   d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text} — ${a.owner}`)));
+  d.linked.hidden = !pledged.length;
   fillOwners(d.owner, room);
 }
 
