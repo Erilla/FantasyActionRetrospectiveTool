@@ -122,8 +122,10 @@ let logOwner: HTMLSelectElement | null = null;
  * the keyboard, so WASD keeps moving the hero until the player clicks into the form.
  */
 export function followZone(zone: Zone | null) {
+  // The chronicle stays open while the hero walks about; only closing it hands the panel back to the places.
+  if (open === 'chronicle') return;
   if (zone && zone.id !== 'arena') { if (open !== zone.id) openPanel(zone.id, false); }
-  else if (open && open !== 'chronicle') closePanel();
+  else if (open) closePanel();
 }
 
 export function openPanel(id: PanelId, focus = true) {

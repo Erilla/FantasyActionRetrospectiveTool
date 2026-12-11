@@ -72,8 +72,11 @@ function onMessage(msg: ServerMsg) {
         ui.closePanel();
         ui.followZone(game.currentZone());
       }
+      // Reaching the chronicle (or joining during it) opens the summary for everyone.
+      const toChronicle = msg.s.phase === 'chronicle' && lastPhase !== 'chronicle';
       lastPhase = msg.s.phase;
       ui.update(msg.s);
+      if (toChronicle) ui.openPanel('chronicle');
       break;
     }
     case 'pos':
