@@ -101,7 +101,7 @@ export function openPanel(id: PanelId) {
   open = id;
   const panel = $('panel');
   const head = id === 'chronicle'
-    ? { title: 'The Chronicle', q: `Sprint ${room.sprint}: export as Markdown` }
+    ? { title: 'The Chronicle', q: 'Export this retrospective as Markdown' }
     : KIND[id];
   listEl = h('div', { class: 'scroll' });
   panel.replaceChildren(
@@ -186,7 +186,7 @@ function renderPanel(room: RoomView) {
       listEl.replaceChildren(
         h('div', { class: 'row', style: 'margin-bottom:10px' },
           h('button', { class: 'primary', onclick: copy }, 'Copy as Markdown'),
-          h('a', { class: 'btn', href: url, download: `retro-quest-${room.code}-sprint-${room.sprint}.md` }, 'Download .md'),
+          h('a', { class: 'btn', href: url, download: `retrospective-${room.code}.md` }, 'Download .md'),
           h('span', { class: 'dim' }, 'This sprint\'s cards, votes and actions, in plain wording.')),
         pre);
     }

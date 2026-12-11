@@ -362,7 +362,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 function exportMarkdown(room: Room): string {
   const reveal = room.phase !== 'gather';
   const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
-  const out = [`# Retrospective: sprint ${room.sprint}`, '', `Exported ${new Date().toISOString().slice(0, 10)}.`];
+  const out = ['# Retrospective', '', `Exported ${new Date().toISOString().slice(0, 10)}.`];
   if (!reveal) out.push('', '_Cards are still hidden while people are adding them, so only their number is shown._');
   else if (!showVotes) out.push('', '_Voting is still in progress, so votes are not shown._');
   for (const kind of KINDS) {
@@ -378,7 +378,7 @@ function exportMarkdown(room: Room): string {
   }
   out.push('', '## Actions', '');
   if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${oneLine(a.text)} — ${a.owner}${a.sprint < room.sprint ? ` (carried over from sprint ${a.sprint})` : ''}`);
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${oneLine(a.text)} — ${a.owner}${a.sprint < room.sprint ? ' (carried over)' : ''}`);
   return out.join('\n') + '\n';
 }
 
