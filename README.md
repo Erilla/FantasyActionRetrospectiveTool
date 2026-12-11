@@ -30,10 +30,11 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
      monster lands a heavy blow, but blows alone will also slay it.
 4. **Chronicle.** The retro is wrapped up.
 
-At any time, the **Export** button gives everything as Markdown, to copy or
-download: the party and their levels, this sprint's cards with their coins and
-linked quests, the quest log, and every earlier sprint. The same document is
-served at `/export/<REALM>.md`.
+At any time, the **Export** button gives the current sprint as Markdown, to
+copy or download. It is written as a plain retrospective, without the game's
+wording: what went well, what went badly, what to start doing (each with its
+points and any linked actions) and the list of actions with owners. The same
+document is served at `/export/<REALM>.md`.
 
 Then the GM begins the next sprint: cards are archived and unfinished quests
 carry over. Ticking a quest off earns its owner 50 XP, so levels build up from

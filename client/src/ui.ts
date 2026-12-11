@@ -101,7 +101,7 @@ export function openPanel(id: PanelId) {
   open = id;
   const panel = $('panel');
   const head = id === 'chronicle'
-    ? { title: 'The Chronicle', q: `Realm ${room.code}: export everything as Markdown` }
+    ? { title: 'The Chronicle', q: `Sprint ${room.sprint}: export as Markdown` }
     : KIND[id];
   listEl = h('div', { class: 'scroll' });
   panel.replaceChildren(
@@ -177,7 +177,7 @@ const sorted = (cards: CardView[]) => [...cards].sort((a, b) => (b.score ?? 0) -
 function renderPanel(room: RoomView) {
   if (!open || !listEl) return;
   if (open === 'chronicle') {
-    // The server writes the export, because only it holds the earlier sprints.
+    // The server writes the export, so everyone gets the same document.
     const first = !listEl.querySelector('pre');
     const pre = listEl.querySelector('pre') ?? h('pre', { class: 'chronicle' }, 'Writing the chronicle…');
     const url = `/export/${room.code}.md`;
@@ -187,7 +187,7 @@ function renderPanel(room: RoomView) {
         h('div', { class: 'row', style: 'margin-bottom:10px' },
           h('button', { class: 'primary', onclick: copy }, 'Copy as Markdown'),
           h('a', { class: 'btn', href: url, download: `retro-quest-${room.code}-sprint-${room.sprint}.md` }, 'Download .md'),
-          h('span', { class: 'dim' }, 'Everything: party, this sprint, quest log and earlier sprints.')),
+          h('span', { class: 'dim' }, 'This sprint\'s cards, votes and actions, in plain wording.')),
         pre);
     }
     const target = listEl;
