@@ -3,7 +3,7 @@ import { G } from './state';
 import { sfx } from './audio';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash } from './sprites';
 import {
-  BOSS, FIRE, MH, MW, SIGNS, SPAWN, T, TORCHES, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
+  BOSS, CHIMNEY, FLAMES, MH, MW, SIGNS, SPAWN, T, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
   type Prop, type Zone,
 } from './world';
 
@@ -62,8 +62,8 @@ const typing = () => {
 export function start(el: HTMLCanvasElement) {
   canvas = el;
   g = canvas.getContext('2d')!;
-  map = renderMap();
   props = buildProps();
+  map = renderMap(props);
   topicEl = document.getElementById('topic');
   resize();
   addEventListener('resize', resize);
@@ -396,8 +396,7 @@ function render() {
     const phase = Math.floor(clock * 2 + tx * 3 + ty * 5) % 5;
     if (phase < 4) g.fillRect(tx * T + 2 + phase * 3, ty * T + 5 + ((tx + ty) % 3) * 3, 3, 1);
   }
-  flame(FIRE.x * T + 8, FIRE.y * T + 9, true);
-  for (const [tx, ty] of TORCHES) flame(tx, ty, false);
+  if (Math.random() < 0.05) particles.push({ x: CHIMNEY.x + Math.random() * 6, y: CHIMNEY.y, vx: 3 + Math.random() * 4, vy: -12, colour: Math.random() < 0.5 ? '#f0ece4' : '#d6d0c8', life: 1.6, float: true });
 
   const sprites: Sprite[] = [];
   const labels: { x: number; y: number; text: string; colour: string }[] = [];
@@ -413,6 +412,7 @@ function render() {
     sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x, p.y) });
   }
   for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(sign) });
+  for (const f of FLAMES) sprites.push({ y: f.sort, draw: () => flame(f.x, f.y, f.big) });
 
   let topic: CardView | undefined;
   if (room) {
@@ -483,6 +483,12 @@ function render() {
 
   sprites.sort((a, b) => a.y - b.y);
   for (const s of sprites) s.draw();
+  // butterflies drift over the meadow
+  BUTTERFLIES.forEach((b, i) => {
+    const bx = b.x + Math.sin(clock * 0.5 + i * 2) * 26 + Math.sin(clock * 1.7 + i) * 6, by = b.y + Math.cos(clock * 0.4 + i * 3) * 16 + Math.sin(clock * 2.3 + i) * 4;
+    const w = Math.floor(clock * 10 + i) % 2 ? 2 : 1;
+    rect(b.colour, bx - w, by, w, 2); rect(b.colour, bx + 1, by, w, 2); rect(INK, bx, by, 1, 2);
+  });
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
   for (const p of particles) { g.fillStyle = p.colour; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
@@ -509,6 +515,8 @@ function render() {
 }
 
 const BOARD_PIN_Y = 25 * T + 31.5;
+const BUTTERFLIES = [[250, 330, '#ffd54a'], [130, 250, '#ffffff'], [470, 400, '#ff9ec0'], [560, 300, '#9ad8ff'], [300, 120, '#ffd54a'], [640, 470, '#ffffff'], [420, 110, '#c58cff']]
+  .map(([x, y, colour]) => ({ x: x as number, y: y as number, colour: colour as string }));
 
 /** Keeps the topic card floating just above whatever stands in the arena. */
 function placeTopicCard(topic: CardView | undefined) {

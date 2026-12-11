@@ -21,6 +21,9 @@ export function sprite(key: string, w: number, h: number, draw: (g: Ctx) => void
   if (hit) return hit;
   const [inner, ig] = mk(w, h);
   draw(ig);
+  ig.setTransform(1, 0, 0, 1, 0, 0);
+  ig.globalCompositeOperation = 'source-over';
+  rimShade(ig, w, h);
   if (tint) {
     ig.globalCompositeOperation = 'source-in';
     ig.fillStyle = tint;
@@ -38,6 +41,31 @@ export function sprite(key: string, w: number, h: number, draw: (g: Ctx) => void
   g.drawImage(inner, 1, 1);
   cache.set(key, out);
   return out;
+}
+
+/** Gives a sprite volume: its lower-right rim is darkened and its upper-left rim is lit. */
+function rimShade(g: Ctx, w: number, h: number) {
+  const im = g.getImageData(0, 0, w, h), d = im.data, src = new Uint8ClampedArray(d);
+  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && src[(y * w + x) * 4 + 3] > 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (!src[i + 3]) continue;
+      const dark = !solid(x + 1, y) || !solid(x, y + 1), light = !dark && (!solid(x - 1, y) || !solid(x, y - 1));
+      for (let k = 0; k < 3; k++) {
+        if (dark) d[i + k] = src[i + k] * 0.76;
+        else if (light) d[i + k] = src[i + k] + (255 - src[i + k]) * 0.18;
+      }
+    }
+  }
+  g.putImageData(im, 0, 0);
+}
+
+export function seeded(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
 }
 
 /** A pixel-exact filled ellipse. */
@@ -124,6 +152,15 @@ function paintHero(g: Ctx, cls: HeroClass, dir: number, frame: number, atk: bool
     r(GOLD, side ? 6 : 5, 22, side ? 8 : 10, 1);
   }
 
+  // class trimmings
+  if (!side) {
+    if (cls === 'knight' && dir === 0) { r('#e2e8f0', 7, by + 1, 5, 1); r('#d0453a', 9, by + 2, 2, 3); r('#8792a8', 6, by + 4, 8, 1); }
+    if (cls === 'mage') { r('#ffe14a', 7, by + 5, 1, 1); r('#ffe14a', 11, by + 3, 1, 1); r('#ffe14a', 8, 21, 1, 1); r('#4c2d8c', 6, by + 7, 8, 1); }
+    if (cls === 'ranger') { for (let i = 0; i < 6; i++) r('#7a5230', 6 + i, by + (dir === 0 ? i : 5 - i), 2, 1); if (dir === 3) { r('#7a5230', 10, by - 2, 3, 7); r('#f0e6d2', 10, by - 3, 1, 2); r('#f0e6d2', 12, by - 3, 1, 2); } }
+    if (cls === 'rogue') { r('#8a8498', 7, by + 3, 1, 2); r('#8a8498', 12, by + 3, 1, 2); r('#b23a48', 6, 18, 8, 1); }
+    if (cls === 'cleric') { r('#e0b030', 6, by, 8, 1); r('#c0392b', 9, by + 2, 2, 2); }
+  }
+
   // head and hair
   if (side) { r(skin, 6, hy, 7, 9); r(skin, 5, hy + 1, 9, 7); }
   else { r(skin, 6, hy, 8, 9); r(skin, 5, hy + 1, 10, 7); }
@@ -154,7 +191,8 @@ function paintHero(g: Ctx, cls: HeroClass, dir: number, frame: number, atk: bool
   }
 
   // face
-  if (dir === 0) { r(INK, 7, hy + 4, 1, 2); r(INK, 12, hy + 4, 1, 2); r('#eb9a86', 6, hy + 6, 1, 1); r('#eb9a86', 13, hy + 6, 1, 1); }
+  if (dir === 0) { r('#b5654a', 9, hy + 7, 2, 1); r('#ffffff', 7, hy + 4, 1, 1); r('#ffffff', 12, hy + 4, 1, 1);
+    r(INK, 7, hy + 4, 1, 2); r(INK, 12, hy + 4, 1, 2); r('#eb9a86', 6, hy + 6, 1, 1); r('#eb9a86', 13, hy + 6, 1, 1); }
   if (side) r(INK, 6, hy + 4, 1, 2);
   if (cls === 'rogue') {
     if (dir === 0) r('#b23a48', 5, hy + 6, 10, 3);
@@ -335,85 +373,296 @@ export function drawGrave(g: Ctx, x: number, y: number, size = 1) {
 
 // ---------- scenery ----------
 
-const rect = (g: Ctx) => (c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const rect = (g: Ctx) => (c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+type Pal = [string, string, string, string];
+const LEAF: Pal[] = [
+  ['#1f6a2a', '#2f8a35', '#4aa63f', '#7acb4c'],
+  ['#3d7a1f', '#5a9a2c', '#7ab83a', '#a6d65a'],
+  ['#1a5a34', '#2a7a48', '#3c9658', '#62b872'],
+];
 
-export function treeSprite(variant: number) {
-  if (variant === 3) {
-    return sprite('tree|pine', 30, 48, (g) => {
-      const r = rect(g);
-      r('#7a4a26', 13, 40, 4, 8); r('#5b3a1e', 15, 40, 2, 8);
-      for (let i = 2; i >= 0; i--) {
-        const top = 1 + i * 10, hgt = 19, max = 8 + i * 3;
-        for (let row = 0; row < hgt; row++) {
-          const hw = Math.round(1 + (row * max) / hgt);
-          r(row >= hgt - 2 ? '#1d4f39' : '#27664a', 15 - hw, top + row, hw * 2, 1);
-          if (row < hgt - 2) r('#3c8660', 15 - hw + 1, top + row, Math.max(1, Math.round(hw * 0.7)), 1);
-        }
-        r('#5aa67c', 13, top + 3, 2, 1); r('#5aa67c', 10, top + 9, 3, 1);
-      }
-    });
+/** Dabs texture onto whatever is already painted, without spilling outside it. */
+function dab(g: Ctx, n: number, rnd: () => number, w: number, h: number, pick: (x: number, y: number) => string, big = true) {
+  g.globalCompositeOperation = 'source-atop';
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * w, y = rnd() * h;
+    if (big) disc(g, x, y, 1.5 + rnd() * 2.5, 1 + rnd() * 1.6, pick(x, y));
+    else { g.fillStyle = pick(x, y); g.fillRect(Math.round(x), Math.round(y), rnd() < 0.4 ? 2 : 1, 1); }
   }
-  return sprite(`tree|${variant}`, 34, 46, (g) => {
-    const r = rect(g);
-    const [d, m, l] = variant === 1 ? ['#3d7f2c', '#5da33a', '#8cc653'] : ['#2f7a3a', '#4a9a45', '#77bf5a'];
-    r('#8a5a2e', 14, 28, 6, 16); r('#6b4423', 18, 28, 2, 16); r('#a8743c', 15, 31, 1, 10); r('#8a5a2e', 12, 43, 10, 2); r('#6b4423', 18, 43, 4, 2);
-    disc(g, 17, 16, 16, 14, d); disc(g, 15, 14, 13, 11, m); disc(g, 22, 22, 7, 4, d);
-    disc(g, 11, 9, 6, 4, l); disc(g, 20, 7, 4, 2.5, l); disc(g, 8, 17, 3, 2, l); disc(g, 17, 15, 3, 2, l);
-    disc(g, 12, 23, 4, 2, d);
-    if (variant === 2) {
-      for (const [x, y] of [[9, 8], [15, 5], [21, 10], [25, 17], [6, 16], [16, 19], [11, 23], [22, 24], [18, 12]]) {
-        r('#f7b3cf', x, y, 2, 2); r('#fff0f6', x, y, 1, 1);
-      }
+  g.globalCompositeOperation = 'source-over';
+}
+
+function paintLeafy(g: Ctx, w: number, h: number, seed: number, pal: Pal, fruit?: string) {
+  const r = rect(g), rnd = seeded(seed);
+  const cx = w / 2, cw = w / 2 - 1, ch = (h - 15) / 2, cy = ch + 1, top = ch * 2 - 7;
+  r('#7a4a26', cx - 3, top, 7, h - top - 2); r('#5b3a1e', cx + 2, top, 2, h - top - 2); r('#a8743c', cx - 2, top + 3, 1, h - top - 8);
+  r('#5b3a1e', cx - 1, top + 8, 1, 4); r('#5b3a1e', cx, top + 15, 1, 3);
+  r('#7a4a26', cx - 6, h - 3, 13, 3); r('#5b3a1e', cx + 3, h - 3, 4, 3); r('#7a4a26', cx - 8, h - 1, 4, 1);
+  disc(g, cx, cy, cw * 0.82, ch * 0.82, pal[1]);
+  for (let i = 0; i < 10; i++) disc(g, cx + (rnd() - 0.5) * cw * 1.05, cy + (rnd() - 0.5) * ch * 0.95, cw * 0.48, ch * 0.5, pal[1]);
+  const tone = (x: number, y: number) => {
+    const t = (x / w) * 0.55 + (y / (ch * 2)) * 0.75 + (rnd() - 0.5) * 0.55;
+    return t > 0.95 ? pal[0] : t > 0.6 ? pal[1] : t > 0.32 ? pal[2] : pal[3];
+  };
+  g.save();
+  g.beginPath(); g.rect(0, 0, w, top + 5); g.clip();
+  dab(g, 90, rnd, w, top + 4, tone);
+  dab(g, 70, rnd, w, top + 4, (x, y) => (rnd() < 0.5 ? pal[0] : tone(x, y - 6)), false);
+  if (fruit) {
+    g.globalCompositeOperation = 'source-atop';
+    for (let i = 0; i < 12; i++) { const x = 4 + rnd() * (w - 9), y = 4 + rnd() * (top - 6); r(fruit, x, y, 2, 2); r('#ffffff', x, y, 1, 1); }
+    g.globalCompositeOperation = 'source-over';
+  }
+  g.restore();
+}
+
+function paintPine(g: Ctx, seed: number) {
+  const r = rect(g), rnd = seeded(seed);
+  r('#7a4a26', 13, 42, 5, 10); r('#5b3a1e', 16, 42, 2, 10); r('#7a4a26', 11, 51, 9, 1);
+  for (let i = 3; i >= 0; i--) {
+    const top = 1 + i * 9, hgt = 18, max = 6 + i * 3;
+    for (let row = 0; row < hgt; row++) {
+      const hw = Math.round(1 + (row * max) / hgt) + (row % 4 === 3 ? 1 : 0);
+      r(row >= hgt - 2 ? '#123f2c' : '#1f5a40', 15 - hw, top + row, hw * 2 + 1, 1);
     }
-  });
+  }
+  dab(g, 120, rnd, 31, 44, (x, y) => (x < 13 ? (rnd() < 0.5 ? '#3c8660' : '#5aa67c') : rnd() < 0.6 ? '#27664a' : '#123f2c'), false);
+  dab(g, 26, rnd, 31, 44, (x) => (x < 14 ? '#3c8660' : '#1a4f39'));
+}
+
+function paintPalm(g: Ctx) {
+  const r = rect(g);
+  for (let i = 0; i < 26; i++) { const x = 15 + Math.round(Math.sin(i / 9) * 3); r(i % 4 === 0 ? '#8a6a3a' : '#b98a4a', x, 20 + i, 4, 1); r('#d9b877', x, 20 + i, 1, 1); }
+  for (const [ax, ay] of [[-1, -0.25], [1, -0.25], [-0.85, 0.3], [0.85, 0.3], [-0.35, -0.6], [0.35, -0.6], [0, 0.5]]) {
+    for (let t = 0; t <= 1; t += 0.05) {
+      const x = 17 + ax * t * 15, y = 17 + ay * t * 10 + t * t * 9;
+      disc(g, x, y, 2.6 - t * 1.6, 1.8 - t * 0.6, t > 0.6 ? '#2f8a35' : '#4aa63f');
+      if (t > 0.1) r('#7acb4c', x, y - 1, 1, 1);
+    }
+  }
+  disc(g, 15, 20, 2, 2, '#6b4423'); disc(g, 19, 21, 2, 2, '#5b3a1e'); r('#a8743c', 14, 19, 1, 1);
+}
+
+/** 0–2 oaks, 3 blossom, 4 apple, 5 a great oak, 6–7 pines, 8 a palm. */
+export function treeSprite(variant: number) {
+  if (variant === 8) return sprite('tree|palm', 34, 47, paintPalm);
+  if (variant >= 6) return sprite(`tree|pine${variant}`, 31, 53, (g) => paintPine(g, variant * 31));
+  if (variant === 5) return sprite('tree|great', 48, 62, (g) => paintLeafy(g, 48, 62, 77, LEAF[0]));
+  return sprite(`tree|${variant}`, 36, 49, (g) => paintLeafy(g, 36, 49, 11 + variant * 7, LEAF[variant === 4 ? 0 : variant % 3], variant === 3 ? '#f7a6c8' : variant === 4 ? '#e03a3a' : undefined));
 }
 
 export function bushSprite(variant: number) {
-  return sprite(`bush|${variant}`, 16, 12, (g) => {
-    const r = rect(g);
-    disc(g, 8, 7, 8, 5, '#3c8a3c'); disc(g, 6, 5, 5, 3, '#5fae4c'); disc(g, 11, 9, 4, 2, '#2f7a3a');
-    const berry = variant ? '#ffffff' : '#e0455a';
-    r(berry, 10, 5, 1, 1); r(berry, 5, 8, 1, 1); r(berry, 12, 8, 1, 1); r(berry, 8, 3, 1, 1);
+  return sprite(`bush|${variant}`, 18, 13, (g) => {
+    const rnd = seeded(variant + 5);
+    disc(g, 9, 8, 9, 5, '#2f8a35'); disc(g, 5, 6, 4, 4, '#2f8a35'); disc(g, 12, 5, 5, 4, '#2f8a35');
+    dab(g, 30, rnd, 18, 13, (x, y) => (x + y * 1.4 > 20 ? '#1f6a2a' : x + y < 11 ? '#7acb4c' : '#4aa63f'));
+    dab(g, 20, rnd, 18, 13, () => '#1f6a2a', false);
+    const berry = variant === 1 ? '#ffffff' : variant === 2 ? '#6f8cff' : '#e0455a';
+    for (const [x, y] of [[11, 5], [5, 8], [13, 9], [8, 3], [3, 5], [15, 6]]) { g.fillStyle = berry; g.fillRect(x, y, 2, 2); g.fillStyle = '#fff'; g.fillRect(x, y, 1, 1); }
   });
 }
 
 export function rockSprite(variant: number) {
-  return sprite(`rock|${variant}`, 16, 12, (g) => {
-    const r = rect(g);
-    disc(g, 8, 7, 8, 5, '#8d8794'); disc(g, 7, 5, 5, 3, '#b3adb9'); r('#6e6875', 3, 10, 10, 1);
-    if (variant) { r('#6e6875', 9, 4, 1, 4); r('#5fae4c', 2, 9, 3, 2); }
+  return sprite(`rock|${variant}`, 18, 13, (g) => {
+    const r = rect(g), rnd = seeded(variant + 40);
+    disc(g, 9, 8, 9, 5, '#8d8794'); disc(g, 7, 6, 6, 5, '#8d8794'); disc(g, 13, 8, 4, 4, '#8d8794');
+    dab(g, 22, rnd, 18, 13, (x, y) => (x + y * 1.3 > 19 ? '#6e6875' : x + y < 12 ? '#c4bfca' : '#a39eab'));
+    dab(g, 18, rnd, 18, 13, () => (rnd() < 0.5 ? '#6e6875' : '#d6d2dc'), false);
+    r('#5a5560', 10, 4, 1, 4); r('#5a5560', 9, 7, 1, 2);
+    if (variant) { g.globalCompositeOperation = 'source-atop'; disc(g, 4, 10, 4, 2, '#4aa63f'); disc(g, 14, 11, 3, 1.5, '#2f8a35'); g.globalCompositeOperation = 'source-over'; }
   });
 }
 
-export const barrelSprite = () => sprite('barrel', 12, 15, (g) => {
+export const barrelSprite = () => sprite('barrel', 12, 16, (g) => {
   const r = rect(g);
-  r('#a8642a', 1, 2, 10, 13); r('#c9823c', 3, 2, 3, 13); r('#8a4a16', 9, 2, 2, 13);
-  r('#6e6875', 1, 4, 10, 1); r('#6e6875', 1, 11, 10, 1);
-  disc(g, 6, 2, 5, 2, '#8a4a16'); disc(g, 6, 2, 3.5, 1, '#6b3a12');
+  r('#a8642a', 1, 3, 10, 13); r('#c9823c', 3, 3, 3, 13); r('#8a4a16', 9, 3, 2, 13);
+  for (const x of [3, 6, 9]) r('#7a3f12', x, 3, 1, 13);
+  r('#6e6875', 1, 5, 10, 1); r('#b3adb9', 2, 5, 3, 1); r('#6e6875', 1, 12, 10, 1); r('#b3adb9', 2, 12, 3, 1);
+  disc(g, 6, 3, 5, 2.5, '#8a4a16'); disc(g, 6, 3, 3.5, 1.4, '#6b3a12'); r('#a8642a', 5, 3, 2, 1);
 });
 
-export const pillarSprite = (banner: string) => sprite(`pillar|${banner}`, 14, 34, (g) => {
+export const crateSprite = () => sprite('crate', 14, 14, (g) => {
   const r = rect(g);
-  r('#8f8a9c', 1, 28, 12, 6); r('#a39eb2', 2, 28, 10, 1);
-  r('#c9c4d4', 3, 6, 8, 22); r('#a39eb2', 8, 6, 3, 22); r('#e2def0', 4, 6, 1, 22);
-  r('#8f8a9c', 1, 2, 12, 4); r('#b3aec2', 1, 2, 12, 1);
-  r(banner, 4, 9, 6, 11); r(GOLD, 4, 9, 6, 1); r('#c9c4d4', 6, 19, 2, 1); r('#fff6c0', 6, 12, 2, 2);
+  r('#c9823c', 0, 0, 14, 14); r('#a8642a', 0, 0, 14, 2); r('#a8642a', 0, 12, 14, 2); r('#a8642a', 0, 0, 2, 14); r('#a8642a', 12, 0, 2, 14);
+  for (let i = 0; i < 10; i++) { r('#8a4a16', 2 + i, 2 + i, 2, 1); r('#e09a50', 3 + i, 2 + i, 1, 1); }
+  r('#6e6875', 0, 0, 1, 1); r('#6e6875', 13, 0, 1, 1); r('#6e6875', 0, 13, 1, 1); r('#6e6875', 13, 13, 1, 1);
 });
 
-export const lampSprite = () => sprite('lamp', 10, 32, (g) => {
-  const r = rect(g);
-  r('#3b3442', 4, 10, 2, 20); r('#3b3442', 2, 30, 6, 2);
-  r('#3b3442', 2, 2, 6, 8); r('#3b3442', 3, 0, 4, 2);
-  r('#ffe58a', 3, 4, 4, 5); r('#fff6c0', 4, 5, 2, 3);
+export const haySprite = () => sprite('hay', 16, 13, (g) => {
+  const r = rect(g), rnd = seeded(3);
+  r('#e8c04a', 0, 1, 16, 12);
+  dab(g, 60, rnd, 16, 13, () => (rnd() < 0.5 ? '#c99a2e' : '#fbe07a'), false);
+  r('#8a5a2e', 4, 1, 1, 12); r('#8a5a2e', 11, 1, 1, 12); r('#fbe07a', 2, 0, 2, 1); r('#fbe07a', 8, 0, 3, 1);
 });
+
+export const pillarSprite = (banner: string) => sprite(`pillar|${banner}`, 14, 36, (g) => {
+  const r = rect(g);
+  r('#8f8a9c', 0, 30, 14, 6); r('#b3aec2', 1, 30, 12, 1); r('#6e6a7c', 0, 35, 14, 1);
+  r('#c9c4d4', 3, 7, 8, 23); r('#a39eb2', 8, 7, 3, 23); r('#e2def0', 4, 7, 1, 23);
+  for (const y of [12, 18, 24]) r('#a39eb2', 3, y, 8, 1);
+  r('#8f8a9c', 1, 3, 12, 4); r('#b3aec2', 1, 3, 12, 1); r('#8f8a9c', 2, 1, 10, 2);
+  r(banner, 4, 10, 6, 12); r(GOLD, 4, 10, 6, 1); r('#c9c4d4', 6, 21, 2, 1); r('#fff6c0', 6, 13, 2, 2); r(GOLD, 5, 17, 4, 1);
+  r('#4aa63f', 1, 29, 3, 2); r('#2f8a35', 10, 31, 3, 1);
+});
+
+export const brazierSprite = () => sprite('brazier', 14, 16, (g) => {
+  const r = rect(g);
+  r('#3b3442', 6, 7, 2, 7); r('#3b3442', 3, 14, 8, 2); r('#5a5266', 4, 14, 3, 1);
+  r('#3b3442', 1, 2, 12, 5); r('#5a5266', 2, 2, 10, 1); r('#e8501c', 3, 3, 8, 1); r('#3b3442', 3, 6, 8, 2);
+});
+
+export const lampSprite = () => sprite('lamp', 10, 34, (g) => {
+  const r = rect(g);
+  r('#3b3442', 4, 11, 2, 21); r('#5a5266', 4, 11, 1, 21); r('#3b3442', 2, 32, 6, 2); r('#3b3442', 3, 20, 4, 1);
+  r('#3b3442', 1, 2, 8, 9); r('#3b3442', 3, 0, 4, 2); r('#5a5266', 2, 2, 6, 1);
+  r('#ffe58a', 2, 4, 6, 6); r('#fff6c0', 3, 5, 3, 3); r('#ffb02e', 4, 8, 2, 2); r('#3b3442', 4, 4, 1, 6);
+});
+
+export const wellSprite = () => sprite('well', 24, 32, (g) => {
+  const r = rect(g);
+  r('#6b4423', 2, 8, 2, 16); r('#6b4423', 20, 8, 2, 16);
+  for (let y = 0; y < 8; y++) { const inset = Math.max(0, 6 - y); r(y % 3 === 2 ? '#7a2a1c' : '#c4472e', inset, y, 24 - inset * 2, 1); }
+  r('#e0694a', 6, 0, 12, 1); r('#5b2412', 0, 8, 24, 1);
+  r('#8a5a2e', 4, 11, 16, 2); r('#d9b877', 11, 13, 1, 6); r('#8d8794', 9, 18, 5, 4); r('#b3adb9', 9, 18, 5, 1);
+  r('#8d8794', 1, 22, 22, 10); disc(g, 12, 22, 11, 3, '#a39eab'); disc(g, 12, 22, 8, 2, '#1f3a5a'); r('#4fa6d6', 9, 22, 3, 1);
+  for (let y = 25; y < 32; y += 3) for (let x = (y % 2) * 3 + 1; x < 23; x += 6) { r('#6e6875', x, y, 1, 3); r('#6e6875', 1, y + 2, 22, 1); }
+  r('#4aa63f', 1, 30, 4, 2); r('#4aa63f', 18, 31, 4, 1);
+});
+
+export const scarecrowSprite = () => sprite('scarecrow', 20, 32, (g) => {
+  const r = rect(g);
+  r('#6b4423', 9, 14, 2, 18); r('#6b4423', 1, 14, 18, 2);
+  r('#3f6fb8', 5, 13, 10, 10); r('#2f5590', 12, 13, 3, 10); r('#e8c04a', 0, 13, 3, 4); r('#e8c04a', 17, 13, 3, 4);
+  r('#e0455a', 8, 15, 2, 2); r('#e8c04a', 5, 23, 10, 2);
+  r('#f0d9a0', 6, 5, 8, 8); r(INK, 8, 8, 1, 2); r(INK, 11, 8, 1, 2); r('#b5654a', 8, 11, 4, 1);
+  r('#c9823c', 3, 4, 14, 2); r('#c9823c', 6, 0, 8, 4); r('#8a4a16', 6, 3, 8, 1); r('#e09a50', 7, 0, 3, 1);
+});
+
+export const goldSprite = () => sprite('gold', 34, 22, (g) => {
+  const r = rect(g), rnd = seeded(8);
+  disc(g, 17, 16, 17, 7, '#e8a820'); disc(g, 17, 12, 11, 7, '#e8a820'); disc(g, 14, 8, 6, 4, '#e8a820');
+  dab(g, 60, rnd, 34, 22, (x, y) => (x + y > 34 ? '#b9770e' : x + y < 20 ? '#fff2a0' : '#ffd54a'));
+  g.globalCompositeOperation = 'source-atop';
+  for (let i = 0; i < 26; i++) { const x = rnd() * 32, y = 4 + rnd() * 16; r('#b9770e', x, y + 1, 3, 1); r('#fff6c0', x, y, 3, 1); }
+  for (const [x, y, c] of [[8, 14, '#6fe0ff'], [22, 10, '#ff6b8b'], [26, 16, '#7dff9a'], [13, 6, '#c58cff']] as [number, number, string][]) { r(c, x, y, 3, 3); r('#ffffff', x, y, 1, 1); }
+  g.globalCompositeOperation = 'source-over';
+  r('#ffd54a', 15, 1, 7, 4); r('#fff6c0', 15, 1, 1, 2); r('#fff6c0', 18, 0, 1, 2); r('#fff6c0', 21, 1, 1, 2); r('#e0455a', 18, 3, 1, 1);
+});
+
+export const stalagmiteSprite = (variant: number) => sprite(`stal|${variant}`, 12, 18, (g) => {
+  const r = rect(g);
+  for (let y = 0; y < 18; y++) { const hw = 1 + Math.floor((y * (variant ? 4 : 5)) / 18); r('#7a6a82', 6 - hw, y, hw * 2, 1); r('#b5a6bc', 6 - hw, y, 1, 1); if (y % 5 === 4) r('#4a3d52', 6 - hw + 1, y, hw, 1); }
+  if (variant) for (let y = 8; y < 18; y++) { const hw = Math.floor((y - 8) / 3); r('#665670', 9 - hw, y, hw + 2, 1); }
+});
+
+export const skullsSprite = () => sprite('skulls', 18, 12, (g) => {
+  const r = rect(g);
+  for (const [x, y] of [[1, 5], [10, 5], [5, 0]]) {
+    r('#f0e8d8', x + 1, y, 5, 1); r('#f0e8d8', x, y + 1, 7, 4); r('#f0e8d8', x + 1, y + 5, 5, 2);
+    r(INK, x + 1, y + 2, 2, 2); r(INK, x + 4, y + 2, 2, 2); r('#b8ae98', x + 2, y + 5, 1, 2); r('#b8ae98', x + 4, y + 5, 1, 2);
+  }
+  r('#f0e8d8', 7, 10, 9, 1); r('#f0e8d8', 7, 9, 1, 3); r('#f0e8d8', 16, 9, 1, 3);
+});
+
+export const mushroomSprite = (glow: boolean) => sprite(`shroom|${glow}`, 10, 9, (g) => {
+  const r = rect(g), cap = glow ? '#6fe0ff' : '#e0455a';
+  r('#f0e8d8', 2, 5, 2, 4); r('#f0e8d8', 7, 6, 1, 3);
+  r(cap, 0, 3, 6, 2); r(cap, 1, 2, 4, 1); r('#ffffff', 1, 3, 1, 1); r('#ffffff', 4, 2, 1, 1);
+  r(cap, 6, 5, 3, 1); r(cap, 7, 4, 1, 1);
+}, glow ? '#1f4a6a' : INK);
+
+export const reedSprite = () => sprite('reed', 9, 15, (g) => {
+  const r = rect(g);
+  r('#2f8a35', 1, 4, 1, 11); r('#4aa63f', 4, 2, 1, 13); r('#2f8a35', 7, 6, 1, 9); r('#4aa63f', 2, 9, 1, 6);
+  r('#7a4a26', 1, 1, 1, 4); r('#7a4a26', 4, 0, 1, 3); r('#7a4a26', 7, 3, 1, 4);
+}, null);
+
+/** Three crops: leafy stalks, bushy greens and flowering plants. */
+export const cropSprite = (kind: number) => sprite(`crop|${kind}`, 14, 14, (g) => {
+  const r = rect(g);
+  if (kind === 0) {
+    r('#2f8a35', 6, 3, 2, 11); r('#e8e0c0', 6, 12, 2, 2);
+    for (const [x, y, w] of [[2, 5, 4], [8, 4, 4], [1, 8, 5], [8, 8, 5], [4, 1, 2], [8, 1, 2]]) { r('#3fae3a', x, y, w, 2); r('#7acb4c', x, y, w - 1, 1); }
+  } else if (kind === 1) {
+    disc(g, 7, 9, 6, 5, '#2f8a35'); disc(g, 4, 7, 3, 3, '#3fae3a'); disc(g, 10, 7, 3, 3, '#3fae3a'); disc(g, 7, 5, 3, 3, '#4aa63f');
+    r('#7acb4c', 3, 6, 2, 1); r('#7acb4c', 9, 5, 2, 1); r('#7acb4c', 6, 3, 2, 1); r('#1f6a2a', 6, 9, 1, 3);
+  } else {
+    disc(g, 7, 10, 6, 4, '#2f8a35'); disc(g, 4, 8, 3, 2, '#3fae3a'); disc(g, 10, 8, 3, 2, '#3fae3a');
+    for (const [x, y] of [[6, 7], [2, 9], [10, 10]]) { r('#ffffff', x, y, 3, 1); r('#ffffff', x + 1, y - 1, 1, 3); r('#ffd54a', x + 1, y, 1, 1); }
+  }
+}, '#14501f');
+
+export const fenceSprite = (horizontal: boolean) => horizontal
+  ? sprite('fence|h', 16, 13, (g) => {
+    const r = rect(g);
+    r('#c9823c', 0, 4, 16, 2); r('#e8a85a', 0, 4, 16, 1); r('#c9823c', 0, 8, 16, 2); r('#e8a85a', 0, 8, 16, 1);
+    for (const x of [1, 11]) { r('#a8642a', x, 1, 4, 12); r('#e09a50', x, 1, 1, 12); r('#8a4a16', x + 3, 1, 1, 12); r('#e8a85a', x + 1, 0, 2, 1); }
+  })
+  : sprite('fence|v', 6, 22, (g) => {
+    const r = rect(g);
+    r('#c9823c', 2, 0, 2, 22); r('#e8a85a', 2, 0, 1, 22);
+    r('#a8642a', 1, 8, 4, 13); r('#e09a50', 1, 8, 1, 13); r('#8a4a16', 4, 8, 1, 13); r('#e8a85a', 2, 7, 2, 1);
+  });
 
 /** The noticeboard: its cork face sits at (2..66, 14..36) inside the sprite. */
 export const boardSprite = () => sprite('board', 68, 46, (g) => {
   const r = rect(g);
   r('#6b4423', 6, 12, 4, 34); r('#6b4423', 58, 12, 4, 34); r('#8a5a2e', 6, 12, 1, 34); r('#8a5a2e', 58, 12, 1, 34);
-  r('#8a5a2e', 2, 14, 64, 22); r('#d9b877', 4, 16, 60, 18); r('#c9a660', 4, 32, 60, 2);
-  r('#a8452f', 0, 6, 68, 7); r('#c05a3a', 4, 2, 60, 5); r('#d9744f', 8, 0, 52, 2);
-  for (let x = 2; x < 68; x += 6) r('#7a2f1f', x, 8, 1, 5);
-  for (let x = 7; x < 62; x += 6) r('#a8452f', x, 3, 1, 3);
-  r('#7a2f1f', 0, 12, 68, 1);
+  r('#8a5a2e', 2, 14, 64, 22); r('#6b4423', 2, 34, 64, 2); r('#a8743c', 2, 14, 64, 1);
+  r('#d9b877', 4, 16, 60, 18); r('#c9a660', 4, 32, 60, 2);
+  for (let i = 0; i < 40; i++) r(i % 2 ? '#c9a660' : '#e8cc90', 4 + ((i * 37) % 59), 16 + ((i * 11) % 17), 1, 1);
+  for (let y = 0; y < 13; y++) {
+    const inset = Math.max(0, 8 - y), row = Math.floor(y / 4);
+    r(y % 4 === 3 ? '#7a2a1c' : y % 4 === 0 ? '#e0694a' : '#c4472e', inset, y, 68 - inset * 2, 1);
+    if (y % 4) for (let x = inset + ((row % 2) * 4); x < 68 - inset; x += 8) r('#7a2a1c', x, y, 1, 1);
+  }
+  r('#5b2412', 0, 12, 68, 1);
+});
+
+/** A timber tavern with a shingled roof, shuttered windows and a hanging sign. */
+export const tavernSprite = () => sprite('tavern', 132, 108, (g) => {
+  const r = rect(g), rnd = seeded(21);
+  // chimney
+  r('#9a94a0', 94, 2, 13, 24); r('#6e6875', 92, 0, 17, 3); r('#b3adb9', 92, 0, 17, 1);
+  for (let y = 5; y < 24; y += 4) { r('#6e6875', 94, y, 13, 1); for (let x = 96 + ((y % 8) ? 0 : 3); x < 107; x += 6) r('#6e6875', x, y - 3, 1, 3); }
+  // walls
+  r('#f0c078', 6, 56, 120, 43);
+  for (let x = 12; x < 126; x += 6) { r('#d19a4c', x, 56, 1, 43); r('#f8d898', x + 1, 56, 1, 43); }
+  for (let i = 0; i < 70; i++) r('#d19a4c', 8 + rnd() * 116, 58 + rnd() * 40, 1, 2 + rnd() * 3);
+  r('#c98f45', 6, 56, 120, 4); r('#b07a38', 6, 56, 120, 2);
+  for (const x of [6, 122]) { r('#8a3b1e', x, 56, 5, 43); r('#b5552a', x, 56, 1, 43); r('#5b2412', x + 4, 56, 1, 43); }
+  r('#8a3b1e', 6, 95, 120, 4); r('#b5552a', 6, 95, 120, 1);
+  // foundation
+  r('#8d8794', 4, 99, 124, 9); r('#b3adb9', 4, 99, 124, 1);
+  for (let y = 102; y < 108; y += 3) { r('#6e6875', 4, y, 124, 1); for (let x = 6 + ((y % 2) * 5); x < 128; x += 10) r('#6e6875', x, y - 2, 1, 2); }
+  // roof
+  for (let y = 12; y < 56; y++) {
+    const inset = Math.round((56 - y) * 0.42), row = Math.floor((y - 12) / 6), line = (y - 12) % 6;
+    r(line === 5 ? '#7a2a1c' : line === 0 ? '#e0694a' : row % 2 ? '#b53f28' : '#c4472e', inset, y, 132 - inset * 2, 1);
+    if (line > 0 && line < 5) for (let x = inset + 2 + ((row % 2) * 4); x < 132 - inset; x += 8) r('#8a2f1f', x, y, 1, 1);
+  }
+  for (let i = 0; i < 60; i++) { const y = 14 + rnd() * 40, inset = (56 - y) * 0.42 + 2; r(rnd() < 0.5 ? '#d8573a' : '#a83a25', inset + rnd() * (128 - inset * 2), y, 2, 1); }
+  r('#8a2f1f', 18, 9, 96, 3); r('#e0694a', 18, 9, 96, 1);
+  r('#5b2412', 0, 56, 132, 3); r('#8a3b1e', 0, 55, 132, 1);
+  // door
+  r('#b5824a', 52, 99, 28, 6); r('#d9a066', 52, 99, 28, 1); r('#8a5a2e', 52, 102, 28, 1); r('#8a5a2e', 54, 105, 24, 3); r('#b5824a', 54, 105, 24, 1);
+  r('#5b2412', 56, 66, 20, 33); r('#c4472e', 58, 68, 16, 31); r('#e0694a', 58, 68, 1, 31);
+  r('#a83a25', 60, 80, 12, 7); r('#a83a25', 60, 89, 12, 8); r('#7a2a1c', 60, 86, 12, 1); r('#7a2a1c', 60, 96, 12, 1);
+  r('#5b2412', 60, 70, 12, 8); r('#9fd6f0', 61, 71, 10, 6); r('#dff4fb', 62, 72, 3, 2); r('#5b2412', 65, 71, 1, 6);
+  r(GOLD, 71, 87, 2, 2); r('#fff6c0', 71, 87, 1, 1);
+  // windows with shutters and flower boxes
+  for (const x of [20, 92]) {
+    r('#8a3b1e', x - 1, 65, 22, 20); r('#fff2cc', x, 66, 20, 18); r('#8fd0ee', x + 1, 67, 18, 16);
+    r('#bfe6f5', x + 2, 68, 6, 3); r('#dff4fb', x + 3, 69, 2, 5); r('#6fb8dd', x + 11, 76, 7, 6);
+    r('#fff2cc', x + 9, 67, 2, 16); r('#fff2cc', x + 1, 74, 18, 2);
+    for (const sx of [x - 7, x + 21]) { r('#c4472e', sx, 65, 6, 20); r('#e0694a', sx, 65, 1, 20); for (let y = 67; y < 84; y += 3) r('#7a2a1c', sx + 1, y, 4, 1); r('#7a2a1c', sx + 5, 65, 1, 20); }
+    r('#8a5a2e', x - 2, 86, 24, 4); r('#a8743c', x - 2, 86, 24, 1);
+    for (let i = 0; i < 7; i++) { r('#3fae3a', x - 1 + i * 3.3, 84, 2, 2); r(['#ff6b8b', '#ffd54a', '#ffffff'][i % 3], x - 1 + i * 3.3, 83, 2, 1); }
+  }
+  // hanging sign and lantern
+  r('#3b3442', 42, 62, 12, 1); r('#3b3442', 44, 63, 1, 2); r('#3b3442', 51, 63, 1, 2);
+  r('#8a5a2e', 42, 65, 12, 10); r('#d9b877', 43, 66, 10, 8); r('#a8642a', 45, 68, 4, 5); r('#ffffff', 45, 67, 4, 2); r('#a8642a', 49, 69, 2, 3); r('#d9b877', 49, 70, 1, 1);
+  r('#3b3442', 79, 70, 5, 8); r('#ffe58a', 80, 72, 3, 5); r('#fff6c0', 80, 72, 1, 2);
+  // ivy
+  for (let i = 0; i < 46; i++) { const y = 58 + rnd() * 34; r(rnd() < 0.5 ? '#2f8a35' : '#4aa63f', 110 + rnd() * (16 - (y - 58) * 0.2), y, 2, 2); }
 });
