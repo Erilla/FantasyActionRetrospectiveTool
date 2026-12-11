@@ -21,10 +21,13 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    5 copper** coins on the cards most worth discussing (worth 5, 2 and 1 points).
    Votes stay secret until the adventure begins.
 3. **Adventure.** Cards come to the arena one at a time, richest first.
-   - A *monster* becomes a boss. Strike it with SPACE; it cannot drop below 30%
-     health until the party pledges a quest (an action) against it.
+   - A *monster* becomes a boss. Strike it down with SPACE. Each class attacks
+     in its own way: Sword Wave (knight), Fireball (mage), Arrow Shot (ranger),
+     Dagger Throw (rogue) and Holy Smite (cleric).
    - A *treasure* is celebrated: cheer with SPACE.
    - A *proposed quest* can be accepted into the quest log with an owner.
+   - Quests (actions) are optional on every topic. Pledging one against a
+     monster lands a heavy blow, but blows alone will also slay it.
 4. **Chronicle.** A summary of the retro, with a copy-as-Markdown button.
 
 Then the GM begins the next sprint: cards are archived and unfinished quests

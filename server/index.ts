@@ -282,14 +282,12 @@ function handle(conn: Conn, msg: ClientMsg) {
         card.cheers += 1;
         fxAll(room, { k: 'cheer', by: conn.id });
       } else if (card.kind === 'monster' && !card.slain && card.maxHp !== undefined) {
-        // A monster cannot be finished off by blows alone: the party must pledge a quest against it.
-        const hasQuest = room.actions.some((a) => a.cardId === card.id);
-        const floor = hasQuest ? 0 : Math.ceil(card.maxHp * 0.3);
+        // Blows alone can slay a monster; pledging a quest against it is optional and lands a heavy blow.
         const dmg = 3 + Math.floor(Math.random() * 4);
         const before = card.hp ?? card.maxHp;
-        card.hp = Math.max(floor, before - dmg);
-        if (card.hp < before) addXp(room, conn.name, 1);
-        fxAll(room, { k: 'hit', by: conn.id, dmg: before - card.hp, blocked: card.hp === floor && floor > 0 });
+        card.hp = Math.max(0, before - dmg);
+        addXp(room, conn.name, 1);
+        fxAll(room, { k: 'hit', by: conn.id, dmg: before - card.hp });
         if (card.hp <= 0) slay(room, card);
       } else return;
       break;
@@ -306,7 +304,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (card?.kind === 'monster' && !card.slain && card.maxHp !== undefined) {
         const dmg = Math.ceil(card.maxHp * 0.35);
         card.hp = Math.max(0, (card.hp ?? card.maxHp) - dmg);
-        fxAll(room, { k: 'hit', by: conn.id, dmg, blocked: false });
+        fxAll(room, { k: 'hit', by: conn.id, dmg });
         if (card.hp <= 0) slay(room, card);
       }
       break;

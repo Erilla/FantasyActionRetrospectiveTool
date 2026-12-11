@@ -1,11 +1,11 @@
 import '@fontsource/press-start-2p';
 import './style.css';
-import { CLASSES, type ClientMsg, type HeroClass, type Phase, type ServerMsg } from '../../shared/types';
+import { ATTACK_NAME, CLASSES, type ClientMsg, type HeroClass, type Phase, type ServerMsg } from '../../shared/types';
 import { G } from './state';
 import * as game from './game';
 import * as ui from './ui';
 import { sfx } from './audio';
-import { drawHero } from './sprites';
+import { heroSprite } from './sprites';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const nameInput = $<HTMLInputElement>('name');
@@ -19,12 +19,13 @@ roomInput.value = new URLSearchParams(location.search).get('room')?.toUpperCase(
 function renderClasses() {
   $('classes').replaceChildren(...CLASSES.map((c) => {
     const canvas = document.createElement('canvas');
-    canvas.width = 16; canvas.height = 20;
-    drawHero(canvas.getContext('2d')!, 7, 19, c, 0, false, 0);
+    canvas.width = 22; canvas.height = 30;
+    canvas.getContext('2d')!.drawImage(heroSprite(c, 0, 0, false, 9), 0, 0);
     const b = document.createElement('button');
     b.type = 'button';
     b.className = c === cls ? 'on' : '';
     b.append(canvas, c);
+    b.title = `${c}: ${ATTACK_NAME[c]}`;
     b.onclick = () => { cls = c; renderClasses(); };
     return b;
   }));

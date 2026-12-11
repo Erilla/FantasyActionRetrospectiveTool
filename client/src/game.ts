@@ -1,15 +1,23 @@
 import type { CardKind, CardView, Fx, HeroClass } from '../../shared/types';
 import { G } from './state';
 import { sfx } from './audio';
-import { drawChest, drawGrave, drawHero, drawMonster, drawScroll } from './sprites';
-import { BOSS, FIRE, MH, MW, SPAWN, T, blocked, boardPin, findPath, isWater, renderMap, slotPos, zoneAt, type Zone } from './world';
+import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash } from './sprites';
+import {
+  BOSS, FIRE, MH, MW, SIGNS, SPAWN, T, TORCHES, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
+  type Prop, type Zone,
+} from './world';
 
 const SPEED = 78;
 const EMOTES = ['👍', '❤️', '😂', '❓'];
+/** How far above the ground the current topic's sprite reaches, so its card can float over it. */
+const TOPIC_HEIGHT: Record<CardKind, number> = { monster: 62, treasure: 48, quest: 48 };
+const BOSS_SIZE = 3.5;
 
 interface Remote { x: number; y: number; tx: number; ty: number; dir: number; moving: boolean; swing: number }
 interface Floater { x: number; y: number; text: string; colour: string; life: number }
-interface Particle { x: number; y: number; vx: number; vy: number; colour: string; life: number }
+interface Particle { x: number; y: number; vx: number; vy: number; colour: string; life: number; float?: boolean }
+interface Attack { cls: HeroClass; x0: number; y0: number; t: number; dur: number; dmg: number }
+interface Mark { cls: HeroClass; life: number; flip: number }
 
 export const hooks = {
   onZone: (_zone: Zone | null) => {},
@@ -22,15 +30,29 @@ const remotes = new Map<number, Remote>();
 const emotes = new Map<number, { e: number; life: number }>();
 const floaters: Floater[] = [];
 const particles: Particle[] = [];
+const attacks: Attack[] = [];
+const marks: Mark[] = [];
 const keys = new Set<string>();
 let canvas: HTMLCanvasElement;
 let g: CanvasRenderingContext2D;
 let map: HTMLCanvasElement;
+let props: Prop[] = [];
+let topicEl: HTMLElement | null = null;
 let scale = 3;
-let camX = 0, camY = 0;
+let camX = 0, camY = 0, ox = 0, oy = 0;
 let zone: Zone | null = null;
 let shake = 0, flash = 0, lastAttack = 0, lastSent = '';
 let clock = 0;
+
+const TARGET = { x: BOSS.x, y: BOSS.y - 26 };
+const ATTACK_TIME: Record<HeroClass, number> = { knight: 0.16, rogue: 0.2, ranger: 0.22, mage: 0.38, cleric: 0.34 };
+const IMPACT: Record<HeroClass, { colours: string[]; n: number; power: number }> = {
+  knight: { colours: ['#ffffff', '#cfe6ff'], n: 6, power: 45 },
+  mage: { colours: ['#ff7a1a', '#ffe14a', '#d0342c', '#ffb02e'], n: 18, power: 80 },
+  ranger: { colours: ['#f0e6d2', '#b98a4a'], n: 5, power: 40 },
+  rogue: { colours: ['#cfa6f5', '#ffffff'], n: 7, power: 50 },
+  cleric: { colours: ['#fff6c0', '#ffd54a', '#ffffff'], n: 14, power: 60 },
+};
 
 const typing = () => {
   const el = document.activeElement;
@@ -41,6 +63,8 @@ export function start(el: HTMLCanvasElement) {
   canvas = el;
   g = canvas.getContext('2d')!;
   map = renderMap();
+  props = buildProps();
+  topicEl = document.getElementById('topic');
   resize();
   addEventListener('resize', resize);
 
@@ -58,7 +82,7 @@ export function start(el: HTMLCanvasElement) {
 
   canvas.addEventListener('pointerdown', (e) => {
     const wx = e.clientX / scale + camX, wy = e.clientY / scale + camY;
-    if (G.room?.phase === 'adventure' && Math.hypot(wx - BOSS.x, wy - (BOSS.y - 16)) < 30 && nearBoss()) return attack();
+    if (G.room?.phase === 'adventure' && Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) < 34 && nearBoss()) return attack();
     me.path = findPath(me.x, me.y, wx, wy);
   });
 
@@ -96,7 +120,7 @@ function resize() {
   scale = Math.max(2, Math.min(4, Math.floor(Math.min(innerWidth / 400, innerHeight / 250))));
 }
 
-const nearBoss = () => Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 64;
+const nearBoss = () => Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 72;
 
 export function interact() {
   if (zone && zone.id !== 'arena') hooks.onInteract(zone);
@@ -110,7 +134,7 @@ export function attack() {
   if (now - lastAttack < 350) return;
   if (!nearBoss()) return hooks.toast('Step into the arena to join in.');
   lastAttack = now;
-  me.swing = 0.25;
+  me.swing = 0.3;
   if (Math.abs(BOSS.x - me.x) > Math.abs(BOSS.y - me.y)) me.dir = BOSS.x < me.x ? 1 : 2;
   else me.dir = BOSS.y < me.y ? 3 : 0;
   G.send({ t: 'attack' });
@@ -142,28 +166,25 @@ export function onFx(fx: Fx) {
   switch (fx.k) {
     case 'hit': {
       const hero = heroPos(fx.by);
-      if (hero && fx.by !== G.room?.you.id) (hero as Remote).swing = 0.25;
-      if (fx.dmg > 0) {
-        floaters.push({ x: BOSS.x + (Math.random() * 24 - 12), y: BOSS.y - 44, text: `-${fx.dmg}`, colour: '#ffec70', life: 0.9 });
-        burst(BOSS.x, BOSS.y - 20, ['#ffffff', '#ffec70'], 5, 40);
-        shake = 0.15; flash = 0.08;
-        sfx.hit();
-      } else {
-        sfx.clang();
-      }
-      if (fx.blocked && Math.random() < 0.34) floaters.push({ x: BOSS.x, y: BOSS.y - 58, text: 'It heals! Pledge a quest!', colour: '#ff8a8a', life: 1.6 });
+      const cls = G.room?.players.find((p) => p.id === fx.by)?.cls ?? 'knight';
+      if (hero) hero.swing = 0.3;
+      attacks.push({ cls, x0: hero?.x ?? BOSS.x, y0: (hero?.y ?? BOSS.y + 50) - 14, t: 0, dur: ATTACK_TIME[cls], dmg: fx.dmg });
+      sfx[cls]();
       break;
     }
     case 'slain':
-      burst(BOSS.x, BOSS.y - 20, ['#ffec70', '#ff8a8a', '#ffffff', '#a45ee0'], 60, 110);
-      floaters.push({ x: BOSS.x, y: BOSS.y - 50, text: 'SLAIN!', colour: '#ffec70', life: 2 });
+      burst(TARGET.x, TARGET.y, ['#ffec70', '#ff8a8a', '#ffffff', '#a45ee0'], 70, 120);
+      floaters.push({ x: BOSS.x, y: BOSS.y - 40, text: 'SLAIN!', colour: '#ffec70', life: 2 });
       shake = 0.5;
       sfx.slain();
       break;
     case 'cheer': {
-      burst(BOSS.x, BOSS.y - 16, ['#ffd54a', '#fff2a0', '#ffffff'], 8, 70);
+      burst(BOSS.x, BOSS.y - 20, ['#ffd54a', '#fff2a0', '#ffffff'], 8, 70);
       const hero = heroPos(fx.by);
-      if (hero) floaters.push({ x: hero.x, y: hero.y - 20, text: 'Huzzah!', colour: '#ffd54a', life: 0.8 });
+      if (hero) {
+        hero.swing = 0.3;
+        floaters.push({ x: hero.x, y: hero.y - 30, text: 'Huzzah!', colour: '#ffd54a', life: 0.8 });
+      }
       sfx.cheer();
       break;
     }
@@ -172,6 +193,16 @@ export function onFx(fx: Fx) {
       sfx.emote();
       break;
   }
+}
+
+function land(a: Attack) {
+  const hit = IMPACT[a.cls];
+  burst(TARGET.x, TARGET.y, hit.colours, hit.n, hit.power);
+  marks.push({ cls: a.cls, life: 0.22, flip: Math.random() < 0.5 ? 1 : -1 });
+  floaters.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 30, text: `-${a.dmg}`, colour: '#ffec70', life: 0.9 });
+  shake = Math.max(shake, a.cls === 'mage' ? 0.22 : 0.12);
+  flash = 0.08;
+  sfx.hit();
 }
 
 function update(dt: number) {
@@ -207,8 +238,15 @@ function update(dt: number) {
     r.y += (r.ty - r.y) * k;
     r.swing = Math.max(0, r.swing - dt);
   }
+  for (let i = attacks.length - 1; i >= 0; i--) {
+    const a = attacks[i];
+    a.t += dt;
+    if (a.t >= a.dur) { land(a); attacks.splice(i, 1); }
+  }
+  for (const m of marks) m.life -= dt;
+  for (let i = marks.length - 1; i >= 0; i--) if (marks[i].life <= 0) marks.splice(i, 1);
   for (const f of floaters) { f.y -= 18 * dt; f.life -= dt; }
-  for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 160 * dt; p.life -= dt; }
+  for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; if (!p.float) p.vy += 160 * dt; p.life -= dt; }
   for (let i = floaters.length - 1; i >= 0; i--) if (floaters[i].life <= 0) floaters.splice(i, 1);
   for (let i = particles.length - 1; i >= 0; i--) if (particles[i].life <= 0) particles.splice(i, 1);
   for (const [id, e] of emotes) { e.life -= dt; if (e.life <= 0) emotes.delete(id); }
@@ -219,6 +257,114 @@ function update(dt: number) {
   if (z !== zone) { zone = z; hooks.onZone(z); }
 }
 
+function flame(x: number, y: number, big: boolean) {
+  const flick = Math.floor(clock * 9 + x) % 3;
+  const s = big ? 1 : 0.6;
+  disc(g, x, y - 4 * s - flick, 4.5 * s, 6 * s + flick, '#e8501c');
+  disc(g, x, y - 3 * s, 3 * s, 4 * s + flick * 0.5, '#ffb02e');
+  disc(g, x, y - 2 * s, 1.5 * s, 2 * s, '#fff2a0');
+  if (Math.random() < 0.08) particles.push({ x: x + Math.random() * 4 - 2, y: y - 8, vx: Math.random() * 6 - 3, vy: -18, colour: '#ffb02e', life: 0.7, float: true });
+}
+
+const rect = (colour: string, x: number, y: number, w: number, h: number) => { g.fillStyle = colour; g.fillRect(Math.round(x), Math.round(y), w, h); };
+
+/** Each class attacks in its own way: a sword wave, a fireball, an arrow, thrown daggers or a pillar of light. */
+function drawAttack(a: Attack) {
+  const p = Math.min(1, a.t / a.dur);
+  const dx = TARGET.x - a.x0, dy = TARGET.y - a.y0;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const x = a.x0 + dx * p, y = a.y0 + dy * p;
+  switch (a.cls) {
+    case 'mage': {
+      const ay = y - Math.sin(p * Math.PI) * 10;
+      disc(g, x, ay, 5, 5, '#d0342c'); disc(g, x, ay, 4, 4, '#ff7a1a'); disc(g, x + ux, ay + uy, 2, 2, '#ffe14a');
+      particles.push({ x: x - ux * 4 + Math.random() * 4 - 2, y: ay - uy * 4 + Math.random() * 4 - 2, vx: -ux * 20, vy: -uy * 20 - 10, colour: Math.random() < 0.5 ? '#ff7a1a' : '#ffb02e', life: 0.3, float: true });
+      break;
+    }
+    case 'ranger': {
+      const ay = y - Math.sin(p * Math.PI) * 6;
+      for (let i = 0; i < 9; i++) rect(i === 0 ? '#e9f0f7' : i > 6 ? '#d0453a' : '#8a5a2e', x - ux * i, ay - uy * i, i === 0 ? 2 : 1, i === 0 ? 2 : 1);
+      break;
+    }
+    case 'knight':
+      for (let k = -7; k <= 7; k++) {
+        const back = (k * k) / 6;
+        rect(Math.abs(k) > 4 ? '#9ec5ff' : '#ffffff', x - uy * k - ux * back, y + ux * k - uy * back, 2, 2);
+        if (Math.abs(k) < 6) rect('rgba(190,220,255,.5)', x - uy * k - ux * (back + 3), y + ux * k - uy * (back + 3), 2, 2);
+      }
+      break;
+    case 'rogue':
+      for (const off of [-5, 5]) {
+        const cx = x - uy * off, cy = y + ux * off;
+        const spin = (a.t * 40 + off) % 4;
+        const sx = spin < 1 ? 1 : spin < 2 ? 0.7 : spin < 3 ? 0 : -0.7, sy = spin < 1 ? 0 : spin < 2 ? 0.7 : spin < 3 ? 1 : 0.7;
+        for (let i = -3; i <= 3; i++) rect(i > 0 ? '#dfe6ee' : '#6b4423', cx + sx * i, cy + sy * i, 1, 1);
+        rect('rgba(207,166,245,.6)', cx - ux * 4, cy - uy * 4, 2, 2);
+      }
+      break;
+    case 'cleric': {
+      const w = Math.round(4 + 10 * Math.sin(p * Math.PI));
+      g.globalAlpha = 0.35; rect('#fff6c0', TARGET.x - w, TARGET.y - 150, w * 2, 176);
+      g.globalAlpha = 0.75; rect('#ffe680', TARGET.x - w / 2, TARGET.y - 150, w, 176);
+      g.globalAlpha = 1; rect('#ffffff', TARGET.x - 1, TARGET.y - 150, 2, 176);
+      disc(g, a.x0, a.y0 - 16, 3 + p * 3, 3 + p * 3, 'rgba(255,246,192,.7)');
+      if (Math.random() < 0.6) particles.push({ x: TARGET.x + Math.random() * 30 - 15, y: TARGET.y - Math.random() * 60, vx: 0, vy: 30, colour: '#ffd54a', life: 0.4, float: true });
+      break;
+    }
+  }
+}
+
+function drawMark(m: Mark) {
+  const a = Math.min(1, m.life * 6);
+  g.globalAlpha = a;
+  if (m.cls === 'knight' || m.cls === 'rogue') {
+    const col = m.cls === 'knight' ? '#ffffff' : '#e2c8ff';
+    for (let k = -12; k <= 12; k++) {
+      rect(col, TARGET.x + k, TARGET.y + k * 0.8 * m.flip, 2, 2);
+      if (m.cls === 'rogue') rect(col, TARGET.x + k, TARGET.y - k * 0.8 * m.flip, 2, 2);
+    }
+  } else if (m.cls === 'mage') {
+    const r = 6 + (0.22 - m.life) * 60;
+    disc(g, TARGET.x, TARGET.y, r, r, 'rgba(255,122,26,.55)'); disc(g, TARGET.x, TARGET.y, r * 0.55, r * 0.55, 'rgba(255,225,74,.8)');
+  } else if (m.cls === 'cleric') {
+    const r = 4 + (0.22 - m.life) * 70;
+    rect('#fff6c0', TARGET.x - r, TARGET.y - 1, r * 2, 2); rect('#fff6c0', TARGET.x - 1, TARGET.y - r, 2, r * 2);
+  } else {
+    rect('#8a5a2e', TARGET.x - 1, TARGET.y - 6, 1, 7); rect('#d0453a', TARGET.x - 2, TARGET.y - 8, 3, 2);
+  }
+  g.globalAlpha = 1;
+}
+
+/** A wooden signpost, lettered in screen pixels so the words stay sharp. */
+function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const s = scale;
+  const tf = 4 * s, sf = Math.max(11, 3 * s + 3);
+  const titleFont = `${tf}px "Press Start 2P", monospace`, subFont = `bold ${sf}px ui-monospace, Menlo, Consolas, monospace`;
+  g.font = titleFont;
+  const tw = g.measureText(sign.title).width;
+  g.font = subFont;
+  const sw = g.measureText(sign.sub).width;
+  const w = Math.ceil(Math.max(tw, sw)) + 10 * s, h = tf + sf + 8 * s, legs = 5 * s;
+  const bx = Math.round(sign.x * s + ox), by = Math.round(sign.y * s + oy);
+  const x = bx - Math.round(w / 2), y = by - legs - h;
+  for (const lx of [x + 4 * s, x + w - 6 * s]) { rect(INK, lx - s, y + h, 4 * s, legs); rect('#8a5a2e', lx, y + h, 2 * s, legs - s); }
+  rect(INK, x, y, w, h);
+  rect('#c9772f', x + s, y + s, w - 2 * s, h - 2 * s);
+  rect('#e09a50', x + s, y + s, w - 2 * s, s);
+  rect('#a35a1e', x + s, y + h - 2 * s, w - 2 * s, s);
+  rect('#f8e2ab', x + 3 * s, y + tf + 4 * s, w - 6 * s, sf + 2 * s);
+  g.textAlign = 'center';
+  g.textBaseline = 'top';
+  g.font = titleFont;
+  g.fillStyle = INK; g.fillText(sign.title, bx + s, y + 3 * s);
+  g.fillStyle = '#fff2cc'; g.fillText(sign.title, bx, y + 2 * s);
+  g.font = subFont;
+  g.fillStyle = '#3a1f10'; g.fillText(sign.sub, bx, y + tf + 5 * s);
+  g.setTransform(scale, 0, 0, scale, ox, oy);
+}
+
 interface Sprite { y: number; draw: () => void }
 
 function render() {
@@ -227,29 +373,31 @@ function render() {
   const mapW = MW * T, mapH = MH * T;
   camX = vw >= mapW ? (mapW - vw) / 2 : Math.max(0, Math.min(mapW - vw, me.x - vw / 2));
   camY = vh >= mapH ? (mapH - vh) / 2 : Math.max(0, Math.min(mapH - vh, me.y - 8 - vh / 2));
+  // In the arena, lift the view so the topic card has room above whatever stands there.
+  const facing = room?.cards.find((c) => c.id === room.topicId);
+  if (facing && topicEl && vh < mapH && Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 130) {
+    const want = BOSS.y - TOPIC_HEIGHT[facing.kind] - (topicEl.offsetHeight + 24) / scale;
+    camY = Math.max(0, Math.min(camY, Math.max(want, me.y + 12 - vh)));
+  }
   const sx = shake > 0 ? (Math.random() - 0.5) * 4 : 0, sy = shake > 0 ? (Math.random() - 0.5) * 4 : 0;
-  const ox = Math.round((-camX + sx) * scale), oy = Math.round((-camY + sy) * scale);
+  ox = Math.round((-camX + sx) * scale);
+  oy = Math.round((-camY + sy) * scale);
 
   g.setTransform(1, 0, 0, 1, 0, 0);
-  g.fillStyle = '#12301a';
+  g.fillStyle = '#2f6f3a';
   g.fillRect(0, 0, canvas.width, canvas.height);
   g.setTransform(scale, 0, 0, scale, ox, oy);
   g.imageSmoothingEnabled = false;
   g.drawImage(map, 0, 0);
 
-  // water glints and the campfire
-  g.fillStyle = 'rgba(255,255,255,.5)';
-  for (let ty = 4; ty <= 14; ty++) {
-    for (let tx = 2; tx <= 4; tx++) {
-      if (!isWater(tx, ty)) continue;
-      const phase = Math.floor(clock * 2 + tx * 3 + ty * 5) % 4;
-      g.fillRect(tx * T + 2 + phase * 3, ty * T + 4 + ((tx + ty) % 3) * 4, 3, 1);
-    }
+  // water glints, the campfire and the lair's torches
+  g.fillStyle = 'rgba(255,255,255,.55)';
+  for (const [tx, ty] of WATER) {
+    const phase = Math.floor(clock * 2 + tx * 3 + ty * 5) % 5;
+    if (phase < 4) g.fillRect(tx * T + 2 + phase * 3, ty * T + 5 + ((tx + ty) % 3) * 3, 3, 1);
   }
-  const fx0 = FIRE.x * T, fy0 = FIRE.y * T, flick = Math.floor(clock * 8) % 3;
-  g.fillStyle = '#e8501c'; g.fillRect(fx0 + 4, fy0 + 4 - flick, 8, 7 + flick);
-  g.fillStyle = '#ffb02e'; g.fillRect(fx0 + 5 + (flick % 2), fy0 + 6 - flick, 5, 5 + flick);
-  g.fillStyle = '#fff2a0'; g.fillRect(fx0 + 7, fy0 + 8, 2, 3);
+  flame(FIRE.x * T + 8, FIRE.y * T + 9, true);
+  for (const [tx, ty] of TORCHES) flame(tx, ty, false);
 
   const sprites: Sprite[] = [];
   const labels: { x: number; y: number; text: string; colour: string }[] = [];
@@ -257,17 +405,24 @@ function render() {
   let tipDist = 20;
   const considerTip = (card: CardView, x: number, y: number) => {
     const d = Math.hypot(me.x - x, me.y - y);
-    if (card.text && d < tipDist) { tipDist = d; tip = { x, y: y - 16, text: card.text }; }
+    if (card.text && d < tipDist) { tipDist = d; tip = { x, y: y - 22, text: card.text }; }
   };
 
+  for (const p of props) {
+    if (p.x < camX - 24 || p.x > camX + vw + 24 || p.y < camY - 4 || p.y > camY + vh + 52) continue;
+    sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x, p.y) });
+  }
+  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(sign) });
+
+  let topic: CardView | undefined;
   if (room) {
     const count: Record<CardKind, number> = { treasure: 0, monster: 0, quest: 0 };
-    const topic = room.cards.find((c) => c.id === room.topicId);
+    topic = room.cards.find((c) => c.id === room.topicId);
+    const pins: [number, number, boolean][] = [];
     for (const card of room.cards) {
       const i = count[card.kind]++;
       if (card.kind === 'quest') {
-        const [bx, by] = boardPin(i);
-        drawScroll(g, bx + 3, by + 10, card.id === room.topicId ? 0 : 0.7);
+        if (card !== topic) pins.push([...boardPin(i), !!card.accepted]);
         continue;
       }
       if (card === topic) continue;
@@ -279,56 +434,57 @@ function render() {
         sprites.push({ y, draw: () => drawGrave(g, x, y) });
       } else {
         const bob = Math.floor(clock * 3 + i) % 2;
-        sprites.push({ y, draw: () => drawMonster(g, card.id, x, y - bob, 1, sealed ? 'shadow' : 'normal') });
+        sprites.push({ y, draw: () => drawMonster(g, card.id, x, y - bob, 1.5, sealed ? 'shadow' : 'normal') });
       }
       considerTip(card, x, y);
     }
+    // notes pinned to the quest board
+    sprites.push({
+      y: BOARD_PIN_Y,
+      draw: () => {
+        for (const [px, py, accepted] of pins) {
+          rect(INK, px - 1, py - 1, 7, 8); rect('#fff6dc', px, py, 5, 6); rect('#b9a37a', px + 1, py + 2, 3, 1); rect('#b9a37a', px + 1, py + 4, 2, 1);
+          rect(accepted ? '#2f8a3a' : '#c0392b', px + 2, py - 1, 1, 2);
+        }
+      },
+    });
 
     if (topic) {
+      const card = topic;
       const bob = Math.floor(clock * 2.5) % 2;
       sprites.push({
         y: BOSS.y,
         draw: () => {
-          if (topic.kind === 'monster') {
-            if (topic.slain) { g.save(); g.translate(BOSS.x, BOSS.y); g.scale(3, 3); drawGrave(g, 0, 0); g.restore(); }
-            else drawMonster(g, topic.id, BOSS.x, BOSS.y - bob * 2, 4, flash > 0 ? 'flash' : 'normal');
-          } else if (topic.kind === 'treasure') {
+          if (card.kind === 'monster') {
+            if (card.slain) drawGrave(g, BOSS.x, BOSS.y, 3);
+            else drawMonster(g, card.id, BOSS.x, BOSS.y - bob * 2, BOSS_SIZE, flash > 0 ? 'flash' : 'normal');
+          } else if (card.kind === 'treasure') {
             drawChest(g, BOSS.x, BOSS.y, true, 3);
-            if (Math.random() < 0.15) particles.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 22, vx: 0, vy: -40, colour: '#fff2a0', life: 0.6 });
+            if (Math.random() < 0.15) particles.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 26, vx: 0, vy: -40, colour: '#fff2a0', life: 0.6, float: true });
           } else {
             drawScroll(g, BOSS.x, BOSS.y - bob, 3);
           }
         },
       });
-      if (topic.kind === 'monster' && !topic.slain && topic.maxHp) {
-        const w = 60, frac = (topic.hp ?? 0) / topic.maxHp;
-        sprites.push({
-          y: BOSS.y + 0.1,
-          draw: () => {
-            g.fillStyle = '#15121d'; g.fillRect(BOSS.x - w / 2 - 1, BOSS.y - 60, w + 2, 6);
-            g.fillStyle = '#5a1f1f'; g.fillRect(BOSS.x - w / 2, BOSS.y - 59, w, 4);
-            g.fillStyle = '#e05050'; g.fillRect(BOSS.x - w / 2, BOSS.y - 59, Math.round(w * frac), 4);
-            g.fillStyle = '#ffffff'; g.fillRect(BOSS.x - w / 2 + Math.round(w * 0.3), BOSS.y - 60, 1, 6);
-          },
-        });
-      }
     }
 
-    const heroes: { id: number; x: number; y: number; dir: number; moving: boolean; swing: number; cls: HeroClass; name: string; level: number }[] = [];
     for (const p of room.players) {
       const pos = heroPos(p.id);
-      if (pos) heroes.push({ ...p, x: pos.x, y: pos.y, dir: pos.dir, moving: pos.moving, swing: pos.swing });
-    }
-    for (const h of heroes) {
-      sprites.push({ y: h.y, draw: () => drawHero(g, h.x, h.y, h.cls, h.dir, h.moving, clock + h.id, h.swing) });
-      labels.push({ x: h.x, y: h.y - 20, text: `${h.name} Lv${h.level}`, colour: h.id === room.you.id ? '#ffec70' : h.name === room.gm ? '#9ad8ff' : '#ffffff' });
-      const em = emotes.get(h.id);
-      if (em) labels.push({ x: h.x, y: h.y - 30, text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
+      if (!pos) continue;
+      const { x, y, dir, moving, swing } = pos;
+      const hop = swing > 0 && topic?.kind === 'treasure' ? Math.round(Math.sin((swing / 0.3) * Math.PI) * 5) : 0;
+      const seed = hash(p.name);
+      sprites.push({ y, draw: () => drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed) });
+      labels.push({ x, y: y - 31, text: `${p.name} Lv${p.level}`, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff' });
+      const em = emotes.get(p.id);
+      if (em) labels.push({ x, y: y - 41, text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
     }
   }
 
   sprites.sort((a, b) => a.y - b.y);
   for (const s of sprites) s.draw();
+  for (const a of attacks) drawAttack(a);
+  for (const m of marks) drawMark(m);
   for (const p of particles) { g.fillStyle = p.colour; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
 
   // text is drawn in screen space so it stays crisp
@@ -339,8 +495,8 @@ function render() {
   g.textBaseline = 'bottom';
   const text = (str: string, wx: number, wy: number, colour: string) => {
     const x = Math.round(wx * scale + ox), y = Math.round(wy * scale + oy);
-    g.fillStyle = '#15121d';
-    for (const [ax, ay] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) g.fillText(str, x + ax, y + ay);
+    g.fillStyle = INK;
+    for (const [ax, ay] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, -2], [-2, 2], [2, 2]]) g.fillText(str, x + ax, y + ay);
     g.fillStyle = colour;
     g.fillText(str, x, y);
   };
@@ -348,10 +504,25 @@ function render() {
   for (const f of floaters) { g.globalAlpha = Math.min(1, f.life * 2); text(f.text, f.x, f.y, f.colour); }
   g.globalAlpha = 1;
 
-  if (tip) drawTip(tip, ox, oy);
+  if (tip) drawTip(tip);
+  placeTopicCard(topic);
 }
 
-function drawTip(tip: { x: number; y: number; text: string }, ox: number, oy: number) {
+const BOARD_PIN_Y = 25 * T + 31.5;
+
+/** Keeps the topic card floating just above whatever stands in the arena. */
+function placeTopicCard(topic: CardView | undefined) {
+  if (!topicEl || !topic || topicEl.hidden) return;
+  const w = topicEl.offsetWidth, h = topicEl.offsetHeight;
+  const x = BOSS.x * scale + ox, y = (BOSS.y - TOPIC_HEIGHT[topic.kind]) * scale + oy;
+  const left = Math.max(w / 2 + 8, Math.min(innerWidth - w / 2 - 8, x));
+  const top = Math.max(h + 8, Math.min(innerHeight - 8, y));
+  topicEl.style.left = `${Math.round(left)}px`;
+  topicEl.style.top = `${Math.round(top)}px`;
+  topicEl.classList.toggle('adrift', Math.abs(left - x) > 4 || Math.abs(top - y) > 4);
+}
+
+function drawTip(tip: { x: number; y: number; text: string }) {
   g.font = `${12 + scale}px ui-monospace, Menlo, Consolas, monospace`;
   const maxW = 280;
   const lines: string[] = [];
@@ -367,9 +538,10 @@ function drawTip(tip: { x: number; y: number; text: string }, ox: number, oy: nu
   const h = lines.length * lh + 14;
   const x = Math.max(8, Math.min(canvas.width - w - 8, Math.round(tip.x * scale + ox - w / 2)));
   const y = Math.max(8, Math.round(tip.y * scale + oy - h));
-  g.fillStyle = '#15121d'; g.fillRect(x - 3, y - 3, w + 6, h + 6);
-  g.fillStyle = '#f4e6c0'; g.fillRect(x, y, w, h);
-  g.fillStyle = '#2a1e12';
+  g.fillStyle = INK; g.fillRect(x - 3, y - 3, w + 6, h + 6);
+  g.fillStyle = '#b5651d'; g.fillRect(x - 1, y - 1, w + 2, h + 2);
+  g.fillStyle = '#f8e2ab'; g.fillRect(x, y, w, h);
+  g.fillStyle = '#3a1f10';
   g.textAlign = 'left';
   g.textBaseline = 'top';
   lines.forEach((l, i) => g.fillText(l, x + 10, y + 8 + i * lh));
