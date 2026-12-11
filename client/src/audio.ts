@@ -42,9 +42,9 @@ function unlocked() {
   return navigator.userActivation?.hasBeenActive ? audio() : null;
 }
 
-/** One footstep; `level` scales it down for other heroes (1 = your own). */
-export function footstep(level = 1) {
-  if (!settings.sfx || level <= 0) return;
+/** One footstep for your own hero. */
+export function footstep() {
+  if (!settings.sfx) return;
   const a = unlocked();
   if (!a) return;
   if (!noise) {
@@ -53,7 +53,7 @@ export function footstep(level = 1) {
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
   }
   const t0 = a.currentTime;
-  const vol = (0.09 + Math.random() * 0.04) * level;
+  const vol = 0.09 + Math.random() * 0.04;
   const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
   src.buffer = noise;
   src.playbackRate.value = 0.85 + Math.random() * 0.3;
@@ -64,7 +64,7 @@ export function footstep(level = 1) {
   src.connect(f).connect(g).connect(a.destination);
   src.start(t0);
   src.stop(t0 + 0.08);
-  tone(95 + Math.random() * 25, 0, 0.05, 'triangle', 0.025 * level, 70);
+  tone(95 + Math.random() * 25, 0, 0.05, 'triangle', 0.025, 70);
 }
 
 export const sfx = {
