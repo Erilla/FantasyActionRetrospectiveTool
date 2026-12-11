@@ -101,7 +101,7 @@ export function openPanel(id: PanelId) {
   open = id;
   const panel = $('panel');
   const head = id === 'chronicle'
-    ? { title: 'The Chronicle', q: `Realm ${room.code}, sprint ${room.sprint}` }
+    ? { title: 'The Chronicle', q: `Realm ${room.code}` }
     : KIND[id];
   listEl = h('div', { class: 'scroll' });
   panel.replaceChildren(
@@ -168,7 +168,7 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
     h('span', { class: 't' }, a.text),
     h('div', { class: 'side' },
       h('span', { class: 'tag' }, a.owner),
-      a.sprint < room.sprint && h('span', { class: 'tag bad' }, `From sprint ${a.sprint}`),
+      a.sprint < room.sprint && h('span', { class: 'tag bad' }, 'Carried over'),
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
@@ -197,7 +197,7 @@ function renderPanel(room: RoomView) {
 }
 
 export function chronicle(room: RoomView): string {
-  const out = [`# Retro Quest chronicle: realm ${room.code}, sprint ${room.sprint}`, ''];
+  const out = [`# Retro Quest chronicle: realm ${room.code}`, ''];
   const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
   for (const kind of KINDS) {
     out.push(`## ${heads[kind]}`);
@@ -211,7 +211,7 @@ export function chronicle(room: RoomView): string {
   }
   out.push('## Quest log (actions)');
   if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}${a.sprint < room.sprint ? ` (from sprint ${a.sprint})` : ''}`);
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}${a.sprint < room.sprint ? ' (carried over)' : ''}`);
   return out.join('\n');
 }
 
@@ -221,7 +221,7 @@ function renderTopLeft(room: RoomView) {
   const at = PHASES.indexOf(room.phase);
   $('hud-tl').replaceChildren(
     h('div', { class: 'row between' },
-      h('div', {}, h('div', { class: 'pix code' }, room.code), h('div', { class: 'dim' }, `Sprint ${room.sprint}`)),
+      h('div', {}, h('div', { class: 'pix code' }, room.code)),
       h('div', { class: 'row' },
         h('button', { class: 'mini', onclick: () => navigator.clipboard.writeText(location.href).then(() => toast('Invite link copied'), () => toast(location.href)) }, 'Invite'),
         h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Log'))),
