@@ -113,7 +113,16 @@ function actionForm(cardId: string | null, label: string, prefill = '', after = 
 
 let logOwner: HTMLSelectElement | null = null;
 
-export function openPanel(id: PanelId) {
+/**
+ * Walking into a place opens its board, and walking out closes it. The board opens without taking
+ * the keyboard, so WASD keeps moving the hero until the player clicks into the form.
+ */
+export function followZone(zone: Zone | null) {
+  if (zone && zone.id !== 'arena') { if (open !== zone.id) openPanel(zone.id, false); }
+  else if (open && open !== 'chronicle') closePanel();
+}
+
+export function openPanel(id: PanelId, focus = true) {
   const room = G.room;
   if (!room) return;
   open = id;
@@ -152,7 +161,7 @@ export function openPanel(id: PanelId) {
   }
   panel.hidden = false;
   renderPanel(room);
-  if (cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
+  if (focus && cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
 }
 
 /** The card being dragged (or picked by a click) to muster it into another. */

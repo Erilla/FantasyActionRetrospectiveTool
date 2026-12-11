@@ -82,7 +82,8 @@ export function start(el: HTMLCanvasElement) {
     if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     keys.add(k);
-    if (k === 'e' || k === 'enter') interact();
+    // The key opens a board and focuses its text box; stop it from also typing into that box.
+    if (k === 'e' || k === 'enter') { e.preventDefault(); interact(); }
     if (k === ' ') { e.preventDefault(); attack(); }
     if (k >= '1' && k <= '4') G.send({ t: 'emote', e: Number(k) - 1 });
     if (k.startsWith('arrow')) e.preventDefault();
@@ -122,6 +123,8 @@ export function walkTo(tx: number, ty: number) {
   return me.path.length;
 }
 export const arrived = () => me.path.length === 0 && !me.moving;
+/** The place the hero is standing in, if any. */
+export const currentZone = () => zone;
 
 /** Forces the next position report to be sent (after a reconnect). */
 export const resendPosition = () => { lastSent = ''; };

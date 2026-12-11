@@ -67,7 +67,11 @@ function onMessage(msg: ServerMsg) {
         $('hud').hidden = false;
         game.start($<HTMLCanvasElement>('game'));
       }
-      if (lastPhase && lastPhase !== msg.s.phase && (lastPhase === 'gather' || msg.s.phase === 'gather')) ui.closePanel();
+      if (lastPhase && lastPhase !== msg.s.phase && (lastPhase === 'gather' || msg.s.phase === 'gather')) {
+        // Start the board afresh for the new phase, and reopen it if the hero is standing in a place.
+        ui.closePanel();
+        ui.followZone(game.currentZone());
+      }
       lastPhase = msg.s.phase;
       ui.update(msg.s);
       break;
@@ -96,7 +100,7 @@ function onMessage(msg: ServerMsg) {
   }
 }
 
-game.hooks.onZone = ui.setPrompt;
+game.hooks.onZone = (zone) => { ui.setPrompt(zone); ui.followZone(zone); };
 game.hooks.onInteract = (zone) => { if (zone.id !== 'arena') ui.openPanel(zone.id); };
 game.hooks.toast = ui.toast;
 $('prompt').addEventListener('click', () => game.interact());
