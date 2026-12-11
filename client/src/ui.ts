@@ -1,5 +1,5 @@
 import {
-  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PARTY, PHASES, levelOf, xpForLevel,
+  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
@@ -22,18 +22,21 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
 const $ = (id: string) => document.getElementById(id)!;
 const coin = (c: Coin, extra = '') => h('span', { class: `coin ${c} ${extra}`, title: c });
 
-export const KIND: Record<CardKind, { title: string; q: string; add: string; sealed: string; hint: string; one: string }> = {
-  treasure: { title: 'Treasure Trove', q: 'What treasures did we find?', add: 'Stash treasure', sealed: 'A sealed chest…', hint: 'Something that went well…', one: 'Treasure' },
-  monster: { title: 'Monster Lair', q: 'What monsters did we meet?', add: 'Unleash monster', sealed: 'Something lurks in the dark…', hint: 'Something that went badly…', one: 'Monster' },
-  quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', sealed: 'A sealed scroll…', hint: 'Something we should start doing…', one: 'Proposed quest' },
+export const KIND: Record<CardKind, { title: string; q: string; add: string; hint: string; one: string }> = {
+  treasure: { title: 'Treasure Trove', q: 'What treasures did we find?', add: 'Stash treasure', hint: 'Something that went well…', one: 'Treasure' },
+  monster: { title: 'Monster Lair', q: 'What monsters did we meet?', add: 'Unleash monster', hint: 'Something that went badly…', one: 'Monster' },
+  quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
 const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. Cards stay sealed until the muster.' },
+  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. You can read everyone\'s cards, dimmed until the muster.' },
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies.' },
   vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
-  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then begin the next sprint.' },
+  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle and copy it to keep.' },
 };
+
+/** Someone else's card during the gather: readable, but drawn dimmed until the muster reveals it in full. */
+export const unrevealed = (room: RoomView, card: CardView) => room.phase === 'gather' && !card.mine;
 
 /** A lead card and the cards mustered under it (a lone card is a group of one). */
 export interface Group { lead: CardView; members: CardView[]; title: string }
@@ -44,7 +47,7 @@ export function groupsOf(cards: CardView[]): Group[] {
   return leads.map((lead) => ({
     lead,
     members: cards.filter((c) => c.parentId === lead.id),
-    title: lead.title || (lead.text ?? KIND[lead.kind].sealed),
+    title: lead.title || (lead.text ?? ''),
   }));
 }
 export const groupOf = (room: RoomView, lead: CardView) => groupsOf(room.cards).find((g) => g.lead.id === lead.id)!;
@@ -57,7 +60,7 @@ let open: PanelId | null = null;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
-let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLSelectElement; form: HTMLFormElement } | null = null;
+let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement } | null = null;
 
 export function toast(msg: string) {
   const el = h('div', { class: 'toast' }, msg);
@@ -101,38 +104,56 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null) {
 // ---------- panels ----------
 
 export function closePanel() {
+  editing = null;
   open = null;
   listEl = cardForm = null;
   $('panel').hidden = true;
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
-function fillOwners(select: HTMLSelectElement, room: RoomView) {
-  const current = select.value || room.you.name;
-  const names = [...new Set([...room.players.map((p) => p.name), PARTY])];
-  select.replaceChildren(...names.map((n) => h('option', { value: n }, n)));
-  select.value = names.includes(current) ? current : room.you.name;
+/** Suggests online heroes for an owner box; the typed value is never touched. */
+function fillOwners(list: HTMLDataListElement, room: RoomView) {
+  const names = [...new Set(room.players.map((p) => p.name))];
+  if (names.join('\n') === [...list.options].map((o) => o.value).join('\n')) return;
+  list.replaceChildren(...names.map((n) => h('option', { value: n })));
 }
 
-function actionForm(cardId: string | null, label: string, prefill = '', after = () => {}): { form: HTMLFormElement; owner: HTMLSelectElement } {
+let ownerLists = 0;
+function actionForm(cardId: string | null, label: string, prefill = '', after = () => {}): { form: HTMLFormElement; owner: HTMLDataListElement } {
   const text = h('input', { maxlength: MAX_TEXT, placeholder: 'What will be done?', required: true, 'aria-label': 'Quest' });
   text.value = prefill;
-  const owner = h('select', { 'aria-label': 'Quest owner' });
+  const listId = `owners-${++ownerLists}`;
+  const owners = h('datalist', { id: listId });
+  const owner = h('input', { maxlength: 20, list: listId, placeholder: 'Owner (optional)', autocomplete: 'off', 'aria-label': 'Quest owner (optional)' });
   const form = h('form', {
     onsubmit: (e: Event) => {
       e.preventDefault();
       if (!text.value.trim()) return;
-      G.send({ t: 'addAction', text: text.value, owner: owner.value, cardId });
-      text.value = '';
+      G.send({ t: 'addAction', text: text.value, owner: owner.value.trim(), cardId });
+      text.value = owner.value = '';
       after();
     },
-  }, text, owner, h('button', { class: 'primary', type: 'submit' }, label));
-  return { form, owner };
+  }, text, owner, owners, h('button', { class: 'primary', type: 'submit' }, label));
+  return { form, owner: owners };
 }
 
-let logOwner: HTMLSelectElement | null = null;
+const ownerTag = (owner: string) => owner ? h('span', { class: 'tag' }, owner) : '';
+const ownerSuffix = (owner: string) => owner ? ` — ${owner}` : '';
 
-export function openPanel(id: PanelId) {
+let logOwner: HTMLDataListElement | null = null;
+
+/**
+ * Walking into a place opens its board, and walking out closes it. The board opens without taking
+ * the keyboard, so WASD keeps moving the hero until the player clicks into the form.
+ */
+export function followZone(zone: Zone | null) {
+  // The chronicle stays open while the hero walks about; only closing it hands the panel back to the places.
+  if (open === 'chronicle') return;
+  if (zone && zone.id !== 'arena') { if (open !== zone.id) openPanel(zone.id, false); }
+  else if (open) closePanel();
+}
+
+export function openPanel(id: PanelId, focus = true) {
   const room = G.room;
   if (!room) return;
   open = id;
@@ -161,19 +182,58 @@ export function openPanel(id: PanelId) {
     area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
     cardForm = h('form', { onsubmit: (e: Event) => { e.preventDefault(); submit(); } },
       area,
-      h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Only you can read it until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
+      h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Others see it dimmed until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
     panel.append(cardForm);
     if (id === 'quest') {
       const { form, owner } = actionForm(null, 'Add to log');
-      form.style.cssText = 'display:grid;grid-template-columns:1fr 130px auto;gap:6px;align-items:end';
+      form.style.cssText = 'display:grid;grid-template-columns:1fr 170px auto;gap:6px;align-items:end';
       logOwner = owner;
       panel.append(h('h3', {}, 'Pledge a quest directly'), form);
     }
   }
   panel.hidden = false;
   renderPanel(room);
-  if (cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
+  if (focus && cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
 }
+
+/** Your own card being reworded in the open panel. The box is kept across re-renders so typing survives others' updates. */
+let editing: { id: string; box: HTMLTextAreaElement } | null = null;
+const canEdit = (room: RoomView, card: CardView) => card.mine && (room.phase === 'gather' || room.phase === 'muster');
+
+function startEdit(card: CardView) {
+  const box = h('textarea', { class: 'edit', maxlength: MAX_TEXT, rows: 2, 'aria-label': 'Edit card' }) as HTMLTextAreaElement;
+  box.value = card.text ?? '';
+  editing = { id: card.id, box };
+  const save = () => {
+    const text = box.value.trim();
+    if (text && text !== card.text) G.send({ t: 'editCard', id: card.id, text });
+    stopEdit();
+  };
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); }
+    // Escape cancels the edit only; it must not reach the window handler that closes the panel.
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopEdit(); }
+  });
+  (box as HTMLTextAreaElement & { save?: () => void }).save = save;
+  if (G.room) renderPanel(G.room);
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+function stopEdit() {
+  editing = null;
+  if (G.room) renderPanel(G.room);
+}
+/** A card's text, or the edit box with Save and Cancel when it is being reworded. */
+function cardText(card: CardView, content: Node | string | null) {
+  if (editing?.id !== card.id) return h('span', { class: 't' }, content);
+  const box = editing.box as HTMLTextAreaElement & { save?: () => void };
+  return h('span', { class: 't editing' }, box,
+    h('span', { class: 'row' },
+      h('button', { class: 'mini primary', onclick: () => box.save?.() }, 'Save'),
+      h('button', { class: 'mini', onclick: () => stopEdit() }, 'Cancel')));
+}
+/** The Edit button for one of your own cards (none while it is already being edited). */
+const editButton = (card: CardView): Kid => editing?.id !== card.id && h('button', { class: 'mini', title: 'Reword your card', onclick: () => startEdit(card) }, 'Edit');
 
 /** The card being dragged (or picked by a click) to muster it into another. */
 let moving: string | null = null;
@@ -194,7 +254,7 @@ function musterTarget(el: HTMLElement, card: CardView) {
   });
   // Without a mouse to drag with: click one card, then the card to muster it into.
   el.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, textarea')) return;
     e.stopPropagation();
     if (ok()) { G.send({ t: 'group', id: moving!, into: card.id }); moving = null; return; }
     moving = moving === card.id ? null : card.id;
@@ -208,8 +268,11 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const side = h('div', { class: 'side' });
   const grouped = group.members.length > 0;
   if (room.phase === 'gather') {
-    if (card.mine) side.append(h('button', { class: 'mini danger', onclick: () => G.send({ t: 'delCard', id: card.id }) }, 'Burn'));
+    if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: () => G.send({ t: 'delCard', id: card.id }) }, 'Burn')].filter((k): k is HTMLElement => !!k));
+    else side.append(h('span', { class: 'tag veiled', title: 'Someone else\'s card: shown in full at the muster' }, 'Not yet revealed'));
   } else if (room.phase === 'muster') {
+    const edit = !grouped && card.mine && editButton(card);
+    if (edit) side.append(edit);
     if (grouped) {
       side.append(h('button', {
         class: 'mini', title: `Give this ${GROUP_NAME[card.kind]} a name`,
@@ -235,20 +298,20 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     if (card.slain) side.append(h('span', { class: 'tag good' }, 'Slain'));
     if (card.accepted) side.append(h('span', { class: 'tag good' }, 'Accepted'));
   }
-  const sealed = card.text === null;
-  const li = h('li', { class: `${card.kind} ${sealed ? 'sealed' : ''} ${grouped ? 'group' : ''}` },
-    h('span', { class: 't' }, grouped && h('span', { class: 'tag kin' }, groupLabel(group)), grouped ? h('b', {}, group.title) : sealed ? KIND[card.kind].sealed : card.text),
+  const li = h('li', { class: `${card.kind} ${unrevealed(room, card) ? 'veiled' : ''} ${grouped ? 'group' : ''}` },
+    grouped ? h('span', { class: 't' }, h('span', { class: 'tag kin' }, groupLabel(group)), h('b', {}, group.title)) : cardText(card, card.text),
     side);
   if (grouped) {
     const shown = [...(card.title ? [card] : []), ...group.members];
     li.append(h('ul', { class: 'members' }, ...shown.map((m) => {
-      const row = h('li', {}, h('span', { class: 't' }, m.text ?? ''),
+      const row = h('li', {}, cardText(m, m.text ?? ''),
+        canEdit(room, m) && editButton(m),
         room.phase === 'muster' && h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: m.id }) }, 'Split'));
-      if (room.phase === 'muster') musterTarget(row, m);
+      if (room.phase === 'muster' && editing?.id !== m.id) musterTarget(row, m);
       return row;
     })));
   }
-  if (room.phase === 'muster') musterTarget(li, card);
+  if (room.phase === 'muster' && editing?.id !== card.id) musterTarget(li, card);
   return li;
 }
 
@@ -259,7 +322,7 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
     box,
     h('span', { class: 't' }, a.text),
     h('div', { class: 'side' },
-      h('span', { class: 'tag' }, a.owner),
+      ownerTag(a.owner),
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
@@ -322,8 +385,15 @@ function renderPanel(room: RoomView) {
   const kind = open;
   const groups = sorted(groupsOf(room.cards.filter((c) => c.kind === kind)));
   if (moving && !room.cards.some((c) => c.id === moving && c.kind === kind)) moving = null;
+  const edited = editing && room.cards.find((c) => c.id === editing!.id);
+  if (editing && (!edited || edited.kind !== kind || !canEdit(room, edited))) editing = null;
+  // Re-rendering moves the edit box, which drops its focus: put the caret back where it was.
+  const box = editing?.box;
+  const focused = !!box && document.activeElement === box;
+  const [from, to] = box ? [box.selectionStart, box.selectionEnd] : [0, 0];
   const list = groups.length ? h('ul', { class: 'cards' }, ...groups.map((g) => cardRow(g, room))) : h('div', { class: 'empty' }, 'Nothing here yet.');
   listEl.replaceChildren(list);
+  if (box && focused && box.isConnected) { box.focus(); box.setSelectionRange(from, to); }
   if (room.phase === 'muster' && groups.length) {
     listEl.prepend(h('div', { class: 'dim muster-hint' },
       `Drag a ${KIND[kind].one.toLowerCase()} onto another (or click one, then the other) to muster them into a ${GROUP_NAME[kind]}. Split a card to set it free again.`));
@@ -374,7 +444,7 @@ export function awards(room: RoomView) {
 }
 
 export function chronicle(room: RoomView): string {
-  const out = [`# Retro Quest chronicle: realm ${room.code}`, ''];
+  const out = [`# FantasyActionRetrospectiveTool chronicle: realm ${room.code}`, ''];
   const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
   for (const kind of KINDS) {
     out.push(`## ${heads[kind]}`);
@@ -383,7 +453,7 @@ export function chronicle(room: RoomView): string {
     for (const g of groups) {
       const c = g.lead;
       const bits = [g.members.length ? groupLabel(g) : '', c.score !== null ? `${c.score} pts` : '', c.slain ? 'slain' : '', c.accepted ? 'accepted' : ''].filter(Boolean).join(', ');
-      out.push(`- ${g.members.length ? `**${g.title}**` : c.text ?? '(sealed)'}${bits ? ` (${bits})` : ''}`);
+      out.push(`- ${g.members.length ? `**${g.title}**` : c.text ?? ''}${bits ? ` (${bits})` : ''}`);
       if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${t}`);
     }
     out.push('');
@@ -401,7 +471,7 @@ export function chronicle(room: RoomView): string {
   }
   out.push('## Quest log (actions)');
   if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}`);
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text}${ownerSuffix(a.owner)}`);
   return out.join('\n');
 }
 
@@ -490,7 +560,7 @@ function renderTopic(room: RoomView) {
   } else {
     d.status.textContent = card.accepted ? 'Accepted into the quest log.' : 'Talk it through, then accept it or move on.';
   }
-  d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text} — ${a.owner}`)));
+  d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text}${ownerSuffix(a.owner)}`)));
   d.linked.hidden = !pledged.length;
   fillOwners(d.owner, room);
 }
@@ -514,11 +584,6 @@ function renderGm(room: RoomView) {
   }
   if (at < PHASES.length - 1) {
     kids.push(h('button', { class: room.phase === 'adventure' ? '' : 'primary', onclick: () => G.send({ t: 'phase', phase: PHASES[at + 1] }) }, `${PHASE[PHASES[at + 1]].name} >`));
-  } else {
-    kids.push(h('button', {
-      class: 'primary',
-      onclick: () => { if (confirm('Begin the next sprint? Cards and quests are archived and the quest log is cleared.')) G.send({ t: 'newSprint' }); },
-    }, 'Begin next sprint'));
   }
   el.replaceChildren(...kids.filter((k): k is Node | string => !!k));
 }

@@ -28,6 +28,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #2f6f3a; col
 }
 h1, h2, h3, .label, button, .pix { font-family: var(--pixel); font-weight: normal; }
 h1 { font-size: 22px; margin: 4px 0 8px; color: #e8892b; text-shadow: 3px 3px 0 var(--ink); text-align: center; }
+#title h1 { font-size: min(22px, 5.8vw); }
 h2 { font-size: 12px; margin: 0 0 4px; color: var(--head); }
 h3 { font-size: 9px; margin: 14px 0 6px; color: var(--dim); text-transform: uppercase; }
 .sub { text-align: center; color: var(--dim); margin: 0 0 14px; }
@@ -118,9 +119,13 @@ button.x { padding: 4px 7px; }
 .cards li.treasure { border-left-color: #e8a820; }
 .cards li.monster { border-left-color: var(--bad); }
 .cards li.quest { border-left-color: #3f7fc0; }
-.cards li.sealed { color: var(--dim); font-style: italic; }
+.cards li.veiled { filter: grayscale(1); opacity: .6; background: #f3efe6; border-style: dashed; }
+.cards li.veiled .t { color: var(--dim); font-style: italic; }
+.tag.veiled { background: #6b6358; color: #ece6da; }
 .cards li.done .t { text-decoration: line-through; color: var(--dim); }
 .cards .t { flex: 1; overflow-wrap: anywhere; }
+.cards .t.editing { display: grid; gap: 4px; }
+.cards .t.editing textarea { width: 100%; min-height: 3em; resize: vertical; }
 .cards .side { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: 46%; }
 .cards input[type=checkbox] { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--good); flex: none; }
 .tag { font: 7px var(--pixel); padding: 3px 5px; background: #5b3a1e; color: #fff2cc; white-space: nowrap; }
@@ -152,7 +157,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #topic.adrift::after { display: none; }
 #topic .kind { font: 8px var(--pixel); color: var(--dim); }
 #topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: 9em; overflow-y: auto; }
-#topic form { display: grid; grid-template-columns: 1fr 120px auto; gap: 6px; margin-top: 8px; align-items: end; }
+#topic form { display: grid; grid-template-columns: 1fr 165px auto; gap: 6px; margin-top: 8px; align-items: end; }
 #topic form input, #topic form select { margin: 0; }
 #topic ul { margin: 6px 0 0; padding-left: 18px; }
 #topic > button { margin-top: 8px; }

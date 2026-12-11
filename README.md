@@ -1,10 +1,10 @@
-# Retro Quest
+# FantasyActionRetrospectiveTool
 
 A team retrospective played as a live multiplayer 2D pixel fantasy RPG. Everyone
 joins the same realm in their browser, walks their hero around a small world and
 runs the retro there.
 
-| Retro question | In the game |
+| Retrospective question | In the game |
 | --- | --- |
 | What went well? | **Treasure Trove**: what treasures did we find? |
 | What went badly? | **Monster Lair**: what monsters did we meet? |
@@ -15,8 +15,10 @@ runs the retro there.
 
 The hero who founds the realm is the Game Master (GM) and moves the party through five phases.
 
-1. **Gather.** Walk to each place and add cards. Cards are anonymous, and sealed
-   (others see only a closed chest or a shadow) until the next phase.
+1. **Gather.** Walk to each place and add cards. Cards are anonymous. Everyone can
+   read everyone's cards, but other heroes' cards are drawn greyed out and
+   marked "Not yet revealed" until the next phase. You can edit or burn your
+   own cards; edits are allowed until the Tribute begins.
 2. **Muster.** Everything is revealed. In each place, drag a card onto another
    of the same kind to group duplicates: monsters form a **pack**, treasures a
    **hoard** and quests a **company**. Anyone can group cards or split one back
@@ -39,9 +41,9 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
 5. **Chronicle.** A summary of the retro, with each group's cards listed
    beneath it, and a copy-as-Markdown button.
 
-Then the GM begins the next sprint: cards and quests are archived and the
-quest log starts empty. Ticking a quest off earns its owner 50 XP, and XP is
-also earned for adding cards, voting and fighting.
+The Chronicle is the end of the retro; a realm holds one retro. Ticking a
+quest off earns its owner 50 XP, and XP is also earned for adding cards,
+voting and fighting.
 
 Controls: WASD or arrow keys (or click/tap) to move, E to open a place or use
 something nearby, SPACE to strike or cheer, 1–4 for emotes, Esc to close a panel.
