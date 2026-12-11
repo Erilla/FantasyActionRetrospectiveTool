@@ -461,4 +461,4 @@ setInterval(() => {
   }
 }, 100);
 
-server.listen(PORT, () => console.log(`Retro Quest is listening on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`FantasyActionRetrospectiveTool is listening on http://localhost:${PORT}`));

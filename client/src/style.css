@@ -28,6 +28,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #2f6f3a; col
 }
 h1, h2, h3, .label, button, .pix { font-family: var(--pixel); font-weight: normal; }
 h1 { font-size: 22px; margin: 4px 0 8px; color: #e8892b; text-shadow: 3px 3px 0 var(--ink); text-align: center; }
+#title h1 { font-size: min(22px, 5.8vw); }
 h2 { font-size: 12px; margin: 0 0 4px; color: var(--head); }
 h3 { font-size: 9px; margin: 14px 0 6px; color: var(--dim); text-transform: uppercase; }
 .sub { text-align: center; color: var(--dim); margin: 0 0 14px; }

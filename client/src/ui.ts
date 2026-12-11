@@ -346,7 +346,7 @@ function renderPanel(room: RoomView) {
 }
 
 export function chronicle(room: RoomView): string {
-  const out = [`# Retro Quest chronicle: realm ${room.code}`, ''];
+  const out = [`# FantasyActionRetrospectiveTool chronicle: realm ${room.code}`, ''];
   const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
   for (const kind of KINDS) {
     out.push(`## ${heads[kind]}`);

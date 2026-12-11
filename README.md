@@ -1,10 +1,10 @@
-# Retro Quest
+# FantasyActionRetrospectiveTool
 
 A team retrospective played as a live multiplayer 2D pixel fantasy RPG. Everyone
 joins the same realm in their browser, walks their hero around a small world and
 runs the retro there.
 
-| Retro question | In the game |
+| Retrospective question | In the game |
 | --- | --- |
 | What went well? | **Treasure Trove**: what treasures did we find? |
 | What went badly? | **Monster Lair**: what monsters did we meet? |
