@@ -30,7 +30,7 @@ const PHASE: Record<Phase, { name: string; hint: string }> = {
   gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. Cards stay sealed until the tribute.' },
   vote: { name: 'Tribute', hint: 'Everything is revealed. Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
-  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then carry your quests into the next sprint.' },
+  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then begin the next sprint.' },
 };
 
 type PanelId = CardKind | 'chronicle';
@@ -168,7 +168,6 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
     h('span', { class: 't' }, a.text),
     h('div', { class: 'side' },
       h('span', { class: 'tag' }, a.owner),
-      a.sprint < room.sprint && h('span', { class: 'tag bad' }, 'Carried over'),
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
@@ -211,7 +210,7 @@ export function chronicle(room: RoomView): string {
   }
   out.push('## Quest log (actions)');
   if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}${a.sprint < room.sprint ? ' (carried over)' : ''}`);
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}`);
   return out.join('\n');
 }
 
@@ -324,7 +323,7 @@ function renderGm(room: RoomView) {
   } else {
     kids.push(h('button', {
       class: 'primary',
-      onclick: () => { if (confirm('Begin the next sprint? Cards are archived; unfinished quests carry over.')) G.send({ t: 'newSprint' }); },
+      onclick: () => { if (confirm('Begin the next sprint? Cards and quests are archived and the quest log is cleared.')) G.send({ t: 'newSprint' }); },
     }, 'Begin next sprint'));
   }
   el.replaceChildren(...kids.filter((k): k is Node | string => !!k));

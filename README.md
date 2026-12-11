@@ -30,9 +30,9 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
      monster lands a heavy blow, but blows alone will also slay it.
 4. **Chronicle.** A summary of the retro, with a copy-as-Markdown button.
 
-Then the GM begins the next sprint: cards are archived and unfinished quests
-carry over. Ticking a quest off earns its owner 50 XP, so levels build up from
-sprint to sprint. XP is also earned for adding cards, voting and fighting.
+Then the GM begins the next sprint: cards and quests are archived and the
+quest log starts empty. Ticking a quest off earns its owner 50 XP, and XP is
+also earned for adding cards, voting and fighting.
 
 Controls: WASD or arrow keys (or click/tap) to move, E to open a place, SPACE
 to strike or cheer, 1–4 for emotes, Esc to close a panel.
