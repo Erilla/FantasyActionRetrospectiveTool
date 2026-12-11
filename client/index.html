@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Retro Quest</title>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="title" class="screen">
+    <form id="join" class="box">
+      <h1>Retro Quest</h1>
+      <p class="sub">A retrospective, told as an adventure</p>
+      <label>Hero name <input id="name" maxlength="16" required autocomplete="off" placeholder="Your name"></label>
+      <div class="label">Class</div>
+      <div id="classes"></div>
+      <label>Realm code <input id="room" maxlength="8" autocomplete="off" placeholder="Blank = found a new realm"></label>
+      <button type="submit" class="primary">Enter the realm</button>
+      <p class="hint">Share the realm link with your party. Whoever founds the realm is the Game Master.</p>
+    </form>
+  </div>
+
+  <div id="hud" hidden>
+    <div id="hud-tl" class="box"></div>
+    <div id="hud-top">
+      <div id="banner" class="box"></div>
+      <div id="topic" class="box" hidden></div>
+    </div>
+    <div id="hud-tr" class="box"></div>
+    <div id="hud-bl" class="box"></div>
+    <button id="prompt" class="box" hidden></button>
+    <div id="gm" class="box" hidden></div>
+    <div id="panel" class="box" hidden></div>
+    <div id="toasts"></div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

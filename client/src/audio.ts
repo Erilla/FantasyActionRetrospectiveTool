@@ -1,0 +1,73 @@
+// All sound is synthesised with the Web Audio API, so the game ships no audio files.
+
+let ctx: AudioContext | null = null;
+export const settings = {
+  sfx: localStorage.getItem('rq.sfx') !== '0',
+  music: localStorage.getItem('rq.music') === '1',
+};
+
+function audio() {
+  if (!ctx) {
+    try { ctx = new AudioContext(); } catch { return null; }
+  }
+  if (ctx.state === 'suspended') void ctx.resume();
+  return ctx;
+}
+
+function tone(freq: number, at: number, dur: number, type: OscillatorType = 'square', vol = 0.05, slideTo?: number) {
+  const a = audio();
+  if (!a) return;
+  const o = a.createOscillator(), g = a.createGain();
+  const t0 = a.currentTime + at;
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t0);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(a.destination);
+  o.start(t0);
+  o.stop(t0 + dur + 0.02);
+}
+
+const play = (fn: () => void) => () => { if (settings.sfx) fn(); };
+const arp = (notes: number[], gap: number, dur = 0.12, type: OscillatorType = 'square') =>
+  notes.forEach((n, i) => tone(n, i * gap, dur, type));
+
+export const sfx = {
+  coin: play(() => { tone(988, 0, 0.07); tone(1319, 0.07, 0.18); }),
+  card: play(() => { tone(440, 0, 0.06, 'triangle', 0.08); tone(660, 0.06, 0.1, 'triangle', 0.08); }),
+  hit: play(() => tone(220, 0, 0.12, 'sawtooth', 0.07, 60)),
+  clang: play(() => tone(880, 0, 0.08, 'square', 0.04, 700)),
+  slain: play(() => arp([523, 392, 330, 262, 196, 131], 0.08, 0.16, 'sawtooth')),
+  cheer: play(() => arp([784, 988, 1175], 0.05, 0.1, 'triangle')),
+  phase: play(() => arp([392, 523, 659, 784], 0.11, 0.2)),
+  quest: play(() => arp([523, 659, 784], 0.07, 0.14, 'triangle')),
+  questDone: play(() => arp([523, 659, 784, 1047, 1319], 0.08, 0.2)),
+  levelUp: play(() => arp([440, 554, 659, 880, 1109, 1319], 0.06, 0.18)),
+  emote: play(() => tone(700, 0, 0.05, 'triangle', 0.05)),
+};
+
+// A small looping tune: melody over a bass line, sixteen steps in A minor pentatonic.
+const MELODY = [440, 0, 523, 587, 659, 0, 587, 523, 440, 0, 392, 440, 523, 0, 392, 0];
+const BASS = [110, 0, 0, 0, 131, 0, 0, 0, 98, 0, 0, 0, 131, 0, 147, 0];
+let step = 0;
+let timer: number | undefined;
+
+function tick() {
+  const m = MELODY[step % 16], b = BASS[step % 16];
+  if (m) tone(m, 0, 0.22, 'triangle', 0.03);
+  if (b) tone(b, 0, 0.5, 'triangle', 0.045);
+  step++;
+}
+
+export function applyMusic() {
+  clearInterval(timer);
+  timer = undefined;
+  if (settings.music && audio()) timer = window.setInterval(tick, 260);
+}
+
+export function toggle(which: 'sfx' | 'music') {
+  settings[which] = !settings[which];
+  localStorage.setItem(`rq.${which}`, settings[which] ? '1' : '0');
+  if (which === 'music') applyMusic();
+}

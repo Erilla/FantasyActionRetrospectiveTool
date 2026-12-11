@@ -1,0 +1,68 @@
+# Retro Quest
+
+A team retrospective played as a live multiplayer 2D pixel fantasy RPG. Everyone
+joins the same realm in their browser, walks their hero around a small world and
+runs the retro there.
+
+| Retro question | In the game |
+| --- | --- |
+| What went well? | **Treasure Trove**: what treasures did we find? |
+| What went badly? | **Monster Lair**: what monsters did we meet? |
+| What should we start doing? | **Quest Board**: proposed quests |
+| Action items | **Quest log**: pledged quests with an owner |
+
+## How a retro runs
+
+The hero who founds the realm is the Game Master (GM) and moves the party through four phases.
+
+1. **Gather.** Walk to each place and add cards. Cards are anonymous, and sealed
+   (others see only a closed chest or a shadow) until the next phase.
+2. **Tribute.** Everything is revealed. Each hero spends **1 gold, 3 silver and
+   5 copper** coins on the cards most worth discussing (worth 5, 2 and 1 points).
+   Votes stay secret until the adventure begins.
+3. **Adventure.** Cards come to the arena one at a time, richest first.
+   - A *monster* becomes a boss. Strike it with SPACE; it cannot drop below 30%
+     health until the party pledges a quest (an action) against it.
+   - A *treasure* is celebrated: cheer with SPACE.
+   - A *proposed quest* can be accepted into the quest log with an owner.
+4. **Chronicle.** A summary of the retro, with a copy-as-Markdown button.
+
+Then the GM begins the next sprint: cards are archived and unfinished quests
+carry over. Ticking a quest off earns its owner 50 XP, so levels build up from
+sprint to sprint. XP is also earned for adding cards, voting and fighting.
+
+Controls: WASD or arrow keys (or click/tap) to move, E to open a place, SPACE
+to strike or cheer, 1–4 for emotes, Esc to close a panel.
+
+## Running it
+
+Needs Node.js 20 or later.
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+Open http://localhost:3000, found a realm, and share the link (it carries the
+realm code) with your team. Set `PORT` to change the port.
+
+For development, `npm run dev` runs the server and Vite with hot reload at
+http://localhost:5173.
+
+A `Dockerfile` is included for hosting. Any host that supports WebSockets and a
+long-running Node process will do; a single instance is expected, since realms
+live in that process's memory.
+
+## How it is built
+
+- `client/`: the HTML5 game. TypeScript on a plain 2D canvas, bundled by Vite.
+  All pixel art is drawn in code and all sound is synthesised with Web Audio,
+  so there are no image or audio assets.
+- `server/index.ts`: a small Node server that serves the built client and
+  relays the game over one WebSocket (`/ws`).
+- `shared/types.ts`: the message protocol and game constants (coin limits and values).
+
+Realms are saved as JSON files in `data/` (override with `DATA_DIR`), so cards,
+quests and XP survive a restart. There are no accounts: a hero is identified by
+their name within a realm, and anyone with the realm code can join.

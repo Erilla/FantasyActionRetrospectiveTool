@@ -1,0 +1,111 @@
+import '@fontsource/press-start-2p';
+import './style.css';
+import { CLASSES, type ClientMsg, type HeroClass, type Phase, type ServerMsg } from '../../shared/types';
+import { G } from './state';
+import * as game from './game';
+import * as ui from './ui';
+import { sfx } from './audio';
+import { drawHero } from './sprites';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const nameInput = $<HTMLInputElement>('name');
+const roomInput = $<HTMLInputElement>('room');
+
+let cls = (localStorage.getItem('rq.cls') as HeroClass) || 'knight';
+if (!CLASSES.includes(cls)) cls = 'knight';
+nameInput.value = localStorage.getItem('rq.name') ?? '';
+roomInput.value = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
+
+function renderClasses() {
+  $('classes').replaceChildren(...CLASSES.map((c) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 16; canvas.height = 20;
+    drawHero(canvas.getContext('2d')!, 7, 19, c, 0, false, 0);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = c === cls ? 'on' : '';
+    b.append(canvas, c);
+    b.onclick = () => { cls = c; renderClasses(); };
+    return b;
+  }));
+}
+renderClasses();
+
+let ws: WebSocket | null = null;
+let joined: { room: string; name: string } | null = null;
+let started = false;
+let lastPhase: Phase | null = null;
+
+function connect() {
+  if (!joined) return;
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { G.send({ t: 'join', room: joined!.room, name: joined!.name, cls }); game.resendPosition(); };
+  ws.onmessage = (e) => onMessage(JSON.parse(e.data) as ServerMsg);
+  ws.onclose = (e) => {
+    if (e.code === 4000) { ui.toast('This hero joined from another window.'); return; }
+    if (started) ui.toast('Connection lost. Reconnecting…');
+    setTimeout(connect, 1500);
+  };
+}
+G.send = (msg: ClientMsg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
+
+function onMessage(msg: ServerMsg) {
+  switch (msg.t) {
+    case 'state': {
+      const first = !G.room;
+      G.room = msg.s;
+      if (first && !started) {
+        started = true;
+        $('title').hidden = true;
+        $('hud').hidden = false;
+        game.start($<HTMLCanvasElement>('game'));
+      }
+      if (lastPhase && lastPhase !== msg.s.phase && (lastPhase === 'gather' || msg.s.phase === 'gather')) ui.closePanel();
+      lastPhase = msg.s.phase;
+      ui.update(msg.s);
+      break;
+    }
+    case 'pos':
+      game.setPositions(msg.p);
+      break;
+    case 'error':
+      ui.toast(msg.msg);
+      break;
+    case 'fx': {
+      const fx = msg.fx;
+      game.onFx(fx);
+      if (fx.k === 'coin') sfx.coin();
+      if (fx.k === 'card') sfx.card();
+      if (fx.k === 'quest') { sfx.quest(); ui.toast('A quest is pledged!'); }
+      if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner}.`); }
+      if (fx.k === 'levelUp') { sfx.levelUp(); ui.toast(`${fx.name} reached level ${fx.level}!`); }
+      if (fx.k === 'slain') ui.toast('The monster is slain!');
+      if (fx.k === 'phase') {
+        sfx.phase();
+        ui.toast({ gather: 'A new sprint dawns: gather!', vote: 'All is revealed: pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
+      }
+      break;
+    }
+  }
+}
+
+game.hooks.onZone = ui.setPrompt;
+game.hooks.onInteract = (zone) => { if (zone.id !== 'arena') ui.openPanel(zone.id); };
+game.hooks.toast = ui.toast;
+$('prompt').addEventListener('click', () => game.interact());
+ui.init();
+Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived } });
+
+$<HTMLFormElement>('join').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = nameInput.value.trim();
+  if (!name) return;
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const room = roomInput.value.trim().toUpperCase() || Array.from({ length: 5 }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
+  localStorage.setItem('rq.name', name);
+  localStorage.setItem('rq.cls', cls);
+  history.replaceState(null, '', `?room=${room}`);
+  joined = { room, name };
+  await document.fonts.load('8px "Press Start 2P"').catch(() => {});
+  connect();
+});

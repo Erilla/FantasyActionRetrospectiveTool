@@ -1,0 +1,342 @@
+import {
+  COINS, COIN_LIMIT, COIN_VALUE, KINDS, MAX_TEXT, PARTY, PHASES, levelOf, xpForLevel,
+  type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView,
+} from '../../shared/types';
+import { G } from './state';
+import { applyMusic, settings, toggle } from './audio';
+import type { Zone } from './world';
+
+type Kid = Node | string | null | false | undefined;
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') el.className = String(v);
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v as EventListener);
+    else if (v === true) el.setAttribute(k, '');
+    else if (v !== false && v != null) el.setAttribute(k, String(v));
+  }
+  for (const kid of kids) if (kid) el.append(kid);
+  return el;
+}
+const $ = (id: string) => document.getElementById(id)!;
+const coin = (c: Coin, extra = '') => h('span', { class: `coin ${c} ${extra}`, title: c });
+
+export const KIND: Record<CardKind, { title: string; q: string; add: string; sealed: string; hint: string; one: string }> = {
+  treasure: { title: 'Treasure Trove', q: 'What treasures did we find?', add: 'Stash treasure', sealed: 'A sealed chest…', hint: 'Something that went well…', one: 'Treasure' },
+  monster: { title: 'Monster Lair', q: 'What monsters did we meet?', add: 'Unleash monster', sealed: 'Something lurks in the dark…', hint: 'Something that went badly…', one: 'Monster' },
+  quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', sealed: 'A sealed scroll…', hint: 'Something we should start doing…', one: 'Proposed quest' },
+};
+const PHASE: Record<Phase, { name: string; hint: string }> = {
+  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. Cards stay sealed until the tribute.' },
+  vote: { name: 'Tribute', hint: 'Everything is revealed. Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
+  adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first.' },
+  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then carry your quests into the next sprint.' },
+};
+
+type PanelId = CardKind | 'chronicle';
+let open: PanelId | null = null;
+let listEl: HTMLElement | null = null;
+let cardForm: HTMLFormElement | null = null;
+let topicKey = '';
+let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLSelectElement; form: HTMLFormElement } | null = null;
+
+export function toast(msg: string) {
+  const el = h('div', { class: 'toast' }, msg);
+  $('toasts').append(el);
+  setTimeout(() => el.remove(), 3300);
+}
+
+export function setPrompt(zone: Zone | null) {
+  const el = $('prompt');
+  const room = G.room;
+  if (!zone || !room) { el.hidden = true; return; }
+  if (zone.id === 'arena') {
+    const card = room.cards.find((c) => c.id === room.topicId);
+    if (!card || card.kind === 'quest' || card.slain) { el.hidden = true; return; }
+    el.textContent = card.kind === 'monster' ? 'SPACE — strike the monster' : 'SPACE — cheer the treasure';
+  } else {
+    el.textContent = `E — open the ${KIND[zone.id].title}`;
+  }
+  el.hidden = false;
+}
+
+// ---------- panels ----------
+
+export function closePanel() {
+  open = null;
+  listEl = cardForm = null;
+  $('panel').hidden = true;
+  (document.activeElement as HTMLElement | null)?.blur();
+}
+
+function fillOwners(select: HTMLSelectElement, room: RoomView) {
+  const current = select.value || room.you.name;
+  const names = [...new Set([...room.players.map((p) => p.name), PARTY])];
+  select.replaceChildren(...names.map((n) => h('option', { value: n }, n)));
+  select.value = names.includes(current) ? current : room.you.name;
+}
+
+function actionForm(cardId: string | null, label: string, prefill = ''): { form: HTMLFormElement; owner: HTMLSelectElement } {
+  const text = h('input', { maxlength: MAX_TEXT, placeholder: 'What will be done?', required: true, 'aria-label': 'Quest' });
+  text.value = prefill;
+  const owner = h('select', { 'aria-label': 'Quest owner' });
+  const form = h('form', {
+    onsubmit: (e: Event) => {
+      e.preventDefault();
+      if (!text.value.trim()) return;
+      G.send({ t: 'addAction', text: text.value, owner: owner.value, cardId });
+      text.value = '';
+    },
+  }, text, owner, h('button', { class: 'primary', type: 'submit' }, label));
+  return { form, owner };
+}
+
+let logOwner: HTMLSelectElement | null = null;
+
+export function openPanel(id: PanelId) {
+  const room = G.room;
+  if (!room) return;
+  open = id;
+  const panel = $('panel');
+  const head = id === 'chronicle'
+    ? { title: 'The Chronicle', q: `Realm ${room.code}, sprint ${room.sprint}` }
+    : KIND[id];
+  listEl = h('div', { class: 'scroll' });
+  panel.replaceChildren(
+    h('div', { class: 'row between' },
+      h('div', {}, h('h2', {}, head.title), h('div', { class: 'dim' }, head.q)),
+      h('button', { class: 'x', onclick: closePanel, 'aria-label': 'Close' }, 'X')),
+    listEl,
+  );
+  cardForm = null;
+  logOwner = null;
+  if (id !== 'chronicle') {
+    const area = h('textarea', { maxlength: MAX_TEXT, placeholder: KIND[id].hint, 'aria-label': KIND[id].q });
+    const submit = () => {
+      if (!area.value.trim()) return;
+      G.send({ t: 'addCard', kind: id, text: area.value });
+      area.value = '';
+      area.focus();
+    };
+    area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+    cardForm = h('form', { onsubmit: (e: Event) => { e.preventDefault(); submit(); } },
+      area,
+      h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Only you can read it until the tribute.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
+    panel.append(cardForm);
+    if (id === 'quest') {
+      const { form, owner } = actionForm(null, 'Add to log');
+      form.style.cssText = 'display:grid;grid-template-columns:1fr 130px auto;gap:6px;align-items:end';
+      logOwner = owner;
+      panel.append(h('h3', {}, 'Pledge a quest directly'), form);
+    }
+  }
+  panel.hidden = false;
+  renderPanel(room);
+  if (cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
+}
+
+function cardRow(card: CardView, room: RoomView): HTMLElement {
+  const side = h('div', { class: 'side' });
+  if (room.phase === 'gather') {
+    if (card.mine) side.append(h('button', { class: 'mini danger', onclick: () => G.send({ t: 'delCard', id: card.id }) }, 'Burn'));
+  } else if (room.phase === 'vote') {
+    for (const c of COINS) {
+      for (let i = 0; i < card.my[c]; i++) {
+        side.append(h('button', { class: 'placed', title: 'Take this coin back', onclick: () => G.send({ t: 'vote', id: card.id, coin: c, d: -1 }) }, coin(c)));
+      }
+    }
+    for (const c of COINS) {
+      side.append(h('button', { class: 'coinbtn', disabled: room.you.left[c] <= 0, title: `Spend a ${c} coin`, onclick: () => G.send({ t: 'vote', id: card.id, coin: c, d: 1 }) }, '+', coin(c)));
+    }
+  } else {
+    if (card.coins) for (const c of COINS) if (card.coins[c]) side.append(h('span', { class: 'tag' }, coin(c), ` ${card.coins[c]}`));
+    side.append(h('span', { class: 'tag score' }, `${card.score ?? 0} pts`));
+    if (card.slain) side.append(h('span', { class: 'tag good' }, 'Slain'));
+    if (card.accepted) side.append(h('span', { class: 'tag good' }, 'Accepted'));
+  }
+  const sealed = card.text === null;
+  return h('li', { class: `${card.kind} ${sealed ? 'sealed' : ''}` }, h('span', { class: 't' }, sealed ? KIND[card.kind].sealed : card.text), side);
+}
+
+function actionRow(a: ActionView, room: RoomView): HTMLElement {
+  const box = h('input', { type: 'checkbox', 'aria-label': 'Completed', onchange: () => G.send({ t: 'toggleAction', id: a.id }) });
+  box.checked = a.done;
+  return h('li', { class: `quest ${a.done ? 'done' : ''}` },
+    box,
+    h('span', { class: 't' }, a.text),
+    h('div', { class: 'side' },
+      h('span', { class: 'tag' }, a.owner),
+      a.sprint < room.sprint && h('span', { class: 'tag bad' }, `From sprint ${a.sprint}`),
+      h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
+}
+
+const sorted = (cards: CardView[]) => [...cards].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+function renderPanel(room: RoomView) {
+  if (!open || !listEl) return;
+  if (open === 'chronicle') {
+    const md = chronicle(room);
+    listEl.replaceChildren(
+      h('pre', { class: 'chronicle' }, md),
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { class: 'primary', onclick: () => navigator.clipboard.writeText(md).then(() => toast('Chronicle copied as Markdown'), () => toast('Could not copy; select the text instead')) }, 'Copy as Markdown')));
+    return;
+  }
+  const kind = open;
+  const cards = sorted(room.cards.filter((c) => c.kind === kind));
+  listEl.replaceChildren(
+    cards.length ? h('ul', { class: 'cards' }, ...cards.map((c) => cardRow(c, room))) : h('div', { class: 'empty' }, 'Nothing here yet.'));
+  if (kind === 'quest') {
+    listEl.append(h('h3', {}, 'Quest log: what the party has pledged to do'),
+      room.actions.length ? h('ul', { class: 'cards' }, ...room.actions.map((a) => actionRow(a, room))) : h('div', { class: 'empty' }, 'No quests pledged yet. Completing one earns its owner 50 XP.'));
+    if (logOwner) fillOwners(logOwner, room);
+  }
+  if (cardForm) cardForm.hidden = room.phase !== 'gather';
+}
+
+export function chronicle(room: RoomView): string {
+  const out = [`# Retro Quest chronicle: realm ${room.code}, sprint ${room.sprint}`, ''];
+  const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
+  for (const kind of KINDS) {
+    out.push(`## ${heads[kind]}`);
+    const cards = sorted(room.cards.filter((c) => c.kind === kind));
+    if (!cards.length) out.push('- (none)');
+    for (const c of cards) {
+      const bits = [c.score !== null ? `${c.score} pts` : '', c.slain ? 'slain' : '', c.accepted ? 'accepted' : ''].filter(Boolean).join(', ');
+      out.push(`- ${c.text ?? '(sealed)'}${bits ? ` (${bits})` : ''}`);
+    }
+    out.push('');
+  }
+  out.push('## Quest log (actions)');
+  if (!room.actions.length) out.push('- (none)');
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}${a.sprint < room.sprint ? ` (from sprint ${a.sprint})` : ''}`);
+  return out.join('\n');
+}
+
+// ---------- HUD ----------
+
+function renderTopLeft(room: RoomView) {
+  const at = PHASES.indexOf(room.phase);
+  $('hud-tl').replaceChildren(
+    h('div', { class: 'row between' },
+      h('div', {}, h('div', { class: 'pix code' }, room.code), h('div', { class: 'dim' }, `Sprint ${room.sprint}`)),
+      h('div', { class: 'row' },
+        h('button', { class: 'mini', onclick: () => navigator.clipboard.writeText(location.href).then(() => toast('Invite link copied'), () => toast(location.href)) }, 'Invite'),
+        h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Log'))),
+    h('div', { class: 'steps' }, ...PHASES.map((p, i) => h('span', { class: i === at ? 'on' : i < at ? 'done' : '' }, PHASE[p].name))));
+}
+
+function renderParty(room: RoomView) {
+  const soundBtn = (which: 'sfx' | 'music', label: string) =>
+    h('button', { class: 'mini', onclick: () => { toggle(which); renderParty(G.room!); } }, `${label} ${settings[which] ? 'on' : 'off'}`);
+  $('hud-tr').replaceChildren(
+    h('ul', { class: 'party' }, ...room.players.map((p) =>
+      h('li', { class: p.id === room.you.id ? 'me' : '' }, h('span', {}, p.name, p.name === room.gm && h('small', {}, ' (GM)')), h('small', {}, `${p.cls} Lv${p.level}`)))),
+    h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music')));
+}
+
+function renderPurse(room: RoomView) {
+  const me = room.players.find((p) => p.id === room.you.id);
+  const xp = me?.xp ?? 0, level = levelOf(xp);
+  const from = xpForLevel(level), to = xpForLevel(level + 1);
+  const purse = h('div', { class: 'purse' }, ...COINS.map((c) => {
+    const spans: Node[] = [];
+    for (let i = 0; i < COIN_LIMIT[c]; i++) spans.push(coin(c, i < room.you.left[c] ? '' : 'spent'));
+    return h('span', { title: `${c}: worth ${COIN_VALUE[c]}` }, ...spans);
+  }));
+  $('hud-bl').replaceChildren(
+    h('div', { class: 'row between' }, h('span', { class: 'pix', style: 'font-size:8px' }, `Level ${level}`), h('span', { class: 'dim' }, `${xp} / ${to} XP`)),
+    h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(((xp - from) / (to - from)) * 100)}%` })),
+    purse,
+    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, 'Move: WASD, arrows or click. Emote: 1–4.'));
+}
+
+function renderBanner(room: RoomView) {
+  const el = $('banner');
+  el.hidden = room.phase === 'adventure' && !!room.topicId;
+  const empty = room.phase === 'adventure' && !room.topicId;
+  el.replaceChildren(h('b', {}, PHASE[room.phase].name), empty ? 'There are no cards to face. The Game Master can move on.' : PHASE[room.phase].hint);
+}
+
+function renderTopic(room: RoomView) {
+  const box = $('topic');
+  const card = room.cards.find((c) => c.id === room.topicId);
+  if (!card) { box.hidden = true; topicKey = ''; topicDyn = null; return; }
+  box.hidden = false;
+  if (topicKey !== card.id || !topicDyn) {
+    topicKey = card.id;
+    const n = room.topicOrder.indexOf(card.id) + 1;
+    const coins = h('span', {});
+    if (card.coins) for (const c of COINS) for (let i = 0; i < card.coins[c]; i++) coins.append(coin(c));
+    const bar = card.kind === 'monster' ? h('i', {}) : undefined;
+    const status = h('div', { class: 'dim' });
+    const linked = h('ul', {});
+    const label = card.kind === 'monster' ? 'Pledge quest' : card.kind === 'quest' ? 'Accept quest' : 'Pledge quest';
+    const { form, owner } = actionForm(card.id, label, card.kind === 'quest' ? card.text ?? '' : '');
+    box.replaceChildren(
+      h('div', { class: 'row between' },
+        h('span', { class: 'kind' }, `Topic ${n}/${room.topicOrder.length} · ${KIND[card.kind].one}`),
+        h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`))),
+      h('div', { class: 'text' }, card.text),
+      bar ? h('div', { class: 'bar hp' }, bar) : '',
+      status, linked, form);
+    topicDyn = { bar, status, linked, owner, form };
+  }
+  const d = topicDyn;
+  const pledged = room.actions.filter((a) => a.cardId === card.id);
+  if (card.kind === 'monster') {
+    d.bar!.style.width = `${card.maxHp ? Math.round(((card.hp ?? 0) / card.maxHp) * 100) : 0}%`;
+    d.status.textContent = card.slain ? 'Slain! The party earned 20 XP each.'
+      : pledged.length ? 'A quest is pledged: the monster can now be finished off. Strike!'
+      : 'Strike it in the arena (SPACE). It cannot fall below the white mark until the party pledges a quest against it.';
+  } else if (card.kind === 'treasure') {
+    d.status.textContent = `Celebrate it in the arena (SPACE). Cheers: ${card.cheers}. Pledge a quest if there is something to keep doing.`;
+  } else {
+    d.status.textContent = card.accepted ? 'Accepted and added to the quest log.' : 'Discuss it, then accept it into the quest log with an owner, or move on.';
+  }
+  d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text} — ${a.owner}`)));
+  fillOwners(d.owner, room);
+}
+
+function renderGm(room: RoomView) {
+  const el = $('gm');
+  const isGm = room.gm === room.you.name;
+  if (!isGm) {
+    el.hidden = room.gmOnline;
+    el.replaceChildren(h('span', { class: 'dim' }, `${room.gm} (GM) is away.`), h('button', { onclick: () => G.send({ t: 'claimGm' }) }, 'Take the GM staff'));
+    return;
+  }
+  el.hidden = false;
+  const at = PHASES.indexOf(room.phase);
+  const kids: Kid[] = [h('span', { class: 'pix dim', style: 'font-size:7px' }, 'Game Master')];
+  if (at > 0) kids.push(h('button', { onclick: () => G.send({ t: 'phase', phase: PHASES[at - 1] }) }, `< ${PHASE[PHASES[at - 1]].name}`));
+  if (room.phase === 'adventure' && room.topicOrder.length) {
+    const i = room.topicOrder.indexOf(room.topicId ?? '');
+    kids.push(h('button', { disabled: i <= 0, onclick: () => G.send({ t: 'topic', d: -1 }) }, '< Topic'));
+    kids.push(h('button', { class: 'primary', disabled: i >= room.topicOrder.length - 1, onclick: () => G.send({ t: 'topic', d: 1 }) }, 'Next topic >'));
+  }
+  if (at < PHASES.length - 1) {
+    kids.push(h('button', { class: room.phase === 'adventure' ? '' : 'primary', onclick: () => G.send({ t: 'phase', phase: PHASES[at + 1] }) }, `${PHASE[PHASES[at + 1]].name} >`));
+  } else {
+    kids.push(h('button', {
+      class: 'primary',
+      onclick: () => { if (confirm('Begin the next sprint? Cards are archived; unfinished quests carry over.')) G.send({ t: 'newSprint' }); },
+    }, 'Begin next sprint'));
+  }
+  el.replaceChildren(...kids.filter((k): k is Node | string => !!k));
+}
+
+export function update(room: RoomView) {
+  renderTopLeft(room);
+  renderParty(room);
+  renderPurse(room);
+  renderBanner(room);
+  renderTopic(room);
+  renderGm(room);
+  renderPanel(room);
+}
+
+export function init() {
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
+  addEventListener('pointerdown', applyMusic, { once: true });
+}
