@@ -15,8 +15,9 @@ runs the retro there.
 
 The hero who founds the realm is the Game Master (GM) and moves the party through five phases.
 
-1. **Gather.** Walk to each place and add cards. Cards are anonymous, and sealed
-   (others see only a closed chest or a shadow) until the next phase.
+1. **Gather.** Walk to each place and add cards. Cards are anonymous. Everyone can
+   read everyone's cards, but other heroes' cards are drawn greyed out and
+   marked "Not yet revealed" until the next phase.
 2. **Muster.** Everything is revealed. In each place, drag a card onto another
    of the same kind to group duplicates: monsters form a **pack**, treasures a
    **hoard** and quests a **company**. Anyone can group cards or split one back

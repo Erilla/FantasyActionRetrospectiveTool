@@ -130,10 +130,11 @@ function view(room: Room, conn: Conn): RoomView {
       const mine = card.author === conn.name;
       return {
         id: card.id, kind: card.kind, mine,
-        // Groups are formed after the gather, so while cards are sealed every card stands alone.
+        // Groups are formed after the gather, so during it every card stands alone.
         parentId: reveal ? card.parentId ?? null : null,
         title: reveal ? card.title : undefined,
-        text: reveal || mine ? card.text : null,
+        // Everyone can read every card, even in the gather; authors stay anonymous.
+        text: card.text,
         my: card.votes[conn.name] ?? zero(),
         coins: showVotes ? totals(card) : null,
         score: showVotes ? scoreOf(card) : null,

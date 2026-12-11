@@ -1,6 +1,6 @@
 import type { CardKind, CardView, Fx, HeroClass } from '../../shared/types';
 import { G } from './state';
-import { groupsOf } from './ui';
+import { groupsOf, unrevealed } from './ui';
 import { footstep, sfx } from './audio';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash } from './sprites';
 import {
@@ -289,6 +289,19 @@ function flame(x: number, y: number, big: boolean) {
 }
 
 const rect = (colour: string, x: number, y: number, w: number, h: number) => { g.fillStyle = colour; g.fillRect(Math.round(x), Math.round(y), w, h); };
+/** Someone else's card in the gather: drawn greyed and ghostly, with a little padlock at (lx, ly) when given. */
+const veiled = (on: boolean, draw: () => void, lx?: number, ly?: number) => () => {
+  if (!on) { draw(); return; }
+  g.save();
+  g.filter = 'grayscale(1)';
+  g.globalAlpha = 0.55;
+  draw();
+  g.restore();
+  if (lx === undefined || ly === undefined) return;
+  rect(INK, lx - 1, ly - 1, 7, 9);
+  rect('#c9c2b4', lx, ly, 5, 3); rect(INK, lx + 1, ly + 1, 3, 2);
+  rect('#c9c2b4', lx, ly + 3, 5, 4); rect(INK, lx + 2, ly + 4, 1, 2);
+};
 
 /** Each class attacks in its own way: a sword wave, a fireball, an arrow, thrown daggers or a pillar of light. */
 function drawAttack(a: Attack) {
@@ -428,7 +441,7 @@ function render() {
   // A card's text shows when the mouse hovers over it, or failing that when the hero stands beside it.
   const mwx = mouse ? (mouse.x - ox) / scale : -999, mwy = mouse ? (mouse.y - oy) / scale : -999;
   const considerTip = (card: CardView, x: number, y: number, reach = 13, title?: string) => {
-    const text = title ?? card.text ?? 'Sealed until the muster';
+    const text = title ?? card.text ?? '';
     if (Math.hypot(mwx - x, mwy - (y - reach * 0.6)) < reach) { tipDist = -1; tip = { x, y: y - 22, text }; return; }
     const d = Math.hypot(me.x - x, me.y - y);
     if (card.text && reach > 8 && d < tipDist) { tipDist = d; tip = { x, y: y - 22, text }; }
@@ -445,7 +458,7 @@ function render() {
   if (room) {
     const count: Record<CardKind, number> = { treasure: 0, monster: 0, quest: 0 };
     topic = room.cards.find((c) => c.id === room.topicId);
-    const pins: [number, number, boolean, number][] = [];
+    const pins: [number, number, boolean, number, boolean][] = [];
     // A group stands in one slot, its lead in front with the rest of its cards stacked behind.
     for (const grp of groupsOf(room.cards)) {
       const card = grp.lead;
@@ -453,25 +466,25 @@ function render() {
       const extra = Math.min(2, grp.members.length);
       const tip = grp.members.length ? `${grp.title} (+${grp.members.length} more)` : undefined;
       if (card.kind === 'quest') {
-        if (card !== topic) { const [bx, by] = boardPin(i); pins.push([bx, by, !!card.accepted, extra]); considerTip(card, bx + 3, by + 8, 5, tip); }
+        if (card !== topic) { const [bx, by] = boardPin(i); pins.push([bx, by, !!card.accepted, extra, unrevealed(room, card)]); considerTip(card, bx + 3, by + 8, 5, tip); }
         continue;
       }
       if (card === topic) continue;
       const [x, y] = slotPos(card.kind, i);
-      const sealed = card.text === null;
+      const veil = unrevealed(room, card);
       grp.members.slice(0, 2).forEach((m, k) => {
         const mx = x + (k ? 5 : -5), my = y - 3;
-        if (card.kind === 'treasure') sprites.push({ y: my, draw: () => drawChest(g, mx, my, true, 0.75) });
-        else if (card.slain) sprites.push({ y: my, draw: () => drawGrave(g, mx, my, 0.75) });
-        else sprites.push({ y: my, draw: () => drawMonster(g, m.id, mx, my - (Math.floor(clock * 3 + i + k + 1) % 2), 1) });
+        if (card.kind === 'treasure') sprites.push({ y: my, draw: veiled(veil, () => drawChest(g, mx, my, true, 0.75)) });
+        else if (card.slain) sprites.push({ y: my, draw: veiled(veil, () => drawGrave(g, mx, my, 0.75)) });
+        else sprites.push({ y: my, draw: veiled(veil, () => drawMonster(g, m.id, mx, my - (Math.floor(clock * 3 + i + k + 1) % 2), 1)) });
       });
       if (card.kind === 'treasure') {
-        sprites.push({ y, draw: () => drawChest(g, x, y, !sealed) });
+        sprites.push({ y, draw: veiled(veil, () => drawChest(g, x, y, true), x + 7, y - 14) });
       } else if (card.slain) {
-        sprites.push({ y, draw: () => drawGrave(g, x, y) });
+        sprites.push({ y, draw: veiled(veil, () => drawGrave(g, x, y)) });
       } else {
         const bob = Math.floor(clock * 3 + i) % 2;
-        sprites.push({ y, draw: () => drawMonster(g, card.id, x, y - bob, 1.5, sealed ? 'shadow' : 'normal') });
+        sprites.push({ y, draw: veiled(veil, () => drawMonster(g, card.id, x, y - bob, 1.5), x + 9, y - 22) });
       }
       considerTip(card, x, y, 13, tip);
     }
@@ -479,12 +492,12 @@ function render() {
     sprites.push({
       y: BOARD_PIN_Y,
       draw: () => {
-        for (const [px, py, accepted, extra] of pins) {
+        for (const [px, py, accepted, extra, veil] of pins) veiled(veil, () => {
           // a company of quests is a little stack of notes
           for (let k = extra; k > 0; k--) { rect(INK, px - 1 + k, py - 1 - k, 7, 8); rect('#efe2bd', px + k, py - k, 5, 6); }
           rect(INK, px - 1, py - 1, 7, 8); rect('#fff6dc', px, py, 5, 6); rect('#b9a37a', px + 1, py + 2, 3, 1); rect('#b9a37a', px + 1, py + 4, 2, 1);
           rect(accepted ? '#2f8a3a' : '#c0392b', px + 2, py - 1, 1, 2);
-        }
+        })();
       },
     });
 

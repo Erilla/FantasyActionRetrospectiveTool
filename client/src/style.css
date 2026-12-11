@@ -118,7 +118,9 @@ button.x { padding: 4px 7px; }
 .cards li.treasure { border-left-color: #e8a820; }
 .cards li.monster { border-left-color: var(--bad); }
 .cards li.quest { border-left-color: #3f7fc0; }
-.cards li.sealed { color: var(--dim); font-style: italic; }
+.cards li.veiled { filter: grayscale(1); opacity: .6; background: #f3efe6; border-style: dashed; }
+.cards li.veiled .t { color: var(--dim); font-style: italic; }
+.tag.veiled { background: #6b6358; color: #ece6da; }
 .cards li.done .t { text-decoration: line-through; color: var(--dim); }
 .cards .t { flex: 1; overflow-wrap: anywhere; }
 .cards .side { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: 46%; }

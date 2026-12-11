@@ -21,18 +21,21 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
 const $ = (id: string) => document.getElementById(id)!;
 const coin = (c: Coin, extra = '') => h('span', { class: `coin ${c} ${extra}`, title: c });
 
-export const KIND: Record<CardKind, { title: string; q: string; add: string; sealed: string; hint: string; one: string }> = {
-  treasure: { title: 'Treasure Trove', q: 'What treasures did we find?', add: 'Stash treasure', sealed: 'A sealed chest…', hint: 'Something that went well…', one: 'Treasure' },
-  monster: { title: 'Monster Lair', q: 'What monsters did we meet?', add: 'Unleash monster', sealed: 'Something lurks in the dark…', hint: 'Something that went badly…', one: 'Monster' },
-  quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', sealed: 'A sealed scroll…', hint: 'Something we should start doing…', one: 'Proposed quest' },
+export const KIND: Record<CardKind, { title: string; q: string; add: string; hint: string; one: string }> = {
+  treasure: { title: 'Treasure Trove', q: 'What treasures did we find?', add: 'Stash treasure', hint: 'Something that went well…', one: 'Treasure' },
+  monster: { title: 'Monster Lair', q: 'What monsters did we meet?', add: 'Unleash monster', hint: 'Something that went badly…', one: 'Monster' },
+  quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
 const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. Cards stay sealed until the muster.' },
+  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. You can read everyone\'s cards, dimmed until the muster.' },
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies.' },
   vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
   chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then begin the next sprint.' },
 };
+
+/** Someone else's card during the gather: readable, but drawn dimmed until the muster reveals it in full. */
+export const unrevealed = (room: RoomView, card: CardView) => room.phase === 'gather' && !card.mine;
 
 /** A lead card and the cards mustered under it (a lone card is a group of one). */
 export interface Group { lead: CardView; members: CardView[]; title: string }
@@ -43,7 +46,7 @@ export function groupsOf(cards: CardView[]): Group[] {
   return leads.map((lead) => ({
     lead,
     members: cards.filter((c) => c.parentId === lead.id),
-    title: lead.title || (lead.text ?? KIND[lead.kind].sealed),
+    title: lead.title || (lead.text ?? ''),
   }));
 }
 export const groupOf = (room: RoomView, lead: CardView) => groupsOf(room.cards).find((g) => g.lead.id === lead.id)!;
@@ -141,7 +144,7 @@ export function openPanel(id: PanelId) {
     area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
     cardForm = h('form', { onsubmit: (e: Event) => { e.preventDefault(); submit(); } },
       area,
-      h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Only you can read it until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
+      h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Others see it dimmed until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
     panel.append(cardForm);
     if (id === 'quest') {
       const { form, owner } = actionForm(null, 'Add to log');
@@ -189,6 +192,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const grouped = group.members.length > 0;
   if (room.phase === 'gather') {
     if (card.mine) side.append(h('button', { class: 'mini danger', onclick: () => G.send({ t: 'delCard', id: card.id }) }, 'Burn'));
+    else side.append(h('span', { class: 'tag veiled', title: 'Someone else\'s card: shown in full at the muster' }, 'Not yet revealed'));
   } else if (room.phase === 'muster') {
     if (grouped) {
       side.append(h('button', {
@@ -215,9 +219,8 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     if (card.slain) side.append(h('span', { class: 'tag good' }, 'Slain'));
     if (card.accepted) side.append(h('span', { class: 'tag good' }, 'Accepted'));
   }
-  const sealed = card.text === null;
-  const li = h('li', { class: `${card.kind} ${sealed ? 'sealed' : ''} ${grouped ? 'group' : ''}` },
-    h('span', { class: 't' }, grouped && h('span', { class: 'tag kin' }, groupLabel(group)), grouped ? h('b', {}, group.title) : sealed ? KIND[card.kind].sealed : card.text),
+  const li = h('li', { class: `${card.kind} ${unrevealed(room, card) ? 'veiled' : ''} ${grouped ? 'group' : ''}` },
+    h('span', { class: 't' }, grouped && h('span', { class: 'tag kin' }, groupLabel(group)), grouped ? h('b', {}, group.title) : card.text),
     side);
   if (grouped) {
     const shown = [...(card.title ? [card] : []), ...group.members];
@@ -285,7 +288,7 @@ export function chronicle(room: RoomView): string {
     for (const g of groups) {
       const c = g.lead;
       const bits = [g.members.length ? groupLabel(g) : '', c.score !== null ? `${c.score} pts` : '', c.slain ? 'slain' : '', c.accepted ? 'accepted' : ''].filter(Boolean).join(', ');
-      out.push(`- ${g.members.length ? `**${g.title}**` : c.text ?? '(sealed)'}${bits ? ` (${bits})` : ''}`);
+      out.push(`- ${g.members.length ? `**${g.title}**` : c.text ?? ''}${bits ? ` (${bits})` : ''}`);
       if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${t}`);
     }
     out.push('');
