@@ -123,6 +123,8 @@ button.x { padding: 4px 7px; }
 .tag.veiled { background: #6b6358; color: #ece6da; }
 .cards li.done .t { text-decoration: line-through; color: var(--dim); }
 .cards .t { flex: 1; overflow-wrap: anywhere; }
+.cards .t.editing { display: grid; gap: 4px; }
+.cards .t.editing textarea { width: 100%; min-height: 3em; resize: vertical; }
 .cards .side { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: 46%; }
 .cards input[type=checkbox] { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--good); flex: none; }
 .tag { font: 7px var(--pixel); padding: 3px 5px; background: #5b3a1e; color: #fff2cc; white-space: nowrap; }

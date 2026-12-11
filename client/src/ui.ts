@@ -85,6 +85,7 @@ export function setPrompt(zone: Zone | null) {
 // ---------- panels ----------
 
 export function closePanel() {
+  editing = null;
   open = null;
   listEl = cardForm = null;
   $('panel').hidden = true;
@@ -158,6 +159,45 @@ export function openPanel(id: PanelId) {
   if (cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
 }
 
+/** Your own card being reworded in the open panel. The box is kept across re-renders so typing survives others' updates. */
+let editing: { id: string; box: HTMLTextAreaElement } | null = null;
+const canEdit = (room: RoomView, card: CardView) => card.mine && (room.phase === 'gather' || room.phase === 'muster');
+
+function startEdit(card: CardView) {
+  const box = h('textarea', { class: 'edit', maxlength: MAX_TEXT, rows: 2, 'aria-label': 'Edit card' }) as HTMLTextAreaElement;
+  box.value = card.text ?? '';
+  editing = { id: card.id, box };
+  const save = () => {
+    const text = box.value.trim();
+    if (text && text !== card.text) G.send({ t: 'editCard', id: card.id, text });
+    stopEdit();
+  };
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); }
+    // Escape cancels the edit only; it must not reach the window handler that closes the panel.
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopEdit(); }
+  });
+  (box as HTMLTextAreaElement & { save?: () => void }).save = save;
+  if (G.room) renderPanel(G.room);
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+function stopEdit() {
+  editing = null;
+  if (G.room) renderPanel(G.room);
+}
+/** A card's text, or the edit box with Save and Cancel when it is being reworded. */
+function cardText(card: CardView, content: Node | string | null) {
+  if (editing?.id !== card.id) return h('span', { class: 't' }, content);
+  const box = editing.box as HTMLTextAreaElement & { save?: () => void };
+  return h('span', { class: 't editing' }, box,
+    h('span', { class: 'row' },
+      h('button', { class: 'mini primary', onclick: () => box.save?.() }, 'Save'),
+      h('button', { class: 'mini', onclick: () => stopEdit() }, 'Cancel')));
+}
+/** The Edit button for one of your own cards (none while it is already being edited). */
+const editButton = (card: CardView): Kid => editing?.id !== card.id && h('button', { class: 'mini', title: 'Reword your card', onclick: () => startEdit(card) }, 'Edit');
+
 /** The card being dragged (or picked by a click) to muster it into another. */
 let moving: string | null = null;
 
@@ -177,7 +217,7 @@ function musterTarget(el: HTMLElement, card: CardView) {
   });
   // Without a mouse to drag with: click one card, then the card to muster it into.
   el.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, textarea')) return;
     e.stopPropagation();
     if (ok()) { G.send({ t: 'group', id: moving!, into: card.id }); moving = null; return; }
     moving = moving === card.id ? null : card.id;
@@ -191,9 +231,11 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const side = h('div', { class: 'side' });
   const grouped = group.members.length > 0;
   if (room.phase === 'gather') {
-    if (card.mine) side.append(h('button', { class: 'mini danger', onclick: () => G.send({ t: 'delCard', id: card.id }) }, 'Burn'));
+    if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: () => G.send({ t: 'delCard', id: card.id }) }, 'Burn')].filter((k): k is HTMLElement => !!k));
     else side.append(h('span', { class: 'tag veiled', title: 'Someone else\'s card: shown in full at the muster' }, 'Not yet revealed'));
   } else if (room.phase === 'muster') {
+    const edit = !grouped && card.mine && editButton(card);
+    if (edit) side.append(edit);
     if (grouped) {
       side.append(h('button', {
         class: 'mini', title: `Give this ${GROUP_NAME[card.kind]} a name`,
@@ -220,18 +262,19 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     if (card.accepted) side.append(h('span', { class: 'tag good' }, 'Accepted'));
   }
   const li = h('li', { class: `${card.kind} ${unrevealed(room, card) ? 'veiled' : ''} ${grouped ? 'group' : ''}` },
-    h('span', { class: 't' }, grouped && h('span', { class: 'tag kin' }, groupLabel(group)), grouped ? h('b', {}, group.title) : card.text),
+    grouped ? h('span', { class: 't' }, h('span', { class: 'tag kin' }, groupLabel(group)), h('b', {}, group.title)) : cardText(card, card.text),
     side);
   if (grouped) {
     const shown = [...(card.title ? [card] : []), ...group.members];
     li.append(h('ul', { class: 'members' }, ...shown.map((m) => {
-      const row = h('li', {}, h('span', { class: 't' }, m.text ?? ''),
+      const row = h('li', {}, cardText(m, m.text ?? ''),
+        canEdit(room, m) && editButton(m),
         room.phase === 'muster' && h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: m.id }) }, 'Split'));
-      if (room.phase === 'muster') musterTarget(row, m);
+      if (room.phase === 'muster' && editing?.id !== m.id) musterTarget(row, m);
       return row;
     })));
   }
-  if (room.phase === 'muster') musterTarget(li, card);
+  if (room.phase === 'muster' && editing?.id !== card.id) musterTarget(li, card);
   return li;
 }
 
@@ -261,8 +304,15 @@ function renderPanel(room: RoomView) {
   const kind = open;
   const groups = sorted(groupsOf(room.cards.filter((c) => c.kind === kind)));
   if (moving && !room.cards.some((c) => c.id === moving && c.kind === kind)) moving = null;
+  const edited = editing && room.cards.find((c) => c.id === editing!.id);
+  if (editing && (!edited || edited.kind !== kind || !canEdit(room, edited))) editing = null;
+  // Re-rendering moves the edit box, which drops its focus: put the caret back where it was.
+  const box = editing?.box;
+  const focused = !!box && document.activeElement === box;
+  const [from, to] = box ? [box.selectionStart, box.selectionEnd] : [0, 0];
   const list = groups.length ? h('ul', { class: 'cards' }, ...groups.map((g) => cardRow(g, room))) : h('div', { class: 'empty' }, 'Nothing here yet.');
   listEl.replaceChildren(list);
+  if (box && focused && box.isConnected) { box.focus(); box.setSelectionRange(from, to); }
   if (room.phase === 'muster' && groups.length) {
     listEl.prepend(h('div', { class: 'dim muster-hint' },
       `Drag a ${KIND[kind].one.toLowerCase()} onto another (or click one, then the other) to muster them into a ${GROUP_NAME[kind]}. Split a card to set it free again.`));

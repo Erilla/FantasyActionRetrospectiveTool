@@ -309,6 +309,15 @@ function handle(conn: Conn, msg: ClientMsg) {
       room.cards = room.cards.filter((c) => c !== card);
       break;
     }
+    case 'editCard': {
+      // Only the author may reword a card, and only until the tribute: after that coins rest on its words.
+      const card = room.cards.find((c) => c.id === msg.id);
+      const text = clean(msg.text, MAX_TEXT);
+      if (!card || card.author !== conn.name || !text) return;
+      if (room.phase !== 'gather' && room.phase !== 'muster') return send(conn, { t: 'error', msg: 'Cards can only be edited before the tribute begins.' });
+      card.text = text;
+      break;
+    }
     case 'group': {
       const card = room.cards.find((c) => c.id === msg.id);
       const into = room.cards.find((c) => c.id === msg.into);

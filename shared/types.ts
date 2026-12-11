@@ -98,6 +98,7 @@ export type ClientMsg =
   | { t: 'move'; x: number; y: number; dir: number; moving: boolean }
   | { t: 'addCard'; kind: CardKind; text: string }
   | { t: 'delCard'; id: string }
+  | { t: 'editCard'; id: string; text: string }
   | { t: 'vote'; id: string; coin: Coin; d: 1 | -1 }
   /** Muster card `id` (and any group it leads) into the group of card `into`. */
   | { t: 'group'; id: string; into: string }
