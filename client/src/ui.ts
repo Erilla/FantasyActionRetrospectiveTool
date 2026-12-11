@@ -101,7 +101,7 @@ export function openPanel(id: PanelId) {
   open = id;
   const panel = $('panel');
   const head = id === 'chronicle'
-    ? { title: 'The Chronicle', q: `Realm ${room.code}, sprint ${room.sprint}` }
+    ? { title: 'The Chronicle', q: `Realm ${room.code}: export everything as Markdown` }
     : KIND[id];
   listEl = h('div', { class: 'scroll' });
   panel.replaceChildren(
@@ -177,11 +177,22 @@ const sorted = (cards: CardView[]) => [...cards].sort((a, b) => (b.score ?? 0) -
 function renderPanel(room: RoomView) {
   if (!open || !listEl) return;
   if (open === 'chronicle') {
-    const md = chronicle(room);
-    listEl.replaceChildren(
-      h('pre', { class: 'chronicle' }, md),
-      h('div', { class: 'row', style: 'margin-top:10px' },
-        h('button', { class: 'primary', onclick: () => navigator.clipboard.writeText(md).then(() => toast('Chronicle copied as Markdown'), () => toast('Could not copy; select the text instead')) }, 'Copy as Markdown')));
+    // The server writes the export, because only it holds the earlier sprints.
+    const first = !listEl.querySelector('pre');
+    const pre = listEl.querySelector('pre') ?? h('pre', { class: 'chronicle' }, 'Writing the chronicle…');
+    const url = `/export/${room.code}.md`;
+    const copy = () => navigator.clipboard.writeText(pre.textContent ?? '').then(() => toast('Copied as Markdown'), () => toast('Could not copy; select the text instead'));
+    if (first) {
+      listEl.replaceChildren(
+        h('div', { class: 'row', style: 'margin-bottom:10px' },
+          h('button', { class: 'primary', onclick: copy }, 'Copy as Markdown'),
+          h('a', { class: 'btn', href: url, download: `retro-quest-${room.code}-sprint-${room.sprint}.md` }, 'Download .md'),
+          h('span', { class: 'dim' }, 'Everything: party, this sprint, quest log and earlier sprints.')),
+        pre);
+    }
+    const target = listEl;
+    fetch(url).then((res) => (res.ok ? res.text() : Promise.reject(new Error(String(res.status)))))
+      .then((md) => { if (listEl === target) pre.textContent = md; }, () => { if (listEl === target) pre.textContent = 'The chronicle could not be loaded. Try again shortly.'; });
     return;
   }
   const kind = open;
@@ -196,25 +207,6 @@ function renderPanel(room: RoomView) {
   if (cardForm) cardForm.hidden = room.phase !== 'gather';
 }
 
-export function chronicle(room: RoomView): string {
-  const out = [`# Retro Quest chronicle: realm ${room.code}, sprint ${room.sprint}`, ''];
-  const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
-  for (const kind of KINDS) {
-    out.push(`## ${heads[kind]}`);
-    const cards = sorted(room.cards.filter((c) => c.kind === kind));
-    if (!cards.length) out.push('- (none)');
-    for (const c of cards) {
-      const bits = [c.score !== null ? `${c.score} pts` : '', c.slain ? 'slain' : '', c.accepted ? 'accepted' : ''].filter(Boolean).join(', ');
-      out.push(`- ${c.text ?? '(sealed)'}${bits ? ` (${bits})` : ''}`);
-    }
-    out.push('');
-  }
-  out.push('## Quest log (actions)');
-  if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}${a.sprint < room.sprint ? ` (from sprint ${a.sprint})` : ''}`);
-  return out.join('\n');
-}
-
 // ---------- HUD ----------
 
 function renderTopLeft(room: RoomView) {
@@ -224,7 +216,7 @@ function renderTopLeft(room: RoomView) {
       h('div', {}, h('div', { class: 'pix code' }, room.code), h('div', { class: 'dim' }, `Sprint ${room.sprint}`)),
       h('div', { class: 'row' },
         h('button', { class: 'mini', onclick: () => navigator.clipboard.writeText(location.href).then(() => toast('Invite link copied'), () => toast(location.href)) }, 'Invite'),
-        h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Log'))),
+        h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Export'))),
     h('div', { class: 'steps' }, ...PHASES.map((p, i) => h('span', { class: i === at ? 'on' : i < at ? 'done' : '' }, PHASE[p].name))));
 }
 

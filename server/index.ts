@@ -349,6 +349,71 @@ function leave(conn: Conn) {
   sync(room);
 }
 
+// ---------- markdown export ----------
+
+const HEADS: Record<CardKind, string> = {
+  treasure: 'Treasures we found (what went well)',
+  monster: 'Monsters we met (what went badly)',
+  quest: 'Quests proposed (what we should start doing)',
+};
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+const pts = (n: number) => `${n} ${n === 1 ? 'pt' : 'pts'}`;
+
+/** The whole realm as Markdown: the party, the current sprint, the quest log and every archived sprint. */
+function exportMarkdown(room: Room): string {
+  const reveal = room.phase !== 'gather';
+  const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
+  const out = [`# Retro Quest: realm ${room.code}`, '', `Exported ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC. Game Master: ${room.gm || 'none'}.`, ''];
+
+  out.push('## The party', '', '| Hero | Class | Level | XP |', '| --- | --- | --- | --- |');
+  const online = new Map([...room.conns.values()].map((c) => [c.name, c.cls]));
+  for (const [name, xp] of Object.entries(room.xp).sort((a, b) => b[1] - a[1])) {
+    out.push(`| ${name.replace(/\|/g, '\\|')} | ${online.get(name) ?? 'away'} | ${levelOf(xp)} | ${xp} |`);
+  }
+
+  const phaseName = { gather: 'Gather', vote: 'Tribute', adventure: 'Adventure', chronicle: 'Chronicle' }[room.phase];
+  out.push('', `## Sprint ${room.sprint} (current, ${phaseName} phase)`);
+  if (!reveal) out.push('', '_Cards are sealed until the Tribute phase, so only their number is shown._');
+  else if (!showVotes) out.push('', '_Votes are secret until the Adventure phase._');
+  for (const kind of KINDS) {
+    const cards = room.cards.filter((c) => c.kind === kind).sort((a, b) => scoreOf(b) - scoreOf(a) || a.created - b.created);
+    out.push('', `### ${HEADS[kind]}`, '');
+    if (!cards.length) out.push('- (none)');
+    else if (!reveal) out.push(`- ${cards.length} sealed`);
+    else for (const card of cards) {
+      const bits: string[] = [];
+      if (showVotes) {
+        const t = totals(card);
+        const coins = COINS.filter((c) => t[c]).map((c) => `${t[c]} ${c}`).join(', ');
+        bits.push(`${pts(scoreOf(card))}${coins ? `: ${coins}` : ''}`);
+      }
+      if (card.slain) bits.push('slain');
+      if (card.accepted) bits.push('accepted');
+      if (card.cheers) bits.push(`${card.cheers} cheers`);
+      out.push(`- ${oneLine(card.text)}${bits.length ? ` (${bits.join('; ')})` : ''}`);
+      for (const a of room.actions.filter((x) => x.cardId === card.id)) out.push(`  - Quest: ${oneLine(a.text)} — ${a.owner}${a.done ? ' (done)' : ''}`);
+    }
+  }
+
+  out.push('', '## Quest log (actions)', '');
+  if (!room.actions.length) out.push('- (none)');
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${oneLine(a.text)} — ${a.owner}${a.sprint < room.sprint ? ` (from sprint ${a.sprint})` : ''}`);
+
+  for (const past of [...room.archive].reverse()) {
+    out.push('', `## Sprint ${past.sprint} (ended ${past.endedAt.slice(0, 10)})`);
+    for (const kind of KINDS) {
+      const cards = past.cards.filter((c) => c.kind === kind).sort((a, b) => b.score - a.score);
+      out.push('', `### ${HEADS[kind]}`, '');
+      if (!cards.length) out.push('- (none)');
+      for (const c of cards) out.push(`- ${oneLine(c.text)} (${pts(c.score)}${c.slain ? '; slain' : ''})`);
+    }
+    out.push('', '### Quests completed', '');
+    if (!past.actions.length) out.push('- (none)');
+    for (const a of past.actions) out.push(`- [x] ${oneLine(a.text)} — ${a.owner}`);
+  }
+  return out.join('\n') + '\n';
+}
+
 // ---------- http + websocket ----------
 
 const MIME: Record<string, string> = {
@@ -359,6 +424,17 @@ const MIME: Record<string, string> = {
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
   if (urlPath === '/healthz') { res.writeHead(200).end('ok'); return; }
+  const exp = /^\/export\/([A-Za-z0-9]{3,8})\.md$/.exec(urlPath);
+  if (exp) {
+    const code = exp[1].toUpperCase();
+    if (!rooms.has(code) && !fs.existsSync(roomFile(code))) { res.writeHead(404).end('No such realm.'); return; }
+    res.writeHead(200, {
+      'Content-Type': 'text/markdown; charset=utf-8',
+      'Content-Disposition': `inline; filename="retro-quest-${code}.md"`,
+      'Cache-Control': 'no-store',
+    }).end(exportMarkdown(loadRoom(code)));
+    return;
+  }
   let file = path.normalize(path.join(DIST, urlPath));
   if (!file.startsWith(DIST)) { res.writeHead(403).end(); return; }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
