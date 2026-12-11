@@ -155,3 +155,6 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
   #hud-tl { width: 190px; }
   #topic form { grid-template-columns: 1fr; }
 }
+
+#join .row input { margin-top: 0; }
+#join #reroll { flex: none; padding: 10px; }

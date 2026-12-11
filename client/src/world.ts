@@ -22,13 +22,13 @@ const at = (x: number, y: number) => y * MW + x;
 export interface Zone { id: CardKind | 'arena'; x0: number; y0: number; x1: number; y1: number }
 export const ZONES: Zone[] = [
   { id: 'treasure', x0: 5, y0: 5, x1: 16, y1: 13 },
-  { id: 'monster', x0: 31, y0: 5, x1: 42, y1: 13 },
+  { id: 'monster', x0: 33, y0: 5, x1: 44, y1: 13 },
   { id: 'quest', x0: 18, y0: 27, x1: 29, y1: 30 },
   { id: 'arena', x0: 18, y0: 12, x1: 29, y1: 20 },
 ];
 /** Where the current topic stands during the adventure. */
 export const BOSS = { x: 24 * T, y: 15 * T + 8 };
-export const BOARD = { x: 22 * T, y: 25 * T };
+export const BOARD = { x: 26 * T, y: 25 * T };
 export const SPAWN = { x: 24 * T, y: 22 * T + 10 };
 const FIRE = { x: 26, y: 22 };
 const TAVERN = { x0: 6, y0: 20, x1: 13, y1: 24 };
@@ -36,8 +36,8 @@ export const CHIMNEY = { x: 194, y: 292 };
 /** Everything that burns: the campfire, the lair's torches and the arena's braziers. */
 export const FLAMES: { x: number; y: number; sort: number; big: boolean }[] = [
   { x: FIRE.x * T + 8, y: FIRE.y * T + 9, sort: FIRE.y * T + 12, big: true },
-  { x: 35 * T + 8, y: 14 * T + 5, sort: 15 * T, big: false },
-  { x: 38 * T + 8, y: 14 * T + 5, sort: 15 * T, big: false },
+  { x: 37 * T + 8, y: 14 * T + 5, sort: 15 * T, big: false },
+  { x: 40 * T + 8, y: 14 * T + 5, sort: 15 * T, big: false },
   { x: 18 * T + 8, y: 16 * T + 2, sort: 16 * T + 14.1, big: false },
   { x: 29 * T + 8, y: 16 * T + 2, sort: 16 * T + 14.1, big: false },
 ];
@@ -45,7 +45,7 @@ export const FLAMES: { x: number; y: number; sort: number; big: boolean }[] = [
 /** Signposts that say what each place is for; (x, y) is where the posts meet the ground. */
 export const SIGNS = [
   { x: 176, y: 78, title: 'TREASURE TROVE', sub: 'What went well?' },
-  { x: 528, y: 254, title: 'MONSTER LAIR', sub: 'What went badly?' },
+  { x: 552, y: 254, title: 'MONSTER LAIR', sub: 'What went badly?' },
   { x: 308, y: 412, title: 'QUEST BOARD', sub: 'What should we start doing?' },
   { x: 384, y: 190, title: 'THE ARENA', sub: 'Topics are faced here' },
 ];
@@ -76,16 +76,16 @@ const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' 
   put(O.Palm, [6, 4], [15, 4], [4, 16]);
 
   // the lair: a cave floor walled in by cliffs
-  fill(ground, G.Cave, 30, 3, 43, 14);
+  fill(ground, G.Cave, 32, 3, 45, 14);
   for (let y = 3; y <= 14; y++) {
-    for (let x = 30; x <= 43; x++) {
-      const edge = x === 30 || x === 43 || y <= 4 || y === 14;
-      if (edge && !(y === 14 && (x === 36 || x === 37))) objects[at(x, y)] = O.Cliff;
+    for (let x = 32; x <= 45; x++) {
+      const edge = x === 32 || x === 45 || y <= 4 || y === 14;
+      if (edge && !(y === 14 && (x === 38 || x === 39))) objects[at(x, y)] = O.Cliff;
     }
   }
-  put(O.Stalagmite, [31, 5], [42, 5], [31, 13], [42, 13]);
-  put(O.Skulls, [33, 13]);
-  decor.push({ x: 41 * T + 8, y: 13 * T + 12, kind: 'glow' }, { x: 35 * T + 4, y: 5 * T + 12, kind: 'glow' }, { x: 39 * T + 8, y: 5 * T + 10, kind: 'glow' });
+  put(O.Stalagmite, [33, 5], [44, 5], [33, 13], [44, 13]);
+  put(O.Skulls, [35, 13]);
+  decor.push({ x: 43 * T + 8, y: 13 * T + 12, kind: 'glow' }, { x: 37 * T + 4, y: 5 * T + 12, kind: 'glow' }, { x: 41 * T + 8, y: 5 * T + 10, kind: 'glow' });
 
   // the arena
   fill(ground, G.Stone, 18, 12, 29, 20);
@@ -95,8 +95,8 @@ const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' 
   // roads
   fill(ground, G.Path, 10, 14, 11, 17);
   fill(ground, G.Path, 10, 16, 17, 17);
-  fill(ground, G.Path, 30, 16, 37, 17);
-  fill(ground, G.Path, 36, 15, 37, 17);
+  fill(ground, G.Path, 30, 16, 39, 17);
+  fill(ground, G.Path, 38, 15, 39, 17);
   fill(ground, G.Path, 23, 21, 24, 24);
   fill(ground, G.Path, 31, 18, 32, 25);
   fill(ground, G.Path, 9, 25, 10, 28);
@@ -104,9 +104,9 @@ const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' 
 
   // the quest board's plaza
   fill(ground, G.Cobble, 18, 25, 29, 30);
-  fill(objects, O.Board, 22, 25, 25, 26);
+  fill(objects, O.Board, 26, 25, 29, 26);
   put(O.Fence, [17, 26], [17, 29], [17, 30], [30, 26], [30, 27], [30, 28], [30, 29], [30, 30]);
-  put(O.Lamp, [22, 21], [25, 21], [29, 25]);
+  put(O.Lamp, [22, 21], [25, 21]);
   objects[at(FIRE.x, FIRE.y)] = O.Fire;
 
   // the tavern
@@ -134,7 +134,8 @@ const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' 
   for (const [x, y] of [[2, 16], [5, 15], [5, 3]]) decor.push({ x: x * T + 10, y: y * T + 10, kind: 'reed' });
 
   fill(keepClear, 1, 8, 2, 13, 4);
-  fill(keepClear, 1, 30, 15, 35, 15);
+  fill(keepClear, 1, 30, 15, 45, 15);
+  fill(keepClear, 1, 40, 16, 43, 17);
   fill(keepClear, 1, 21, 9, 26, 11);
   fill(keepClear, 1, 21, 21, 28, 24);
   fill(keepClear, 1, 5, 25, 15, 26);
@@ -175,7 +176,7 @@ export function zoneAt(x: number, y: number): Zone | null {
 
 /** Where the i-th treasure chest or monster stands in its zone. */
 export function slotPos(kind: CardKind, i: number): [number, number] {
-  const base = kind === 'treasure' ? 6 : 32;
+  const base = kind === 'treasure' ? 6 : 34;
   const col = i % 6, row = Math.floor(i / 6) % 4, wrap = Math.floor(i / 24);
   return [(base + col * 2) * T + 8 + wrap * 5, (6 + row * 2) * T + 12 + wrap * 3];
 }
@@ -479,8 +480,8 @@ export function renderMap(props: Prop[]): HTMLCanvasElement {
           rect('#5a4a64', px + 2 + ((x * 5 + y * 3) % 9), py + 4, 3, 1); rect('#5a4a64', px + 4 + ((x * 3 + y * 7) % 8), py + 10, 4, 1);
           if (y === 3) { for (let i = 0; i < T; i += 2) rect(PALETTE[G.Grass][1 + (i % 3)], px + i, py, 2, 1 + ((i + x) % 3)); }
           else { rect('#4a3d54', px, py + 12, T, 1); rect('#6a5a74', px, py + 13, T, 3); rect('#2e2436', px, py + 15, T, 1); }
-          if (x === 30) rect('#4a3d54', px, py, 1, T);
-          if (x === 43) rect('#4a3d54', px + 15, py, 1, T);
+          if (x === 32) rect('#4a3d54', px, py, 1, T);
+          if (x === 45) rect('#4a3d54', px + 15, py, 1, T);
         }
       } else if (o === O.Fire) {
         disc(g, px + 8, py + 10, 9, 6, '#6e6875');
@@ -492,12 +493,12 @@ export function renderMap(props: Prop[]): HTMLCanvasElement {
   }
 
   // the lair's cave mouth, with something watching from inside
-  const mx = 37 * T, my = 5 * T;
+  const mx = 39 * T, my = 5 * T;
   disc(g, mx, my, 15, 25, '#b8aac0'); disc(g, mx, my, 13, 23, '#4a3d54'); disc(g, mx, my, 11, 21, '#160e1c');
   rect('#5d4b66', mx - 16, my, 32, 1);
   for (const [tx, h] of [[-9, 4], [-5, 7], [0, 5], [4, 8], [8, 4]]) for (let i = 0; i < h; i++) rect('#8a7a94', mx + tx + Math.floor(i / 3), my - 20 + Math.abs(tx) * 0.9 + i, 3 - Math.floor(i / 3) * 2 > 0 ? 3 - Math.floor(i / 3) : 1, 1);
   rect('#ff4040', mx - 5, my - 9, 2, 2); rect('#ff4040', mx + 3, my - 9, 2, 2); rect('#ffb0a0', mx - 5, my - 9, 1, 1); rect('#ffb0a0', mx + 3, my - 9, 1, 1);
-  for (const [tx, ty] of [[35 * T + 8, 14 * T + 5], [38 * T + 8, 14 * T + 5]]) { rect('#6b4423', tx - 1, ty, 2, 9); rect('#3b3442', tx - 3, ty - 1, 6, 2); rect('#5a5266', tx - 3, ty - 1, 6, 1); }
+  for (const [tx, ty] of [[37 * T + 8, 14 * T + 5], [40 * T + 8, 14 * T + 5]]) { rect('#6b4423', tx - 1, ty, 2, 9); rect('#3b3442', tx - 3, ty - 1, 6, 2); rect('#5a5266', tx - 3, ty - 1, 6, 1); }
 
   // camp logs and a rowing boat
   for (const [lx, ly] of [[27 * T + 2, 23 * T + 6], [21 * T + 1, 23 * T + 2]]) {

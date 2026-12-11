@@ -7,7 +7,7 @@ import {
   type Prop, type Zone,
 } from './world';
 
-const SPEED = 78;
+const SPEED = 118;
 const EMOTES = ['👍', '❤️', '😂', '❓'];
 /** How far above the ground the current topic's sprite reaches, so its card can float over it. */
 const TOPIC_HEIGHT: Record<CardKind, number> = { monster: 62, treasure: 48, quest: 48 };
@@ -43,6 +43,8 @@ let camX = 0, camY = 0, ox = 0, oy = 0;
 let zone: Zone | null = null;
 let shake = 0, flash = 0, lastAttack = 0, lastSent = '';
 let clock = 0;
+/** Where the mouse is over the game, in screen pixels. */
+let mouse: { x: number; y: number } | null = null;
 
 const TARGET = { x: BOSS.x, y: BOSS.y - 26 };
 const ATTACK_TIME: Record<HeroClass, number> = { knight: 0.16, rogue: 0.2, ranger: 0.22, mage: 0.38, cleric: 0.34 };
@@ -80,6 +82,8 @@ export function start(el: HTMLCanvasElement) {
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   addEventListener('blur', () => keys.clear());
 
+  canvas.addEventListener('pointermove', (e) => { mouse = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; });
+  canvas.addEventListener('pointerleave', () => { mouse = null; });
   canvas.addEventListener('pointerdown', (e) => {
     const wx = e.clientX / scale + camX, wy = e.clientY / scale + camY;
     if (G.room?.phase === 'adventure' && Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) < 34 && nearBoss()) return attack();
@@ -402,9 +406,13 @@ function render() {
   const labels: { x: number; y: number; text: string; colour: string }[] = [];
   let tip: { x: number; y: number; text: string } | null = null;
   let tipDist = 20;
-  const considerTip = (card: CardView, x: number, y: number) => {
+  // A card's text shows when the mouse hovers over it, or failing that when the hero stands beside it.
+  const mwx = mouse ? (mouse.x - ox) / scale : -999, mwy = mouse ? (mouse.y - oy) / scale : -999;
+  const considerTip = (card: CardView, x: number, y: number, reach = 13) => {
+    const text = card.text ?? 'Sealed until the tribute';
+    if (Math.hypot(mwx - x, mwy - (y - reach * 0.6)) < reach) { tipDist = -1; tip = { x, y: y - 22, text }; return; }
     const d = Math.hypot(me.x - x, me.y - y);
-    if (card.text && d < tipDist) { tipDist = d; tip = { x, y: y - 22, text: card.text }; }
+    if (card.text && reach > 8 && d < tipDist) { tipDist = d; tip = { x, y: y - 22, text }; }
   };
 
   for (const p of props) {
@@ -422,7 +430,7 @@ function render() {
     for (const card of room.cards) {
       const i = count[card.kind]++;
       if (card.kind === 'quest') {
-        if (card !== topic) pins.push([...boardPin(i), !!card.accepted]);
+        if (card !== topic) { const [bx, by] = boardPin(i); pins.push([bx, by, !!card.accepted]); considerTip(card, bx + 3, by + 8, 5); }
         continue;
       }
       if (card === topic) continue;

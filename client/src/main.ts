@@ -13,7 +13,13 @@ const roomInput = $<HTMLInputElement>('room');
 
 let cls = (localStorage.getItem('rq.cls') as HeroClass) || 'knight';
 if (!CLASSES.includes(cls)) cls = 'knight';
-nameInput.value = localStorage.getItem('rq.name') ?? '';
+const FIRST = ['Bram', 'Wren', 'Thorn', 'Elda', 'Finn', 'Mira', 'Oswin', 'Tilly', 'Garrick', 'Isolde', 'Pip', 'Rowan', 'Sable', 'Hale', 'Juniper', 'Corin', 'Maeve', 'Dunstan', 'Lark', 'Odette'];
+const EPITHET = ['the Bold', 'the Wise', 'the Swift', 'the Merry', 'the Brave', 'the Sly', 'the Kind', 'the Stout', 'the Bright', 'the Quiet', 'the Lucky', 'the Keen'];
+const pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+/** A random hero name that fits the 16-character limit. */
+const randomName = () => { for (;;) { const n = `${pick(FIRST)} ${pick(EPITHET)}`; if (n.length <= 16) return n; } };
+nameInput.value = localStorage.getItem('rq.name') ?? randomName();
+$('reroll').addEventListener('click', () => { nameInput.value = randomName(); });
 roomInput.value = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
 
 function renderClasses() {
