@@ -140,7 +140,7 @@ function view(room: Room, conn: Conn): RoomView {
         hp: card.hp, maxHp: card.maxHp, slain: card.slain, accepted: card.accepted, cheers: card.cheers,
       };
     }),
-    actions: room.actions.map(({ by: _by, ...a }) => a),
+    actions: room.actions.map(({ by: _by, sprint: _sprint, ...a }) => a),
     topicOrder: room.phase === 'adventure' ? room.topicOrder : [],
     topicId: room.phase === 'adventure' ? room.topicOrder[room.topicIndex] ?? null : null,
     you: { id: conn.id, name: conn.name, left: coinsLeft(room, conn.name) },
@@ -214,9 +214,9 @@ function newSprint(room: Room) {
       const members = membersOf(room, c).map((m) => m.text);
       return { kind: c.kind, text: c.text, score: scoreOf(c), slain: c.slain, ...(members.length ? { title: c.title, members } : {}) };
     }),
-    actions: room.actions.filter((a) => a.done),
+    actions: room.actions,
   });
-  room.actions = room.actions.filter((a) => !a.done);
+  room.actions = [];
   room.cards = [];
   room.topicOrder = [];
   room.topicIndex = 0;

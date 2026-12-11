@@ -31,7 +31,7 @@ const PHASE: Record<Phase, { name: string; hint: string }> = {
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies.' },
   vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
-  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then carry your quests into the next sprint.' },
+  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then begin the next sprint.' },
 };
 
 /** A lead card and the cards mustered under it (a lone card is a group of one). */
@@ -119,7 +119,7 @@ export function openPanel(id: PanelId) {
   open = id;
   const panel = $('panel');
   const head = id === 'chronicle'
-    ? { title: 'The Chronicle', q: `Realm ${room.code}, sprint ${room.sprint}` }
+    ? { title: 'The Chronicle', q: `Realm ${room.code}` }
     : KIND[id];
   listEl = h('div', { class: 'scroll' });
   panel.replaceChildren(
@@ -240,7 +240,6 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
     h('span', { class: 't' }, a.text),
     h('div', { class: 'side' },
       h('span', { class: 'tag' }, a.owner),
-      a.sprint < room.sprint && h('span', { class: 'tag bad' }, `From sprint ${a.sprint}`),
       h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
 }
 
@@ -277,7 +276,7 @@ function renderPanel(room: RoomView) {
 }
 
 export function chronicle(room: RoomView): string {
-  const out = [`# Retro Quest chronicle: realm ${room.code}, sprint ${room.sprint}`, ''];
+  const out = [`# Retro Quest chronicle: realm ${room.code}`, ''];
   const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
   for (const kind of KINDS) {
     out.push(`## ${heads[kind]}`);
@@ -293,7 +292,7 @@ export function chronicle(room: RoomView): string {
   }
   out.push('## Quest log (actions)');
   if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}${a.sprint < room.sprint ? ` (from sprint ${a.sprint})` : ''}`);
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text} — ${a.owner}`);
   return out.join('\n');
 }
 
@@ -303,7 +302,7 @@ function renderTopLeft(room: RoomView) {
   const at = PHASES.indexOf(room.phase);
   $('hud-tl').replaceChildren(
     h('div', { class: 'row between' },
-      h('div', {}, h('div', { class: 'pix code' }, room.code), h('div', { class: 'dim' }, `Sprint ${room.sprint}`)),
+      h('div', {}, h('div', { class: 'pix code' }, room.code)),
       h('div', { class: 'row' },
         h('button', { class: 'mini', onclick: () => navigator.clipboard.writeText(location.href).then(() => toast('Invite link copied'), () => toast(location.href)) }, 'Invite'),
         h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Log'))),
@@ -409,7 +408,7 @@ function renderGm(room: RoomView) {
   } else {
     kids.push(h('button', {
       class: 'primary',
-      onclick: () => { if (confirm('Begin the next sprint? Cards are archived; unfinished quests carry over.')) G.send({ t: 'newSprint' }); },
+      onclick: () => { if (confirm('Begin the next sprint? Cards and quests are archived and the quest log is cleared.')) G.send({ t: 'newSprint' }); },
     }, 'Begin next sprint'));
   }
   el.replaceChildren(...kids.filter((k): k is Node | string => !!k));

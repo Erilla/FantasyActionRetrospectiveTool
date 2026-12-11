@@ -57,7 +57,6 @@ export interface ActionView {
   owner: string;
   cardId: string | null;
   done: boolean;
-  sprint: number;
 }
 
 export interface PlayerView {
