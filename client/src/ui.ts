@@ -31,7 +31,7 @@ const PHASE: Record<Phase, { name: string; hint: string }> = {
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies.' },
   vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
-  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle, then begin the next sprint.' },
+  chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle and copy it to keep.' },
 };
 
 /** Someone else's card during the gather: readable, but drawn dimmed until the muster reveals it in full. */
@@ -469,11 +469,6 @@ function renderGm(room: RoomView) {
   }
   if (at < PHASES.length - 1) {
     kids.push(h('button', { class: room.phase === 'adventure' ? '' : 'primary', onclick: () => G.send({ t: 'phase', phase: PHASES[at + 1] }) }, `${PHASE[PHASES[at + 1]].name} >`));
-  } else {
-    kids.push(h('button', {
-      class: 'primary',
-      onclick: () => { if (confirm('Begin the next sprint? Cards and quests are archived and the quest log is cleared.')) G.send({ t: 'newSprint' }); },
-    }, 'Begin next sprint'));
   }
   el.replaceChildren(...kids.filter((k): k is Node | string => !!k));
 }

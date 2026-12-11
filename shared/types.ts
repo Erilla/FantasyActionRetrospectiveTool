@@ -69,7 +69,6 @@ export interface PlayerView {
 
 export interface RoomView {
   code: string;
-  sprint: number;
   phase: Phase;
   gm: string;
   gmOnline: boolean;
@@ -111,7 +110,6 @@ export type ClientMsg =
   | { t: 'addAction'; text: string; owner: string; cardId: string | null }
   | { t: 'toggleAction'; id: string }
   | { t: 'delAction'; id: string }
-  | { t: 'newSprint' }
   | { t: 'claimGm' }
   | { t: 'emote'; e: number };
 

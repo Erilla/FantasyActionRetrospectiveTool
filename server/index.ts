@@ -32,10 +32,9 @@ interface Card {
   accepted?: boolean;
   cheers: number;
 }
-interface Action { id: string; text: string; owner: string; by: string; cardId: string | null; done: boolean; sprint: number }
+interface Action { id: string; text: string; owner: string; by: string; cardId: string | null; done: boolean }
 interface RoomData {
   code: string;
-  sprint: number;
   phase: Phase;
   gm: string;
   cards: Card[];
@@ -43,7 +42,6 @@ interface RoomData {
   xp: Record<string, number>;
   topicOrder: string[];
   topicIndex: number;
-  archive: { sprint: number; endedAt: string; cards: { kind: CardKind; text: string; score: number; slain?: boolean; title?: string; members?: string[] }[]; actions: Action[] }[];
 }
 interface Room extends RoomData { conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout }
 interface Conn {
@@ -64,10 +62,11 @@ function loadRoom(code: string): Room {
   let room = rooms.get(code);
   if (room) return room;
   let data: RoomData = {
-    code, sprint: 1, phase: 'gather', gm: '', cards: [], actions: [], xp: {},
-    topicOrder: [], topicIndex: 0, archive: [],
+    code, phase: 'gather', gm: '', cards: [], actions: [], xp: {},
+    topicOrder: [], topicIndex: 0,
   };
   try {
+    // Realms saved when new sprints existed may carry `sprint` and `archive`; they are ignored.
     data = { ...data, ...JSON.parse(fs.readFileSync(roomFile(code), 'utf8')) };
   } catch { /* a new realm */ }
   room = { ...data, conns: new Map() };
@@ -121,7 +120,6 @@ function view(room: Room, conn: Conn): RoomView {
   const online = [...room.conns.values()];
   return {
     code: room.code,
-    sprint: room.sprint,
     phase: room.phase,
     gm: room.gm,
     gmOnline: online.some((c) => c.name === room.gm),
@@ -141,7 +139,7 @@ function view(room: Room, conn: Conn): RoomView {
         hp: card.hp, maxHp: card.maxHp, slain: card.slain, accepted: card.accepted, cheers: card.cheers,
       };
     }),
-    actions: room.actions.map(({ by: _by, sprint: _sprint, ...a }) => a),
+    actions: room.actions.map(({ by: _by, ...a }) => a),
     topicOrder: room.phase === 'adventure' ? room.topicOrder : [],
     topicId: room.phase === 'adventure' ? room.topicOrder[room.topicIndex] ?? null : null,
     you: { id: conn.id, name: conn.name, left: coinsLeft(room, conn.name) },
@@ -205,25 +203,6 @@ function setPhase(room: Room, phase: Phase) {
   room.phase = phase;
   if (phase === 'adventure') prepareTopic(room);
   fxAll(room, { k: 'phase', phase });
-}
-
-function newSprint(room: Room) {
-  room.archive.push({
-    sprint: room.sprint,
-    endedAt: new Date().toISOString(),
-    cards: room.cards.filter((c) => !c.parentId).map((c) => {
-      const members = membersOf(room, c).map((m) => m.text);
-      return { kind: c.kind, text: c.text, score: scoreOf(c), slain: c.slain, ...(members.length ? { title: c.title, members } : {}) };
-    }),
-    actions: room.actions,
-  });
-  room.actions = [];
-  room.cards = [];
-  room.topicOrder = [];
-  room.topicIndex = 0;
-  room.sprint += 1;
-  room.phase = 'gather';
-  fxAll(room, { k: 'phase', phase: 'gather' });
 }
 
 /** Takes a card out of its group. A lead that leaves hands the group (and its name) to the next member. */
@@ -389,7 +368,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       const found = room.cards.find((c) => c.id === msg.cardId);
       // A quest pledged against any card of a group belongs to the group's lead.
       const card = found && leadOf(room, found);
-      room.actions.push({ id: uid(), text, owner, by: conn.name, cardId: card?.id ?? null, done: false, sprint: room.sprint });
+      room.actions.push({ id: uid(), text, owner, by: conn.name, cardId: card?.id ?? null, done: false });
       addXp(room, conn.name, 5);
       fxAll(room, { k: 'quest' });
       if (card?.kind === 'quest') card.accepted = true;
@@ -417,10 +396,6 @@ function handle(conn: Conn, msg: ClientMsg) {
       room.actions = room.actions.filter((x) => x !== a);
       break;
     }
-    case 'newSprint':
-      if (!isGm) return;
-      newSprint(room);
-      break;
     case 'claimGm':
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
       room.gm = conn.name;
