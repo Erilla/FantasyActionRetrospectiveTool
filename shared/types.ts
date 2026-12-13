@@ -50,7 +50,7 @@ export const MOODS = [
 export const DUEL_HP = 100;
 export const DUEL_TIME = 90_000;
 export const CHALLENGE_TIME = 15_000;
-/** How close you must stand to a hero to challenge them. */
+/** How close you must stand to a hero for C to challenge them (the party list reaches anyone). */
 export const CHALLENGE_REACH = 48;
 /** Each class's duel blow: reach in pixels, damage range, and the pause between blows. Close fighters hit harder and faster. */
 export const DUEL_MOVE: Record<HeroClass, { reach: number; min: number; max: number; every: number }> = {

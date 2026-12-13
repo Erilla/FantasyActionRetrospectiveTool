@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  BEER_SIPS, BEER_TIME, CHALLENGE_REACH, CHALLENGE_TIME, CLASSES, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
+  BEER_SIPS, BEER_TIME, CHALLENGE_TIME, CLASSES, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
   type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type RoomView, type ServerMsg,
@@ -374,7 +374,6 @@ function challenge(room: Room, conn: Conn, to: number) {
   if (room.challenges.has(conn.id)) return tell(conn, 'You already have a challenge waiting for an answer.');
   if (now - conn.lastChallenge < 5000) return tell(conn, 'Catch your breath before you challenge again.');
   if ((conn.snubs.get(foe.name) ?? 0) > now) return tell(conn, `${foe.name} turned you down just now. Give them a moment.`);
-  if (Math.hypot(foe.x - conn.x, foe.y - conn.y) > CHALLENGE_REACH + 24) return tell(conn, `Walk up to ${foe.name} to challenge them.`);
   if ([...room.challenges.values()].some((c) => c.to === foe.id)) return tell(conn, `${foe.name} is weighing another challenge.`);
   if (room.challenges.get(foe.id)?.to === conn.id) return tell(conn, `${foe.name} has already challenged you: answer theirs.`);
   conn.lastChallenge = now;

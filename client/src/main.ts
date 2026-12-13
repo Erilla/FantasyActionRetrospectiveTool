@@ -122,6 +122,8 @@ game.hooks.onDuel = () => { ui.closePanel(); (document.activeElement as HTMLElem
 game.hooks.onInteract = (zone) => { if (zone.id !== 'arena') ui.openPanel(zone.id); };
 game.hooks.onOpen = (what) => ui.openPanel(what);
 game.hooks.toast = ui.toast;
+game.hooks.onLeaveRing = ui.askLeave;
+ui.uiHooks.challenge = (to) => game.challenge(to);
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();
 Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: game.myPos, room: () => G.room } });

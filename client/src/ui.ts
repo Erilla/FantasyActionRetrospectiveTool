@@ -497,12 +497,22 @@ function renderTopLeft(room: RoomView) {
     h('div', { class: 'steps' }, ...PHASES.map((p, i) => h('span', { class: i === at ? 'on' : i < at ? 'done' : '' }, PHASE[p].name))));
 }
 
+/** Set by main: challenges a hero to a duel. */
+export const uiHooks = { challenge: (_to: number) => {} };
+
 function renderParty(room: RoomView) {
   const soundBtn = (which: 'sfx' | 'music', label: string) =>
     h('button', { class: 'mini', onclick: () => { toggle(which); renderParty(G.room!); } }, `${label} ${settings[which] ? 'on' : 'off'}`);
+  // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
+  const busy = !!room.duel || !!room.challenging;
+  const why = room.duel ? `The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}` : room.challenging ? `Waiting for ${room.challenging.name} to answer` : '';
   $('hud-tr').replaceChildren(
     h('ul', { class: 'party' }, ...room.players.map((p) =>
-      h('li', { class: p.id === room.you.id ? 'me' : '' }, h('span', {}, p.name, p.name === room.gm && h('small', {}, ' (GM)')), h('small', {}, `${p.cls} Lv${p.level}`)))),
+      h('li', { class: p.id === room.you.id ? 'me' : '' },
+        h('span', {}, p.name, p.name === room.gm && h('small', {}, ' (GM)')),
+        h('span', { class: 'row' },
+          h('small', {}, `${p.cls} Lv${p.level}`),
+          p.id !== room.you.id && h('button', { class: 'mini duel', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
     h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music')));
 }
 
@@ -604,6 +614,8 @@ let viewAt = 0;
 let duelKey = '', challengeKey = '';
 let duelDyn: { hp: HTMLElement[]; nums: HTMLElement[]; clock: HTMLElement } | null = null;
 let challengeClock: HTMLElement | null = null;
+/** Whether the "leave the ring?" question is up. */
+let leaving = false;
 const secsLeft = (ms: number) => Math.max(0, Math.ceil((ms - (performance.now() - viewAt)) / 1000));
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -625,36 +637,56 @@ function renderDuel(room: RoomView) {
     el.replaceChildren(
       h('div', { class: 'kind pix' }, 'Duel in the Proving Grounds'),
       h('div', { class: 'duelbar' }, a.box, clock, b.box),
-      fighting
-        ? h('div', { class: 'row between', style: 'margin-top:6px' }, h('span', { class: 'dim' }, 'SPACE to strike. Get within reach.'), h('button', { class: 'mini danger', onclick: () => G.send({ t: 'forfeit' }) }, 'Forfeit'))
-        : h('div', { class: 'dim', style: 'margin-top:6px' }, 'Head to the ring south of the farm to watch.'));
+      h('div', { class: 'dim', style: 'margin-top:6px' }, fighting ? 'SPACE to strike. Get within reach.' : 'Head to the ring south of the farm to watch.'));
     duelDyn = { hp: [a.hp, b.hp], nums: [a.num, b.num], clock };
   }
   d.hp.forEach((v, i) => { duelDyn!.hp[i].style.width = `${Math.round((v / DUEL_HP) * 100)}%`; duelDyn!.nums[i].textContent = `${v} / ${DUEL_HP}`; });
   tickDuel();
 }
 
-/** A challenge to answer (with buttons and Y / N), or yours waiting for an answer. */
+/** A challenge to answer, in a dialog mid-screen (buttons, or Y / N); yours waiting for an answer, up top. */
 function renderChallenge(room: RoomView) {
-  const el = $('challenge');
+  const top = $('challenge'), ask = $('ask');
   const c = room.challenge, out = room.challenging;
-  const key = c ? `in|${c.from}` : out ? `out|${out.to}` : '';
-  if (!key) { el.hidden = true; challengeKey = ''; challengeClock = null; return; }
-  el.hidden = false;
+  const fighting = !!room.duel && (room.duel.a === room.you.id || room.duel.b === room.you.id);
+  if (!fighting) leaving = false;
+  const key = c ? `in|${c.from}` : out ? `out|${out.to}` : leaving ? 'leave' : '';
+  top.hidden = !out;
+  ask.hidden = !c && !leaving;
+  if (!key) { challengeKey = ''; challengeClock = null; return; }
   if (key !== challengeKey) {
     if (c && !challengeKey.startsWith('in')) sfx.challenge();
     challengeKey = key;
     challengeClock = h('span', { class: 'dim' });
-    el.replaceChildren(c
-      ? h('div', {},
-        h('div', { class: 'text' }, `${c.name} challenges you to a duel!`),
-        h('div', { class: 'row between' }, challengeClock,
-          h('div', { class: 'row' },
-            h('button', { class: 'primary', onclick: () => G.send({ t: 'answer', yes: true }) }, 'Accept (Y)'),
-            h('button', { onclick: () => G.send({ t: 'answer', yes: false }) }, 'Decline (N)'))))
-      : h('div', { class: 'row between' }, h('span', {}, `You challenged ${out!.name}. Waiting for an answer…`), challengeClock));
+    if (c) ask.replaceChildren(
+      h('div', { class: 'kind pix' }, 'A challenge!'),
+      h('div', { class: 'text' }, `${c.name} challenges you to a duel!`),
+      h('div', { class: 'dim' }, 'You will both be taken to the Proving Grounds to fight.'),
+      h('div', { class: 'row between' }, challengeClock,
+        h('div', { class: 'row' },
+          h('button', { class: 'primary', onclick: () => G.send({ t: 'answer', yes: true }) }, 'Accept'),
+          h('button', { onclick: () => G.send({ t: 'answer', yes: false }) }, 'Decline'))));
+    else if (out) top.replaceChildren(h('div', { class: 'row between' }, h('span', {}, `You challenged ${out.name}. Waiting for an answer…`), challengeClock));
+    else {
+      const foe = room.duel!.names[room.duel!.a === room.you.id ? 1 : 0];
+      ask.replaceChildren(
+        h('div', { class: 'kind pix' }, 'Leave the ring?'),
+        h('div', { class: 'text' }, 'Stepping out forfeits the duel.'),
+        h('div', { class: 'dim' }, `${foe} will win it.`),
+        h('div', { class: 'row', style: 'justify-content:flex-end' },
+          h('button', { class: 'danger', onclick: () => { leaving = false; G.send({ t: 'forfeit' }); renderChallenge(G.room!); } }, 'Forfeit'),
+          h('button', { class: 'primary', onclick: () => { leaving = false; renderChallenge(G.room!); } }, 'Stay and fight')));
+    }
   }
   tickDuel();
+}
+
+/** A duellist leaned on the fence: ask whether they mean to give up. */
+export function askLeave() {
+  if (leaving || !G.room?.duel || G.room.challenge) return;
+  leaving = true;
+  renderChallenge(G.room);
+  (document.querySelector('#ask button.primary') as HTMLElement | null)?.focus();
 }
 
 function tickDuel() {
@@ -680,7 +712,10 @@ export function update(room: RoomView) {
 }
 
 export function init() {
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); } else closePanel();
+  });
   addEventListener('pointerdown', applyMusic, { once: true });
   setInterval(tickDuel, 250);
 }

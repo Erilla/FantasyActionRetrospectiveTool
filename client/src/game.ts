@@ -38,6 +38,8 @@ export const hooks = {
   toast: (_msg: string) => {},
   /** You are about to fight: make way for the keys. */
   onDuel: () => {},
+  /** A duellist tried to leave the ring: ask whether they mean to forfeit. */
+  onLeaveRing: () => {},
 };
 
 const me = { x: SPAWN.x + (Math.random() * 40 - 20), y: SPAWN.y + Math.random() * 12, dir: 0, moving: false, swing: 0, path: [] as [number, number][] };
@@ -132,6 +134,7 @@ export function start(el: HTMLCanvasElement) {
   canvas.addEventListener('pointerleave', () => { mouse = null; });
   canvas.addEventListener('pointerdown', (e) => {
     const wx = e.clientX / scale + camX, wy = e.clientY / scale + camY;
+    if (myDuel() && !inRing(wx, wy)) return hooks.onLeaveRing();
     if (G.room?.phase === 'adventure' && Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) < 34 && nearBoss()) return attack();
     me.path = findPath(me.x, me.y, wx, wy);
   });
@@ -198,14 +201,15 @@ function nearFoe(): { id: number; name: string } | null {
   return best;
 }
 
-export function challenge() {
+/** Challenges a hero: the one given (from the party list), or the nearest one (the C key). */
+export function challenge(to?: number) {
   const room = G.room;
   if (!room) return;
   if (room.duel) return hooks.toast(`The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}.`);
   if (room.challenging) return hooks.toast(`Waiting for ${room.challenging.name} to answer.`);
-  const foe = nearFoe();
-  if (!foe) return hooks.toast('Walk up to another hero and press C to challenge them to a duel.');
-  G.send({ t: 'challenge', to: foe.id });
+  const foe = to ?? nearFoe()?.id;
+  if (foe === undefined) return hooks.toast('Walk up to another hero and press C, or pick one in the party list, to challenge them to a duel.');
+  G.send({ t: 'challenge', to: foe });
 }
 
 let lastDuelHit = 0, lastFar = 0;
@@ -525,6 +529,7 @@ function footsteps() {
   stride = frame;
 }
 
+let pushOut = 0, asked = false;
 function update(dt: number) {
   let dx = 0, dy = 0;
   if (!typing()) {
@@ -550,6 +555,10 @@ function update(dt: number) {
     if (!moved) me.path = [];
     me.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 2) : dy < 0 ? 3 : 0;
   }
+  // A duellist leaning on the fence is trying to leave: after a moment, ask once per push whether to forfeit.
+  const outward = me.moving && !!myDuel() && !inRing(me.x + (dx / Math.hypot(dx, dy)) * 8, me.y + (dy / Math.hypot(dx, dy)) * 8);
+  if (!outward) { pushOut = 0; asked = false; }
+  else if ((pushOut += dt) > 0.3 && !asked) { asked = true; hooks.onLeaveRing(); }
   me.swing = Math.max(0, me.swing - dt);
 
   for (const r of remotes.values()) {
