@@ -624,19 +624,22 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, 
 
 /** The bout in the Proving Grounds: a scoreboard for the duellists and anyone near the ring, a one-line notice for the rest. */
 function renderDuel(room: RoomView) {
-  const el = $('duel');
+  const el = $('duel'), far = $('duel-far');
   const d = room.duel;
-  if (!d) { el.hidden = true; duelKey = ''; duelDyn = null; return; }
-  el.hidden = false;
+  if (!d) { el.hidden = far.hidden = true; duelKey = ''; duelDyn = null; return; }
   const fighting = d.a === room.you.id || d.b === room.you.id;
   const full = fighting || nearRing;
-  el.classList.toggle('far', !full);
+  el.hidden = !full;
+  far.hidden = full;
   const key = `${d.a}|${d.b}|${fighting}|${full}`;
   if (!full) {
+    // out of the way, under the party list: the retro stays front and centre
     if (key !== duelKey || !duelDyn) {
       duelKey = key;
       const clock = h('b', { class: 'pix' });
-      el.replaceChildren(h('div', { class: 'row between' }, h('span', {}, h('b', {}, `${d.names[0]} vs ${d.names[1]}`), ' are duelling in the Proving Grounds, south of the farm.'), clock));
+      far.replaceChildren(
+        h('div', { class: 'row between' }, h('span', {}, h('b', {}, `${d.names[0]} vs ${d.names[1]}`)), clock),
+        h('div', { class: 'dim' }, 'Duelling south of the farm'));
       duelDyn = { hp: [], nums: [], clock };
     }
     tickDuel();
