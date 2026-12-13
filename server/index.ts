@@ -4,12 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  BEER_SIPS, BEER_TIME, CLASSES, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
+  BEER_SIPS, BEER_TIME, CHALLENGE_REACH, CHALLENGE_TIME, CLASSES, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
   type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
-  type RoomView, type ServerMsg,
+  type DuelEnd, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
-import { FELL_HITS, MW, T, choppable } from '../shared/map.ts';
+import { FELL_HITS, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,13 +53,23 @@ interface RoomData {
   /** What each hero got up to in this realm. */
   stats: Stats;
 }
-interface Room extends RoomData { conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number; dirty: boolean }
+/** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
+interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
+interface Room extends RoomData {
+  conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number; dirty: boolean;
+  duel: Duel | null;
+  /** Challenges waiting for an answer, by the challenger's id. */
+  challenges: Map<number, { to: number; until: number }>;
+}
 interface Conn {
   id: number; ws: WebSocket; name: string; cls: HeroClass; room: Room | null;
   x: number; y: number; dir: number; moving: boolean; lastAttack: number; lastPoke: number; lastChop: number; lastToast: number;
   /** Whether a real position has arrived yet (the first one isn't counted as walking). */
   placed: boolean;
   beer: { sips: number; until: number } | null;
+  lastChallenge: number; lastDuelHit: number;
+  /** Heroes who turned this one down, and until when they can't be challenged again. */
+  snubs: Map<string, number>;
 }
 
 const rooms = new Map<string, Room>();
@@ -83,7 +93,7 @@ function loadRoom(code: string): Room {
     // Realms saved when new sprints existed may carry `sprint` and `archive`; they are ignored.
     data = { ...data, ...JSON.parse(fs.readFileSync(roomFile(code), 'utf8')) };
   } catch { /* a new realm */ }
-  room = { ...data, conns: new Map(), lastGong: 0, dirty: false };
+  room = { ...data, conns: new Map(), lastGong: 0, dirty: false, duel: null, challenges: new Map() };
   // Realms saved before the lamps and the mood well existed have neither.
   room.lamps = Array.from({ length: LAMP_COUNT }, (_, i) => !!room!.lamps?.[i]);
   room.mood ??= {};
@@ -102,7 +112,7 @@ function loadRoom(code: string): Room {
 function saveRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = setTimeout(() => {
-    const { conns: _c, saveTimer: _s, lastGong: _g, dirty: _d, ...data } = room;
+    const { conns: _c, saveTimer: _s, lastGong: _g, dirty: _d, duel: _u, challenges: _h, ...data } = room;
     room.dirty = false;
     fs.mkdirSync(DATA, { recursive: true });
     fs.writeFile(roomFile(room.code), JSON.stringify(data), () => {});
@@ -191,7 +201,27 @@ function view(room: Room, conn: Conn): RoomView {
     myMood: room.mood[conn.name] ?? 0,
     felled: Object.fromEntries(Object.keys(room.felled).map((i) => [i, blowsOn(room, Number(i))]).filter(([, n]) => n)),
     stats: room.stats,
+    duel: duelView(room),
+    challenge: incoming(room, conn),
+    challenging: outgoing(room, conn),
   };
+}
+
+function duelView(room: Room): RoomView['duel'] {
+  const d = room.duel;
+  return d && { a: d.a.id, b: d.b.id, names: [d.a.name, d.b.name], hp: [...d.hp], ms: Math.max(0, d.until - Date.now()) };
+}
+function incoming(room: Room, conn: Conn): RoomView['challenge'] {
+  for (const [from, c] of room.challenges) {
+    const by = room.conns.get(from);
+    if (c.to === conn.id && by) return { from, name: by.name, ms: Math.max(0, c.until - Date.now()) };
+  }
+  return null;
+}
+function outgoing(room: Room, conn: Conn): RoomView['challenging'] {
+  const c = room.challenges.get(conn.id);
+  const to = c && room.conns.get(c.to);
+  return c && to ? { to: c.to, name: to.name, ms: Math.max(0, c.until - Date.now()) } : null;
 }
 
 const send = (conn: Conn, msg: ServerMsg) => {
@@ -290,6 +320,101 @@ function group(room: Room, card: Card, into: Card) {
   if (!lead.slain) { delete lead.maxHp; delete lead.hp; }
 }
 
+// ---------- duels ----------
+
+const tell = (conn: Conn | undefined, msg: string) => { if (conn) send(conn, { t: 'error', msg }); };
+const place = (conn: Conn, [x, y]: [number, number]) => { conn.x = x; conn.y = y; conn.moving = false; send(conn, { t: 'place', x, y }); };
+const ringTaken = (d: Duel) => `The ring is taken: ${d.a.name} vs ${d.b.name}.`;
+const inDuel = (room: Room, conn: Conn) => !!room.duel && (room.duel.a === conn || room.duel.b === conn);
+
+function startDuel(room: Room, a: Conn, b: Conn) {
+  // One bout at a time: every other challenge still waiting is called off.
+  for (const [from, c] of room.challenges) {
+    if (from !== a.id && from !== b.id) tell(room.conns.get(from), `Your challenge is called off: ${a.name} and ${b.name} have taken the ring.`);
+    if (c.to !== a.id && c.to !== b.id) tell(room.conns.get(c.to), `The challenge is called off: ${a.name} and ${b.name} have taken the ring.`);
+  }
+  room.challenges.clear();
+  room.duel = { a, b, hp: [DUEL_HP, DUEL_HP], until: Date.now() + DUEL_TIME };
+  place(a, RING_START[0]);
+  place(b, RING_START[1]);
+  a.lastDuelHit = b.lastDuelHit = 0;
+  fxAll(room, { k: 'duelStart', a: a.id, b: b.id, names: [a.name, b.name] });
+}
+
+/** Ends the bout; `win` and `lose` are null in a draw. Both duellists who are still here are let out of the ring. */
+function endDuel(room: Room, win: Conn | null, lose: Conn | null, how: DuelEnd) {
+  const d = room.duel;
+  if (!d) return;
+  room.duel = null;
+  if (win && lose) {
+    bump(room, win.name, 'duelWins');
+    bump(room, lose.name, 'duelLosses');
+    addXp(room, win.name, 10);
+  }
+  for (const [k, c] of [d.a, d.b].entries()) if (room.conns.get(c.id) === c) place(c, RING_EXIT[k]);
+  fxAll(room, { k: 'duelEnd', win: win?.name ?? null, lose: lose?.name ?? null, how });
+  room.dirty = true;
+}
+
+/** A hero leaving the realm drops out of any duel or challenge. */
+function dropOut(room: Room, conn: Conn) {
+  const d = room.duel;
+  if (d && (d.a === conn || d.b === conn)) endDuel(room, d.a === conn ? d.b : d.a, conn, 'left');
+  if (room.challenges.delete(conn.id)) { /* their challenge goes with them */ }
+  for (const [from, c] of room.challenges) {
+    if (c.to === conn.id) { room.challenges.delete(from); tell(room.conns.get(from), `${conn.name} left before answering your challenge.`); }
+  }
+}
+
+function challenge(room: Room, conn: Conn, to: number) {
+  const now = Date.now();
+  const foe = room.conns.get(to);
+  if (!foe || foe === conn) return;
+  if (room.duel) return tell(conn, ringTaken(room.duel));
+  if (room.challenges.has(conn.id)) return tell(conn, 'You already have a challenge waiting for an answer.');
+  if (now - conn.lastChallenge < 5000) return tell(conn, 'Catch your breath before you challenge again.');
+  if ((conn.snubs.get(foe.name) ?? 0) > now) return tell(conn, `${foe.name} turned you down just now. Give them a moment.`);
+  if (Math.hypot(foe.x - conn.x, foe.y - conn.y) > CHALLENGE_REACH + 24) return tell(conn, `Walk up to ${foe.name} to challenge them.`);
+  if ([...room.challenges.values()].some((c) => c.to === foe.id)) return tell(conn, `${foe.name} is weighing another challenge.`);
+  if (room.challenges.get(foe.id)?.to === conn.id) return tell(conn, `${foe.name} has already challenged you: answer theirs.`);
+  conn.lastChallenge = now;
+  room.challenges.set(conn.id, { to: foe.id, until: now + CHALLENGE_TIME });
+}
+
+function answer(room: Room, conn: Conn, yes: boolean) {
+  const entry = [...room.challenges].find(([, c]) => c.to === conn.id);
+  if (!entry) return;
+  const [from] = entry;
+  room.challenges.delete(from);
+  const by = room.conns.get(from);
+  if (!by) return;
+  if (!yes) {
+    by.snubs.set(conn.name, Date.now() + 30_000);
+    return tell(by, `${conn.name} declines your challenge.`);
+  }
+  if (room.duel) { tell(conn, ringTaken(room.duel)); return tell(by, ringTaken(room.duel)); }
+  startDuel(room, by, conn);
+}
+
+function duelHit(room: Room, conn: Conn) {
+  const d = room.duel;
+  if (!d || (d.a !== conn && d.b !== conn)) return false;
+  const now = Date.now();
+  const move = DUEL_MOVE[conn.cls];
+  // a little slack for the network
+  if (now - conn.lastDuelHit < move.every - 60) return false;
+  const k = d.a === conn ? 1 : 0;
+  const foe = k ? d.b : d.a;
+  if (Math.hypot(foe.x - conn.x, foe.y - conn.y) > move.reach + 12) return false;
+  conn.lastDuelHit = now;
+  const dmg = Math.min(d.hp[k], move.min + Math.floor(Math.random() * (move.max - move.min + 1)));
+  d.hp[k] -= dmg;
+  bump(room, conn.name, 'duelDmg', dmg);
+  fxAll(room, { k: 'duelHit', by: conn.id, on: foe.id, dmg });
+  if (d.hp[k] <= 0) endDuel(room, conn, foe, 'ko');
+  return true;
+}
+
 const clean = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 function handle(conn: Conn, msg: ClientMsg) {
@@ -300,7 +425,7 @@ function handle(conn: Conn, msg: ClientMsg) {
     leave(conn);
     const room = loadRoom(code);
     for (const other of room.conns.values()) {
-      if (other.name === name) { other.room = null; room.conns.delete(other.id); other.ws.close(4000, 'Joined from elsewhere'); }
+      if (other.name === name) { dropOut(room, other); other.room = null; room.conns.delete(other.id); other.ws.close(4000, 'Joined from elsewhere'); }
     }
     conn.name = name;
     conn.cls = CLASSES.includes(msg.cls) ? msg.cls : 'knight';
@@ -318,6 +443,8 @@ function handle(conn: Conn, msg: ClientMsg) {
   switch (msg.t) {
     case 'move': {
       const x = Number(msg.x) || 0, y = Number(msg.y) || 0;
+      // Duellists stay in the ring (a report from before the server placed them there is stale); nobody else steps in.
+      if (inDuel(room, conn) !== inRing(x, y)) return;
       // Distance walked; a big jump (the first position, a reconnect) isn't walking.
       const d = Math.hypot(x - conn.x, y - conn.y);
       if (conn.placed && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); room.dirty = true; }
@@ -537,6 +664,15 @@ function handle(conn: Conn, msg: ClientMsg) {
       fxAll(room, { k: 'chop', by: conn.id, i, hits, done, gem });
       break;
     }
+    case 'challenge': challenge(room, conn, Number(msg.to)); break;
+    case 'answer': answer(room, conn, !!msg.yes); break;
+    case 'duelHit': if (!duelHit(room, conn)) return; break;
+    case 'forfeit': {
+      const d = room.duel;
+      if (!d || (d.a !== conn && d.b !== conn)) return;
+      endDuel(room, d.a === conn ? d.b : d.a, conn, 'forfeit');
+      break;
+    }
     case 'lamp': {
       const i = Number(msg.i);
       const now = Date.now();
@@ -564,6 +700,7 @@ function handle(conn: Conn, msg: ClientMsg) {
 function leave(conn: Conn) {
   const room = conn.room;
   if (!room) return;
+  dropOut(room, conn);
   conn.room = null;
   room.conns.delete(conn.id);
   sync(room);
@@ -593,7 +730,7 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
 wss.on('connection', (ws) => {
-  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null };
+  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, snubs: new Map() };
   ws.on('message', (raw) => {
     try {
       handle(conn, JSON.parse(String(raw)) as ClientMsg);
@@ -616,6 +753,30 @@ setInterval(() => {
     if (flat || room.dirty) sync(room);
   }
 }, 3000);
+
+// Challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    let changed = false;
+    for (const [from, c] of room.challenges) {
+      if (c.until > now) continue;
+      room.challenges.delete(from);
+      changed = true;
+      const foe = room.conns.get(c.to);
+      tell(room.conns.get(from), `${foe?.name ?? 'They'} did not answer your challenge.`);
+      tell(foe, 'The challenge has lapsed.');
+    }
+    const d = room.duel;
+    if (d && d.until <= now) {
+      changed = true;
+      const [ha, hb] = d.hp;
+      if (ha === hb) endDuel(room, null, null, 'time');
+      else endDuel(room, ha > hb ? d.a : d.b, ha > hb ? d.b : d.a, 'time');
+    }
+    if (changed) sync(room);
+  }
+}, 250);
 
 setInterval(() => {
   for (const room of rooms.values()) {

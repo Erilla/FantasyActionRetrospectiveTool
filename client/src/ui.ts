@@ -1,10 +1,10 @@
 import {
-  ATTACK_NAME, COINS, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, levelOf, xpForLevel,
+  ATTACK_NAME, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
 import { G } from './state';
-import { applyMusic, settings, toggle } from './audio';
+import { applyMusic, settings, sfx, toggle } from './audio';
 import type { Spot, Zone } from './world';
 
 type Kid = Node | string | null | false | undefined;
@@ -68,13 +68,21 @@ export function toast(msg: string) {
   setTimeout(() => el.remove(), 3300);
 }
 
-let promptAt: { zone: Zone | null; spot: Spot | null } = { zone: null, spot: null };
+type Foe = { id: number; name: string } | null;
+let promptAt: { zone: Zone | null; spot: Spot | null; foe: Foe } = { zone: null, spot: null, foe: null };
 
-export function setPrompt(zone: Zone | null, spot: Spot | null = null) {
-  promptAt = { zone, spot };
+export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe = null) {
+  promptAt = { zone, spot, foe };
   const el = $('prompt');
   const room = G.room;
   const beer = room?.players.find((p) => p.id === room.you.id)?.beer ?? 0;
+  const duel = room?.duel, mine = duel && (duel.a === room.you.id ? 0 : duel.b === room.you.id ? 1 : -1);
+  if (room && duel && mine !== -1) {
+    const cls = room.players.find((p) => p.id === room.you.id)?.cls ?? 'knight';
+    el.textContent = `SPACE — ${ATTACK_NAME[cls]} at ${duel.names[1 - mine!]}`;
+    el.hidden = false;
+    return;
+  }
   if (spot && room) {
     let verb = spot.id === 'lamp' && room.lamps[spot.i ?? 0] ? 'put out the lamp' : spot.verb;
     if (spot.id === 'chop') verb += ` (${room.felled[spot.i ?? 0] ?? 0}/${FELL_HITS})`;
@@ -86,6 +94,11 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null) {
   }
   if (!zone && beer && room) {
     el.textContent = `SPACE — sip your beer (${beer} left)`;
+    el.hidden = false;
+    return;
+  }
+  if (!zone && foe && room && !room.duel) {
+    el.textContent = `C — challenge ${foe.name} to a duel`;
     el.hidden = false;
     return;
   }
@@ -323,9 +336,9 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
 /** Every hero's numbers, for the curious. */
 function statTable(room: RoomView): HTMLElement | '' {
   const heroes = Object.keys(room.stats).sort();
-  const keys = AWARDS.map((a) => a.key).filter((k) => heroes.some((n) => room.stats[n][k]));
+  const keys = AWARDS.flatMap((a) => (a.key === 'duelWins' ? [a.key, 'duelLosses', 'duelDmg'] as StatKey[] : [a.key])).filter((k) => heroes.some((n) => room.stats[n][k]));
   if (!heroes.length || !keys.length) return '';
-  const label: Partial<Record<StatKey, string>> = { monsterDmg: 'Monster dmg', dummyDmg: 'Dummy dmg', bigHit: 'Best hit', treasureCheers: 'Cheered', distance: 'Walked' };
+  const label: Partial<Record<StatKey, string>> = { monsterDmg: 'Monster dmg', dummyDmg: 'Dummy dmg', bigHit: 'Best hit', treasureCheers: 'Cheered', distance: 'Walked', duelWins: 'Duels won', duelLosses: 'Duels lost', duelDmg: 'Duel dmg' };
   return h('details', { class: 'stats' }, h('summary', {}, 'Every hero\'s numbers'),
     h('table', {},
       h('tr', {}, h('th', {}, 'Hero'), ...keys.map((k) => h('th', {}, label[k] ?? k[0].toUpperCase() + k.slice(1)))),
@@ -410,6 +423,7 @@ const AWARDS: { key: StatKey; title: string; unit: (n: number) => string }[] = [
   { key: 'monsterDmg', title: 'Monster Slayer', unit: (n) => `${n} damage` },
   { key: 'kills', title: 'Finishing Blow', unit: (n) => `${n} monster${n === 1 ? '' : 's'} finished off` },
   { key: 'bigHit', title: 'Mightiest Blow', unit: (n) => `${n} in one hit` },
+  { key: 'duelWins', title: 'Duel Champion', unit: (n) => `${n} duel${n === 1 ? '' : 's'} won` },
   { key: 'dummyDmg', title: "Dummy's Nemesis", unit: (n) => `${n} damage` },
   { key: 'treasureCheers', title: 'Cheerleader', unit: (n) => `${n} cheer${n === 1 ? '' : 's'}` },
   { key: 'trees', title: 'Lumberjack', unit: (n) => `${n} tree${n === 1 ? '' : 's'}` },
@@ -583,8 +597,79 @@ function renderGm(room: RoomView) {
   el.replaceChildren(...kids.filter((k): k is Node | string => !!k));
 }
 
+// ---------- duels ----------
+
+/** When the latest view arrived, so countdowns can run between updates. */
+let viewAt = 0;
+let duelKey = '', challengeKey = '';
+let duelDyn: { hp: HTMLElement[]; nums: HTMLElement[]; clock: HTMLElement } | null = null;
+let challengeClock: HTMLElement | null = null;
+const secsLeft = (ms: number) => Math.max(0, Math.ceil((ms - (performance.now() - viewAt)) / 1000));
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+/** The bout in the Proving Grounds, for everyone to follow; the duellists get a way to yield. */
+function renderDuel(room: RoomView) {
+  const el = $('duel');
+  const d = room.duel;
+  if (!d) { el.hidden = true; duelKey = ''; duelDyn = null; return; }
+  el.hidden = false;
+  const fighting = d.a === room.you.id || d.b === room.you.id;
+  const key = `${d.a}|${d.b}|${fighting}`;
+  if (key !== duelKey || !duelDyn) {
+    duelKey = key;
+    const side = (i: number) => {
+      const hp = h('i', {}), num = h('small', { class: 'dim' });
+      return { box: h('div', { class: `side s${i}` }, h('span', { class: 'who' }, d.names[i]), h('div', { class: 'bar hp' }, hp), num), hp, num };
+    };
+    const a = side(0), b = side(1), clock = h('b', { class: 'pix' });
+    el.replaceChildren(
+      h('div', { class: 'kind pix' }, 'Duel in the Proving Grounds'),
+      h('div', { class: 'duelbar' }, a.box, clock, b.box),
+      fighting
+        ? h('div', { class: 'row between', style: 'margin-top:6px' }, h('span', { class: 'dim' }, 'SPACE to strike. Get within reach.'), h('button', { class: 'mini danger', onclick: () => G.send({ t: 'forfeit' }) }, 'Forfeit'))
+        : h('div', { class: 'dim', style: 'margin-top:6px' }, 'Head to the ring south of the farm to watch.'));
+    duelDyn = { hp: [a.hp, b.hp], nums: [a.num, b.num], clock };
+  }
+  d.hp.forEach((v, i) => { duelDyn!.hp[i].style.width = `${Math.round((v / DUEL_HP) * 100)}%`; duelDyn!.nums[i].textContent = `${v} / ${DUEL_HP}`; });
+  tickDuel();
+}
+
+/** A challenge to answer (with buttons and Y / N), or yours waiting for an answer. */
+function renderChallenge(room: RoomView) {
+  const el = $('challenge');
+  const c = room.challenge, out = room.challenging;
+  const key = c ? `in|${c.from}` : out ? `out|${out.to}` : '';
+  if (!key) { el.hidden = true; challengeKey = ''; challengeClock = null; return; }
+  el.hidden = false;
+  if (key !== challengeKey) {
+    if (c && !challengeKey.startsWith('in')) sfx.challenge();
+    challengeKey = key;
+    challengeClock = h('span', { class: 'dim' });
+    el.replaceChildren(c
+      ? h('div', {},
+        h('div', { class: 'text' }, `${c.name} challenges you to a duel!`),
+        h('div', { class: 'row between' }, challengeClock,
+          h('div', { class: 'row' },
+            h('button', { class: 'primary', onclick: () => G.send({ t: 'answer', yes: true }) }, 'Accept (Y)'),
+            h('button', { onclick: () => G.send({ t: 'answer', yes: false }) }, 'Decline (N)'))))
+      : h('div', { class: 'row between' }, h('span', {}, `You challenged ${out!.name}. Waiting for an answer…`), challengeClock));
+  }
+  tickDuel();
+}
+
+function tickDuel() {
+  const room = G.room;
+  if (!room) return;
+  if (duelDyn && room.duel) duelDyn.clock.textContent = mmss(secsLeft(room.duel.ms));
+  const c = room.challenge ?? room.challenging;
+  if (challengeClock && c) challengeClock.textContent = `${secsLeft(c.ms)}s`;
+}
+
 export function update(room: RoomView) {
-  setPrompt(promptAt.zone, promptAt.spot);
+  viewAt = performance.now();
+  renderDuel(room);
+  renderChallenge(room);
+  setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
   renderTopLeft(room);
   renderParty(room);
   renderPurse(room);
@@ -597,4 +682,5 @@ export function update(room: RoomView) {
 export function init() {
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
   addEventListener('pointerdown', applyMusic, { once: true });
+  setInterval(tickDuel, 250);
 }

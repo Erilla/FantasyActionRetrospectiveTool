@@ -3,7 +3,8 @@ import type { CardKind } from './types';
 
 export const T = 16;
 export const MW = 48;
-export const MH = 34;
+/** The map runs a few rows further south than the rest of the realm needs, for the duel ring's meadow. */
+export const MH = 40;
 
 export enum G { Grass, Path, Sand, Cave, Stone, Water, Cobble, Dock, Soil }
 export enum O {
@@ -38,6 +39,15 @@ export const DUMMY = { x: 38, y: 24 };
 /** The mood well, just west of the arena. */
 export const WELL = { x: 16, y: 19 };
 export const POND = { x: 22 * 16, y: 6 * 16 + 8 };
+/** The Proving Grounds: a fenced duel ring in the meadow south of the farm. Fence on the edge tiles, sand inside. No gate:
+ * duellists are placed inside by the server and let out when the duel ends, so nobody wanders in or out mid-fight. */
+export const RING = { x0: 33, y0: 30, x1: 44, y1: 36 };
+/** The ring's floor in pixels: a duellist's feet are always on it (the fence keeps them a little way in). */
+export const RING_FLOOR = { x0: (RING.x0 + 1) * T, y0: (RING.y0 + 1) * T, x1: RING.x1 * T, y1: RING.y1 * T };
+/** Where the two duellists start (west and east ends), and where they are let out afterwards (by the signpost). */
+export const RING_START: [[number, number], [number, number]] = [[(RING.x0 + 2) * T, (RING.y0 + 4) * T], [(RING.x1 - 1) * T, (RING.y0 + 4) * T]];
+export const RING_EXIT: [[number, number], [number, number]] = [[31 * T + 8, 31 * T + 4], [32 * T + 8, 32 * T + 4]];
+export const inRing = (x: number, y: number) => x >= RING_FLOOR.x0 && x <= RING_FLOOR.x1 && y >= RING_FLOOR.y0 && y <= RING_FLOOR.y1;
 /** The tavern yard: an open wooden deck with the back bar's wall along row `y0 - 1` and the counter on row `y0 + 1`. */
 export const TAVERN = { x0: 6, y0: 20, x1: 13, y1: 24 };
 /** Where the back bar's stove pipe smokes. */
@@ -57,6 +67,7 @@ export const SIGNS = [
   { x: 552, y: 254, title: 'MONSTER LAIR', sub: 'What went badly?' },
   { x: 308, y: 412, title: 'QUEST BOARD', sub: 'What should we start doing?' },
   { x: 384, y: 190, title: 'THE ARENA', sub: 'Topics are faced here' },
+  { x: 488, y: 548, title: 'PROVING GROUNDS', sub: 'Press C by a hero to duel' },
 ];
 
 export function rng(seed: number) {
@@ -157,6 +168,13 @@ export const GLOWS: { x: number; y: number }[] = [];
   ground[at(20, 5)] = ground[at(23, 7)] = G.Grass;
   for (const [x, y] of [[19, 6], [24, 6], [21, 8], [20, 4], [24, 5]]) decor.push({ x: x * T + 8, y: y * T + 14, kind: 'reed' });
   for (const [x, y] of [[2, 16], [5, 15], [5, 3]]) decor.push({ x: x * T + 10, y: y * T + 10, kind: 'reed' });
+
+  // the Proving Grounds: a sandy duel ring, fenced all round, reached by a lane off the east road
+  fill(ground, G.Sand, RING.x0 + 1, RING.y0 + 1, RING.x1 - 1, RING.y1 - 1);
+  for (let x = RING.x0; x <= RING.x1; x++) put(O.Fence, [x, RING.y0], [x, RING.y1]);
+  for (let y = RING.y0 + 1; y < RING.y1; y++) put(O.Fence, [RING.x0, y], [RING.x1, y]);
+  fill(ground, G.Path, 31, 26, 32, 32);
+  fill(keepClear, 1, 29, 29, RING.x1 + 1, RING.y1 + 1);
 
   fill(keepClear, 1, 8, 2, 13, 4);
   fill(keepClear, 1, 30, 15, 45, 15);

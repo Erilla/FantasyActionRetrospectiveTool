@@ -32,7 +32,8 @@ export const BEER_TIME = 60_000;
 /** Per-hero tallies of play in this realm (not about the cards): see the Chronicle's awards. */
 export type StatKey =
   | 'beers' | 'sips' | 'cheers' | 'monsterDmg' | 'kills' | 'bigHit' | 'dummyDmg' | 'logs' | 'stones' | 'gongs' | 'lamps'
-  | 'crops' | 'moods' | 'emotes' | 'treasureCheers' | 'distance' | 'trees' | 'rocks' | 'gems';
+  | 'crops' | 'moods' | 'emotes' | 'treasureCheers' | 'distance' | 'trees' | 'rocks' | 'gems'
+  | 'duelWins' | 'duelLosses' | 'duelDmg';
 export type Stats = Record<string, Partial<Record<StatKey, number>>>;
 /** How many lamp posts light the square and its roads. */
 export const LAMP_COUNT = 6;
@@ -44,6 +45,31 @@ export const MOODS = [
   { name: 'Bright', colour: '#ffd54a' },
   { name: 'Sunny', colour: '#ff9a4a' },
 ];
+
+/** Duels in the Proving Grounds: hit points, how long a bout lasts, and how long a challenge waits for an answer. */
+export const DUEL_HP = 100;
+export const DUEL_TIME = 90_000;
+export const CHALLENGE_TIME = 15_000;
+/** How close you must stand to a hero to challenge them. */
+export const CHALLENGE_REACH = 48;
+/** Each class's duel blow: reach in pixels, damage range, and the pause between blows. Close fighters hit harder and faster. */
+export const DUEL_MOVE: Record<HeroClass, { reach: number; min: number; max: number; every: number }> = {
+  knight: { reach: 56, min: 9, max: 13, every: 700 },
+  rogue: { reach: 84, min: 6, max: 9, every: 450 },
+  ranger: { reach: 170, min: 6, max: 9, every: 650 },
+  mage: { reach: 140, min: 10, max: 14, every: 1000 },
+  cleric: { reach: 120, min: 8, max: 11, every: 800 },
+};
+export type DuelEnd = 'ko' | 'forfeit' | 'left' | 'time';
+
+export interface DuelView {
+  /** The two duellists' hero ids, west and east. */
+  a: number; b: number;
+  names: [string, string];
+  hp: [number, number];
+  /** Milliseconds left when this view was sent. */
+  ms: number;
+}
 
 export const MAX_GROUP_NAME = 60;
 export const MAX_TEXT = 280;
@@ -112,6 +138,11 @@ export interface RoomView {
   felled: Record<string, number>;
   /** What every hero got up to; nothing secret. */
   stats: Stats;
+  /** The bout in the Proving Grounds, if one is on. */
+  duel: DuelView | null;
+  /** A challenge waiting for your answer, and one you sent that is waiting for theirs. */
+  challenge: { from: number; name: string; ms: number } | null;
+  challenging: { to: number; name: string; ms: number } | null;
 }
 
 export type Fx =
@@ -130,7 +161,12 @@ export type Fx =
   /** Every lamp in the square is lit. */
   | { k: 'aglow' }
   /** A blow at a tree or rock on tile `i`; `done` when it falls or breaks, `gem` if a gem turned up. */
-  | { k: 'chop'; by: number; i: number; hits: number; done: boolean; gem: boolean };
+  | { k: 'chop'; by: number; i: number; hits: number; done: boolean; gem: boolean }
+  /** A duel blow from hero `by` landing on hero `on`. */
+  | { k: 'duelHit'; by: number; on: number; dmg: number }
+  | { k: 'duelStart'; a: number; b: number; names: [string, string] }
+  /** `win` is null for a draw. */
+  | { k: 'duelEnd'; win: string | null; lose: string | null; how: DuelEnd };
 
 export type ClientMsg =
   | { t: 'join'; room: string; name: string; cls: HeroClass }
@@ -157,11 +193,18 @@ export type ClientMsg =
   /** Chop the tree or mine the rock on tile `i`. */
   | { t: 'chop'; i: number }
   /** Drop a mood stone in the well: 1 (stormy) to 5 (sunny). */
-  | { t: 'mood'; v: number };
+  | { t: 'mood'; v: number }
+  /** Challenge hero `to` to a duel; answer one with `answer`; strike in a duel; give up a duel. */
+  | { t: 'challenge'; to: number }
+  | { t: 'answer'; yes: boolean }
+  | { t: 'duelHit' }
+  | { t: 'forfeit' };
 
 export type ServerMsg =
   | { t: 'state'; s: RoomView }
   /** [id, x, y, dir, moving] for every hero in the realm. */
   | { t: 'pos'; p: [number, number, number, number, number][] }
   | { t: 'fx'; fx: Fx }
-  | { t: 'error'; msg: string };
+  | { t: 'error'; msg: string }
+  /** The server moves your hero (into or out of the duel ring); the client takes the new spot as its own. */
+  | { t: 'place'; x: number; y: number };

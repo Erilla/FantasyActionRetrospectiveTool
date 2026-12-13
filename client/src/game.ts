@@ -1,9 +1,9 @@
-import { BEER_SIPS, type CardKind, type CardView, type Fx, type HeroClass } from '../../shared/types';
+import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, DUEL_HP, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass } from '../../shared/types';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { footstep, sfx } from './audio';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash, lampSprite } from './sprites';
-import { FELL_HITS, MW as MAP_W, choppable, felled } from '../../shared/map';
+import { FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inRing } from '../../shared/map';
 import {
   BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
   type Prop, type Spot, type Zone,
@@ -24,18 +24,20 @@ interface Remote { x: number; y: number; tx: number; ty: number; dir: number; mo
 interface Floater { x: number; y: number; text: string; colour: string; life: number }
 interface Particle { x: number; y: number; vx: number; vy: number; colour: string; life: number; float?: boolean }
 /** A class attack in flight from (x0, y0) to (tx, ty): at the topic in the arena, or at the training dummy. */
-interface Attack { cls: HeroClass; x0: number; y0: number; tx: number; ty: number; t: number; dur: number; dmg: number; dummy: boolean }
+interface Attack { cls: HeroClass; x0: number; y0: number; tx: number; ty: number; t: number; dur: number; dmg: number; dummy: boolean; on?: number }
 interface Mark { cls: HeroClass; x: number; y: number; life: number; flip: number }
 interface Stone { x0: number; y0: number; x1: number; y1: number; t: number; skips: number }
 interface Ring { x: number; y: number; t: number; colour: string; max: number; flat: number }
 
 export const hooks = {
   /** The place and the nearby thing (if any) that the E key would act on. */
-  onZone: (_zone: Zone | null, _spot: Spot | null) => {},
+  onZone: (_zone: Zone | null, _spot: Spot | null, _foe: { id: number; name: string } | null) => {},
   onInteract: (_zone: Zone) => {},
   /** Opens a panel for something in the world: the quest log's notice board or the mood well. */
   onOpen: (_what: 'log' | 'well') => {},
   toast: (_msg: string) => {},
+  /** You are about to fight: make way for the keys. */
+  onDuel: () => {},
 };
 
 const me = { x: SPAWN.x + (Math.random() * 40 - 20), y: SPAWN.y + Math.random() * 12, dir: 0, moving: false, swing: 0, path: [] as [number, number][] };
@@ -57,6 +59,7 @@ let scale = 3;
 let camX = 0, camY = 0, ox = 0, oy = 0;
 let zone: Zone | null = null;
 let spot: Spot | null = null;
+let foeNear: { id: number; name: string } | null = null;
 // World toys: when each started, so they can animate for a while afterwards.
 let fireUntil = 0, gongAt = -9, dummyAt = -9, lastTrain = 0;
 const swayAt = new Map<Prop, number>();
@@ -118,6 +121,8 @@ export function start(el: HTMLCanvasElement) {
     if (k === 'e' || k === 'enter') { e.preventDefault(); interact(); }
     if (k === ' ') { e.preventDefault(); attack(); }
     if (k >= '1' && k <= '4') G.send({ t: 'emote', e: Number(k) - 1 });
+    if (k === 'c') challenge();
+    if ((k === 'y' || k === 'n') && G.room?.challenge) G.send({ t: 'answer', yes: k === 'y' });
     if (k.startsWith('arrow')) e.preventDefault();
   });
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -155,11 +160,71 @@ export function walkTo(tx: number, ty: number) {
   return me.path.length;
 }
 export const arrived = () => me.path.length === 0 && !me.moving;
+/** Where your hero's feet are, in pixels. */
+export const myPos = () => ({ x: Math.round(me.x), y: Math.round(me.y) });
 /** The place the hero is standing in, if any. */
 export const currentZone = () => zone;
 
 /** Forces the next position report to be sent (after a reconnect). */
 export const resendPosition = () => { lastSent = ''; };
+
+/** The server moved your hero: into the duel ring, or out of it. */
+let placedAt = -9;
+export function place(x: number, y: number) {
+  me.x = x; me.y = y; me.path = []; me.moving = false;
+  placedAt = clock;
+  lastSent = '';
+}
+
+/** Whether you are fighting in the ring, and who against. */
+export function myDuel() {
+  const d = G.room?.duel, id = G.room?.you.id;
+  if (!d || (d.a !== id && d.b !== id)) return null;
+  const mine = d.a === id ? 0 : 1;
+  return { foe: mine ? d.a : d.b, foeName: d.names[1 - mine], hp: d.hp[mine], foeHp: d.hp[1 - mine] };
+}
+
+/** The nearest other hero within reach of a challenge, if no bout involves either of you. */
+function nearFoe(): { id: number; name: string } | null {
+  const room = G.room;
+  if (!room || room.duel) return null;
+  let best: { id: number; name: string } | null = null, bestD = CHALLENGE_REACH;
+  for (const p of room.players) {
+    const h = p.id === room.you.id ? null : remotes.get(p.id);
+    if (!h) continue;
+    const d = Math.hypot(h.x - me.x, h.y - me.y);
+    if (d < bestD) { best = { id: p.id, name: p.name }; bestD = d; }
+  }
+  return best;
+}
+
+export function challenge() {
+  const room = G.room;
+  if (!room) return;
+  if (room.duel) return hooks.toast(`The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}.`);
+  if (room.challenging) return hooks.toast(`Waiting for ${room.challenging.name} to answer.`);
+  const foe = nearFoe();
+  if (!foe) return hooks.toast('Walk up to another hero and press C to challenge them to a duel.');
+  G.send({ t: 'challenge', to: foe.id });
+}
+
+let lastDuelHit = 0, lastFar = 0;
+function duelAttack() {
+  const d = myDuel();
+  const room = G.room;
+  if (!d || !room) return;
+  const cls = room.players.find((p) => p.id === room.you.id)?.cls ?? 'knight';
+  const move = DUEL_MOVE[cls];
+  const now = performance.now();
+  if (now - lastDuelHit < move.every) return;
+  const foe = remotes.get(d.foe);
+  if (!foe) return;
+  me.dir = Math.abs(foe.x - me.x) > Math.abs(foe.y - me.y) ? (foe.x < me.x ? 1 : 2) : foe.y < me.y ? 3 : 0;
+  if (Math.hypot(foe.x - me.x, foe.y - me.y) > move.reach) return void (now - lastFar > 1500 && (lastFar = now, hooks.toast(`Too far: your ${ATTACK_NAME[cls]} reaches ${Math.round(move.reach / T)} paces.`)));
+  lastDuelHit = now;
+  me.swing = 0.3;
+  G.send({ t: 'duelHit' });
+}
 
 function resize() {
   canvas.width = innerWidth;
@@ -170,10 +235,12 @@ function resize() {
 const nearBoss = () => Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 72;
 
 export function interact() {
-  if (spot) useSpot(spot);
+  if (myDuel()) duelAttack();
+  else if (spot) useSpot(spot);
   else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
   else if (zone?.id === 'arena') attack();
   else if (myBeer()) sip();
+  else if (foeNear) challenge();
 }
 
 /** Sips left in the tankard a hero holds. */
@@ -218,6 +285,8 @@ function train() {
 }
 
 export function attack() {
+  // In the ring, SPACE is for your opponent.
+  if (myDuel()) return duelAttack();
   const room = G.room;
   const fighting = room?.phase === 'adventure' && !!room.topicId && nearBoss();
   if (!fighting) {
@@ -245,7 +314,9 @@ export function setPositions(list: [number, number, number, number, number][]) {
     if (id === myId) continue;
     seen.add(id);
     const r = remotes.get(id);
-    if (r) { r.tx = x; r.ty = y; r.dir = dir; r.moving = !!moving; }
+    // a long jump is the server placing a hero (into or out of the ring): no sliding across the map
+    if (r && Math.hypot(r.tx - x, r.ty - y) > 64) { r.x = r.tx = x; r.y = r.ty = y; r.dir = dir; r.moving = !!moving; }
+    else if (r) { r.tx = x; r.ty = y; r.dir = dir; r.moving = !!moving; }
     else remotes.set(id, { x, y, tx: x, ty: y, dir, moving: !!moving, swing: 0 });
   }
   for (const id of remotes.keys()) if (!seen.has(id)) remotes.delete(id);
@@ -319,6 +390,27 @@ export function onFx(fx: Fx) {
       }
       break;
     }
+    case 'duelHit': {
+      const hero = heroPos(fx.by), foe = heroPos(fx.on);
+      const cls = G.room?.players.find((p) => p.id === fx.by)?.cls ?? 'knight';
+      if (hero) {
+        hero.swing = 0.3;
+        if (foe) hero.dir = Math.abs(foe.x - hero.x) > Math.abs(foe.y - hero.y) ? (foe.x < hero.x ? 1 : 2) : foe.y < hero.y ? 3 : 0;
+      }
+      const tx = foe?.x ?? hero?.x ?? 0, ty = (foe?.y ?? hero?.y ?? 0) - 12;
+      attacks.push({ cls, x0: hero?.x ?? tx, y0: (hero?.y ?? ty) - 14, tx, ty, t: 0, dur: ATTACK_TIME[cls] * 0.8, dmg: fx.dmg, dummy: true, on: fx.on });
+      sfx[cls]();
+      break;
+    }
+    case 'duelStart':
+      burst(((RING.x0 + RING.x1 + 1) / 2) * T, ((RING.y0 + RING.y1 + 1) / 2) * T, ['#ffffff', '#ffd54a'], 24, 90);
+      sfx.duel();
+      if (fx.a === G.room?.you.id || fx.b === G.room?.you.id) hooks.onDuel();
+      break;
+    case 'duelEnd':
+      if (fx.win) for (let i = 0; i < 7; i++) fireworks.push({ at: clock + i * 0.25, x: (RING.x0 + 2) * T + Math.random() * (RING.x1 - RING.x0 - 3) * T, y: (RING.y0 + 1) * T + Math.random() * 3 * T });
+      if (fx.win) sfx.victory(); else sfx.duel();
+      break;
     case 'aglow':
       for (let i = 0; i < 9; i++) fireworks.push({ at: clock + i * 0.28, x: 21 * T + Math.random() * 6 * T, y: 17 * T + Math.random() * 3 * T });
       sfx.aglow();
@@ -410,7 +502,12 @@ function land(a: Attack) {
   burst(a.tx, a.ty, hit.colours, Math.ceil(hit.n * small), hit.power * small);
   marks.push({ cls: a.cls, x: a.tx, y: a.ty, life: 0.22, flip: Math.random() < 0.5 ? 1 : -1 });
   floaters.push({ x: a.tx + (Math.random() * 16 - 8), y: a.ty - (a.dummy ? 8 : 4), text: `-${a.dmg}`, colour: '#ffec70', life: 0.9 });
-  if (a.dummy) {
+  if (a.on !== undefined) {
+    // a duel blow: the struck hero flinches, and your screen shakes if it was you
+    const h = heroPos(a.on);
+    if (h) h.swing = Math.max(h.swing, 0.15);
+    if (a.on === G.room?.you.id) { shake = Math.max(shake, 0.18); flash = 0.06; }
+  } else if (a.dummy) {
     dummyAt = clock;
   } else {
     shake = Math.max(shake, a.cls === 'mage' ? 0.22 : 0.12);
@@ -509,9 +606,16 @@ function update(dt: number) {
     for (const i of gone) felled.add(i);
   }
 
+  // Out of a bout but still in the ring (say the server restarted mid-duel): step out by the gate.
+  if (room && !myDuel() && inRing(me.x, me.y) && clock - placedAt > 2) place(...RING_EXIT[0]);
+
   const z = zoneAt(me.x, me.y);
   const s = spotAt();
-  if (z !== zone || s?.id !== spot?.id || s?.i !== spot?.i || s?.verb !== spot?.verb) { zone = z; spot = s; hooks.onZone(z, s && QUIET.has(s.id) ? null : s); }
+  const f = nearFoe();
+  if (z !== zone || s?.id !== spot?.id || s?.i !== spot?.i || s?.verb !== spot?.verb || f?.id !== foeNear?.id) {
+    zone = z; spot = s; foeNear = f;
+    hooks.onZone(z, s && QUIET.has(s.id) ? null : s, f);
+  }
 }
 
 const STONE_TIME = 1.1;
@@ -770,6 +874,7 @@ function render() {
 
   const sprites: Sprite[] = [];
   const labels: { x: number; y: number; text: string; colour: string }[] = [];
+  const bars: { x: number; y: number; hp: number; mine: boolean }[] = [];
   let tip: { x: number; y: number; text: string } | null = null;
   let tipDist = 20;
   // A card's text shows when the mouse hovers over it, or failing that when the hero stands beside it.
@@ -893,6 +998,10 @@ function render() {
         drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed);
         if (beer && dir !== 3) drawMug(mx, my - (swing > 0 ? 4 : 0), beer);
       } });
+      if (room.duel && (room.duel.a === p.id || room.duel.b === p.id)) {
+        const hp = room.duel.hp[room.duel.a === p.id ? 0 : 1];
+        bars.push({ x, y: y - 40, hp, mine: p.id === room.you.id });
+      }
       labels.push({ x, y: y - 31, text: `${p.name} Lv${p.level}`, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff' });
       const em = emotes.get(p.id);
       if (em) labels.push({ x, y: y - 41, text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
@@ -943,6 +1052,14 @@ function render() {
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
   for (const p of particles) { g.fillStyle = p.colour; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
+  // duellists' hit points
+  for (const b of bars) {
+    const w = 24, fill = Math.round((b.hp / DUEL_HP) * (w - 2));
+    rect(INK, b.x - w / 2, b.y, w, 4);
+    rect('#5a1f1f', b.x - w / 2 + 1, b.y + 1, w - 2, 2);
+    rect(b.hp > DUEL_HP * 0.5 ? '#5fd35f' : b.hp > DUEL_HP * 0.25 ? '#ffd54a' : '#ff5a4a', b.x - w / 2 + 1, b.y + 1, fill, 2);
+    if (b.mine) rect('#ffec70', b.x - w / 2, b.y - 1, w, 1);
+  }
 
   // text is drawn in screen space so it stays crisp
   g.setTransform(1, 0, 0, 1, 0, 0);

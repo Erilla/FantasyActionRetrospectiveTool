@@ -85,6 +85,9 @@ function onMessage(msg: ServerMsg) {
     case 'error':
       ui.toast(msg.msg);
       break;
+    case 'place':
+      game.place(msg.x, msg.y);
+      break;
     case 'fx': {
       const fx = msg.fx;
       game.onFx(fx);
@@ -94,6 +97,16 @@ function onMessage(msg: ServerMsg) {
       if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner || 'the party'}.`); }
       if (fx.k === 'levelUp') { sfx.levelUp(); ui.toast(`${fx.name} reached level ${fx.level}!`); }
       if (fx.k === 'slain') ui.toast('The monster is slain!');
+      if (fx.k === 'duelStart') ui.toast(`${fx.names[0]} and ${fx.names[1]} step into the Proving Grounds!`);
+      if (fx.k === 'duelEnd') {
+        const { win, lose } = fx;
+        ui.toast(!win ? 'Time! The duel is a draw.' : {
+          ko: `${win} knocks out ${lose}! ${win} wins the duel!`,
+          forfeit: `${lose} yields. ${win} wins the duel!`,
+          left: `${lose} has fled the realm. ${win} wins the duel!`,
+          time: `Time! ${win} wins the duel on hit points.`,
+        }[fx.how]);
+      }
       if (fx.k === 'phase') {
         sfx.phase();
         ui.toast({ gather: 'Back to the gathering!', muster: 'All is revealed: muster the cards!', vote: 'Pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
@@ -103,13 +116,15 @@ function onMessage(msg: ServerMsg) {
   }
 }
 
-game.hooks.onZone = (zone, spot) => { ui.setPrompt(zone, spot); ui.followZone(zone); };
+game.hooks.onZone = (zone, spot, foe) => { ui.setPrompt(zone, spot, foe); ui.followZone(zone); };
+// A duellist's keys go to the fight: close any board and let go of its text box.
+game.hooks.onDuel = () => { ui.closePanel(); (document.activeElement as HTMLElement | null)?.blur?.(); };
 game.hooks.onInteract = (zone) => { if (zone.id !== 'arena') ui.openPanel(zone.id); };
 game.hooks.onOpen = (what) => ui.openPanel(what);
 game.hooks.toast = ui.toast;
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();
-Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived } });
+Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: game.myPos, room: () => G.room } });
 
 $<HTMLFormElement>('join').addEventListener('submit', async (e) => {
   e.preventDefault();

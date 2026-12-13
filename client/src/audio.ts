@@ -123,6 +123,10 @@ export const sfx = {
   questDone: play(() => arp([523, 659, 784, 1047, 1319], 0.08, 0.2)),
   levelUp: play(() => arp([440, 554, 659, 880, 1109, 1319], 0.06, 0.18)),
   emote: play(() => tone(700, 0, 0.05, 'triangle', 0.05)),
+  /** A challenge arrives; the bell for a bout; a bout won. */
+  challenge: play(() => { tone(660, 0, 0.12, 'square', 0.04); tone(880, 0.14, 0.18, 'square', 0.04); }),
+  duel: play(() => { for (const at of [0, 0.35]) { tone(587, at, 0.9, 'sine', 0.06, 580); tone(1175, at, 0.5, 'sine', 0.02); } }),
+  victory: play(() => arp([523, 659, 784, 1047, 784, 1047, 1319], 0.09, 0.22)),
 };
 
 // A small looping tune: melody over a bass line, sixteen steps in A minor pentatonic.
