@@ -19,10 +19,11 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    read everyone's cards, but other heroes' cards are drawn greyed out and
    marked "Not yet revealed" until the next phase. You can edit or burn your
    own cards; edits are allowed until the Tribute begins. To keep the party
-   on its cards, the tavern bar, the Proving Grounds and the arena are closed
-   until the Muster: the bar's shutters are down, the arena is roped off, and
-   no duels can be fought. Stepping back to the Gather closes them again
-   (tankards are cleared away and a running duel is called off).
+   on its cards, the tavern bar and the Proving Grounds are closed until the
+   Muster (the bar's shutters are barred and no duels can be fought), and the
+   arena is still under construction, scaffolding and all, though heroes can
+   walk across it. Stepping back to the Gather closes them again (tankards are
+   cleared away and a running duel is called off).
 2. **Muster.** Everything is revealed. In each place, drag a card onto another
    of the same kind to group duplicates: monsters form a **pack**, treasures a
    **hoard** and quests a **company**. Anyone can group cards or split one back

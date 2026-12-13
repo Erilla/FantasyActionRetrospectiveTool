@@ -28,7 +28,7 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; hin
   quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
 const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. You can read everyone\'s cards, dimmed until the muster. The bar, the arena and the Proving Grounds open after the gather.' },
+  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. You can read everyone\'s cards, dimmed until the muster. The bar and the Proving Grounds open after the gather, and the arena is still being built.' },
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies.' },
   vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },

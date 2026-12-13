@@ -63,13 +63,12 @@ export const DUEL_MOVE: Record<HeroClass, { reach: number; min: number; max: num
 /** `closed`: the Game Master stepped back to the gather mid-bout, which shuts the ring; nobody wins. */
 export type DuelEnd = 'ko' | 'forfeit' | 'left' | 'time' | 'closed';
 
-/** The bar, the Proving Grounds and the arena are shut during the gather, so the party spends it adding cards. */
+/** The bar and the Proving Grounds are shut during the gather, and the arena is under construction, so the party spends it adding cards. */
 export const closedIn = (phase: Phase | undefined) => phase === 'gather';
 /** What a hero is told when they try a place that is shut. */
 export const CLOSED = {
   bar: 'The bar opens after the gather.',
   ring: 'The Proving Grounds open after the gather.',
-  arena: 'The arena is closed until the muster.',
 };
 
 export interface DuelView {

@@ -3,7 +3,7 @@ import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { footstep, sfx } from './audio';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash, lampSprite } from './sprites';
-import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inArena, inRing, outsideArena, setArenaClosed } from '../../shared/map';
+import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inRing } from '../../shared/map';
 import {
   BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
   type Prop, type Spot, type Zone,
@@ -138,7 +138,6 @@ export function start(el: HTMLCanvasElement) {
     const wx = e.clientX / scale + camX, wy = e.clientY / scale + camY;
     if (myDuel() && !inRing(wx, wy)) return hooks.onLeaveRing();
     if (G.room?.phase === 'adventure' && Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) < 34 && nearBoss()) return attack();
-    if (shut() && inArena(wx, wy)) return void (performance.now() - lastShutTold > 1500 && (lastShutTold = performance.now(), hooks.toast(CLOSED.arena)));
     me.path = findPath(me.x, me.y, wx, wy);
   });
 
@@ -182,9 +181,8 @@ export function place(x: number, y: number) {
   lastSent = '';
 }
 
-/** Whether the bar, the Proving Grounds and the arena are shut (they are during the gather). */
+/** Whether the bar and the Proving Grounds are shut and the arena is being built (they are during the gather). */
 export const shut = () => !!G.room && closedIn(G.room.phase);
-let lastShutTold = 0;
 
 /** Whether you are fighting in the ring, and who against. */
 export function myDuel() {
@@ -627,10 +625,6 @@ function update(dt: number) {
     for (const i of gone) felled.add(i);
   }
 
-  // The arena is roped off in the gather; a hero who finds themselves on its floor steps out (the server does the same).
-  setArenaClosed(shut());
-  if (shut() && inArena(me.x, me.y) && clock - placedAt > 1) place(...outsideArena(me.x, me.y));
-
   // Out of a bout but still in the ring (say the server restarted mid-duel): step out by the gate.
   if (room && !myDuel() && inRing(me.x, me.y) && clock - placedAt > 2) place(...RING_EXIT[0]);
 
@@ -868,8 +862,8 @@ function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
 
 interface Sprite { y: number; draw: () => void }
 
-/** The signposts whose places are shut during the gather. */
-const CLOSED_SIGNS = new Set(['THE ARENA', 'PROVING GROUNDS']);
+/** The arena's signpost during the gather. */
+const ARENA_SIGN = 'THE ARENA';
 
 /** A little plank lettered in red, standing with the middle of its bottom edge at (x, y): lettered in screen pixels so it stays sharp. */
 function drawPlaque(x: number, y: number, text: string) {
@@ -890,46 +884,70 @@ function drawPlaque(x: number, y: number, text: string) {
   g.setTransform(scale, 0, 0, scale, ox, oy);
 }
 
-/** A rope from (x0, y0) to (x1, y1), red and white, sagging a little between stakes. */
-function drawRope(x0: number, y0: number, x1: number, y1: number) {
-  const n = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0)));
-  const sag = Math.abs(x1 - x0) > Math.abs(y1 - y0) ? 3 : 1;
-  for (let k = 0; k <= n; k++) {
-    const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * sag;
-    rect(INK, x, y - 1, 1, 3);
-    rect(Math.floor(k / 3) % 2 ? '#ffffff' : '#d0342c', x, y, 1, 1);
+/** A wooden scaffold two storeys high, its poles standing at (x, y). */
+function scaffold(x: number, y: number) {
+  for (const px of [x - 15, x + 13]) { rect(INK, px - 1, y - 41, 4, 42); rect('#a8743c', px, y - 40, 2, 40); }
+  for (let k = 0; k <= 25; k++) {
+    rect('#8a5a2e', x - 13 + k, y - 3 - Math.round((k * 13) / 25), 1, 2);
+    rect('#8a5a2e', x + 12 - k, y - 21 - Math.round((k * 13) / 25), 1, 2);
+  }
+  for (const py of [y - 18, y - 36]) {
+    rect(INK, x - 19, py - 1, 38, 5); rect('#c9965a', x - 18, py, 36, 3); rect('#8a5a2e', x - 18, py + 2, 36, 1);
+    for (const px of [x - 15, x + 13]) rect('#e8cc90', px, py - 2, 2, 1);
+  }
+  // a bucket hung from the top
+  rect('#3b3442', x + 2, y - 35, 1, 6); rect(INK, x - 1, y - 30, 7, 6); rect('#8d8794', x, y - 29, 5, 4);
+}
+/** A stack of sawn planks. */
+function planks(x: number, y: number) {
+  for (let i = 0; i < 4; i++) {
+    const dx = (i % 2) * 3;
+    rect(INK, x - 16 + dx, y - 5 - i * 3, 30, 5);
+    rect(i % 2 ? '#c9965a' : '#b5824a', x - 15 + dx, y - 4 - i * 3, 28, 2);
+    rect('#e8cc90', x + 12 + dx, y - 4 - i * 3, 1, 2);
   }
 }
-const stake = (x: number, y: number) => { rect(INK, x - 2, y - 11, 4, 12); rect('#8a5a2e', x - 1, y - 10, 2, 10); rect('#d0342c', x - 1, y - 10, 2, 2); };
+/** Dressed stone blocks waiting to be laid, with a pick leaning on them. */
+function stoneBlocks(x: number, y: number) {
+  for (const [bx, by] of [[-10, 0], [0, 0], [-5, -6]]) {
+    rect(INK, x + bx - 1, y + by - 7, 11, 8);
+    rect('#b3adb9', x + bx, y + by - 6, 9, 6); rect('#d6d0dc', x + bx, y + by - 6, 9, 1); rect('#8d8794', x + bx, y + by - 1, 9, 1);
+  }
+  for (let k = 0; k < 12; k++) rect('#8a5a2e', x + 11 + Math.round(k / 3), y - 1 - k, 1, 1);
+  rect(INK, x + 11, y - 14, 9, 3); rect('#c0c0c8', x + 12, y - 13, 7, 1);
+}
+/** A sawhorse with a board on it saying the arena is still being built. */
+function sawhorse(x: number, y: number) {
+  for (const lx of [x - 11, x + 10]) for (let k = 0; k < 9; k++) { rect(INK, lx - 2 + Math.round(k / 3), y - k, 1, 1); rect(INK, lx + 2 - Math.round(k / 3), y - k, 1, 1); }
+  rect(INK, x - 15, y - 11, 30, 4); rect('#c9965a', x - 14, y - 10, 28, 2);
+  drawPlaque(x, y - 10, 'UNDER CONSTRUCTION');
+}
 
-/** The arena's ropes, the bar's shutters and the CLOSED boards: drawn while the gather lasts. */
+/** The building site in the arena, the bar's wooden shutters and the CLOSED boards: drawn while the gather lasts. */
 function closedSprites(sprites: Sprite[]) {
-  // A rope round the arena's floor, tied to stakes along its edge (the pillars stand at the corners).
-  const ax0 = ARENA.x0 * T + 8, ax1 = ARENA.x1 * T + 8, ay0 = ARENA.y0 * T + 8, ay1 = ARENA.y1 * T + 8;
-  const xs = [ax0, ax0 + 44, ax0 + 88, ax0 + 132, ax1], ys = [ay0, ay0 + 40, ay0 + 88, ay1];
-  const posts: [number, number][] = [
-    ...xs.map((x) => [x, ay0] as [number, number]), ...ys.slice(1).map((y) => [ax1, y] as [number, number]),
-    ...xs.slice(0, -1).reverse().map((x) => [x, ay1] as [number, number]), ...ys.slice(1, -1).reverse().map((y) => [ax0, y] as [number, number]),
-  ];
-  posts.forEach(([x, y], i) => {
-    const [nx, ny] = posts[(i + 1) % posts.length];
-    const corner = (x === ax0 || x === ax1) && (y === ay0 || y === ay1);
-    sprites.push({ y: Math.max(y, ny) + 4, draw: () => drawRope(x, y - 8, nx, ny - 8) });
-    if (!corner) sprites.push({ y: y + 1, draw: () => stake(x, y) });
-  });
-  // CLOSED boards hung on the rope where the roads come in
-  for (const [x, y] of [[ax0, 17 * T + 4], [ax1, 17 * T + 4], [24 * T, ay1 + 4]]) sprites.push({ y: y + 1, draw: () => drawPlaque(x, y, 'CLOSED') });
+  // The arena is being built: scaffolding by the north pillars, timber and stone, and a board in the middle. Nothing here blocks the way.
+  const ax0 = ARENA.x0 * T, ax1 = (ARENA.x1 + 1) * T, ay0 = ARENA.y0 * T, ay1 = (ARENA.y1 + 1) * T;
+  sprites.push({ y: ay0 + 30, draw: () => scaffold(ax0 + 40, ay0 + 30) });
+  sprites.push({ y: ay0 + 30, draw: () => scaffold(ax1 - 40, ay0 + 30) });
+  sprites.push({ y: ay1 - 26, draw: () => planks(ax0 + 36, ay1 - 26) });
+  sprites.push({ y: ay1 - 24, draw: () => stoneBlocks(ax1 - 44, ay1 - 24) });
+  sprites.push({ y: BOSS.y + 14, draw: () => sawhorse(BOSS.x, BOSS.y + 14) });
   // the Proving Grounds: boards on the fence
   const rx = ((RING.x0 + RING.x1 + 1) / 2) * T;
   sprites.push({ y: RING.y0 * T + 15, draw: () => drawPlaque(rx, RING.y0 * T + 14, 'CLOSED') });
   sprites.push({ y: RING.y1 * T + 15, draw: () => drawPlaque(rx, RING.y1 * T + 14, 'CLOSED') });
-  // the bar: shutters pulled down over the shelves, and a board on the counter
-  const mid = ((TAVERN.x0 + TAVERN.x1 + 1) / 2) * T, wallTop = TAVERN.y0 * T - 38, wallBottom = TAVERN.y0 * T - 1;
+  // the bar: wooden shutters barred across the shelves, and a board on the counter
+  const mid = ((TAVERN.x0 + TAVERN.x1 + 1) / 2) * T, top = TAVERN.y0 * T - 38, bottom = TAVERN.y0 * T - 1, midY = Math.round((top + bottom) / 2);
   sprites.push({ y: TAVERN.y0 * T - 0.5, draw: () => {
-    rect(INK, mid - 65, wallTop - 1, 130, wallBottom - wallTop + 1);
-    rect('#8d8794', mid - 64, wallTop, 128, wallBottom - wallTop);
-    for (let y = wallTop + 3; y < wallBottom; y += 4) { rect('#6e6875', mid - 64, y, 128, 1); rect('#b3adb9', mid - 64, y + 1, 128, 1); }
-    rect('#3b3442', mid - 6, wallBottom - 4, 12, 2);
+    rect(INK, mid - 65, top - 1, 130, bottom - top + 1);
+    for (let x = mid - 64, k = 0; x < mid + 64; x += 8, k++) { rect(k % 2 ? '#7a4f28' : '#8a5a2e', x, top, 8, bottom - top); rect('#5b3a1e', x, top, 1, bottom - top); rect('#a8743c', x + 1, top, 1, bottom - top); }
+    rect(INK, mid, top, 1, bottom - top);
+    for (const by of [top + 5, bottom - 7]) {
+      rect('#3b3442', mid - 64, by, 128, 2);
+      for (let x = mid - 60; x < mid + 64; x += 8) rect('#b3adb9', x, by, 1, 1);
+    }
+    rect(INK, mid - 61, midY - 3, 122, 7); rect('#a8743c', mid - 60, midY - 2, 120, 5); rect('#c9965a', mid - 60, midY - 2, 120, 1); rect('#6b4423', mid - 60, midY + 2, 120, 1);
+    for (const hx of [mid - 52, mid + 48]) { rect('#3b3442', hx, midY - 4, 4, 9); rect('#8d8794', hx + 1, midY - 3, 1, 1); }
   } });
   sprites.push({ y: (TAVERN.y0 + 1) * T + 15, draw: () => drawPlaque(mid, (TAVERN.y0 + 1) * T + 6, 'CLOSED') });
 }
@@ -1002,7 +1020,7 @@ function render() {
     const off = since < 1 ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
     sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x + off, p.y) });
   }
-  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(closed && CLOSED_SIGNS.has(sign.title) ? { ...sign, sub: 'Closed until the muster' } : sign) });
+  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(closed && sign.title === ARENA_SIGN ? { ...sign, sub: 'Under construction' } : sign) });
   if (closed) closedSprites(sprites);
   for (const [k, f] of FLAMES.entries()) sprites.push({ y: f.sort, draw: () => flame(f.x, f.y, f.big, k === 0 ? Math.max(0, Math.min(1, fireUntil - clock)) : 0) });
   // the duck on the pond

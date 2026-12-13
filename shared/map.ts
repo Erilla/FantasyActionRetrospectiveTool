@@ -25,14 +25,8 @@ export const ZONES: Zone[] = [
   { id: 'quest', x0: 18, y0: 27, x1: 29, y1: 30 },
   { id: 'arena', x0: 18, y0: 12, x1: 29, y1: 20 },
 ];
-/** The arena's floor, in tiles. It is roped off during the gather (see `setArenaClosed`). */
+/** The arena's floor, in tiles. During the gather it is a building site (heroes can still walk across it). */
 export const ARENA = ZONES.find((z) => z.id === 'arena')!;
-const arenaTile = (tx: number, ty: number) => tx >= ARENA.x0 && tx <= ARENA.x1 && ty >= ARENA.y0 && ty <= ARENA.y1;
-/** Whether a hero's feet at (x, y) are on the arena's floor. */
-export const inArena = (x: number, y: number) => arenaTile(Math.floor(x / T), Math.floor(y / T));
-/** In the browser: whether the arena is roped off, so walking and paths go round it. (The server serves many realms and checks phases itself.) */
-let arenaClosed = false;
-export const setArenaClosed = (closed: boolean) => { arenaClosed = closed; };
 /** Where the current topic stands during the adventure. */
 export const BOSS = { x: 24 * T, y: 15 * T + 8 };
 export const BOARD = { x: 26 * T, y: 25 * T };
@@ -75,7 +69,6 @@ export const SIGNS = [
   { x: 552, y: 254, title: 'MONSTER LAIR', sub: 'What went badly?' },
   { x: 308, y: 412, title: 'QUEST BOARD', sub: 'What should we start doing?' },
   { x: 384, y: 190, title: 'THE ARENA', sub: 'Topics are faced here' },
-  { x: 488, y: 548, title: 'PROVING GROUNDS', sub: 'Press C by a hero to duel' },
 ];
 
 export function rng(seed: number) {
@@ -237,30 +230,10 @@ export function choppable(i: number): 'tree' | 'rock' | null {
   return o === O.Tree || o === O.Palm ? 'tree' : o === O.Rock || o === O.Stalagmite ? 'rock' : null;
 }
 
-function solidGround(tx: number, ty: number) {
+export function solidTile(tx: number, ty: number) {
   if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return true;
   const i = at(tx, ty);
   return ground[i] === G.Water || (objects[i] !== O.None && !felled.has(i));
-}
-export const solidTile = (tx: number, ty: number) => solidGround(tx, ty) || (arenaClosed && arenaTile(tx, ty));
-
-/** The nearest open spot outside the arena, for a hero standing in it when it closes: [x, y] in pixels. */
-export function outsideArena(x: number, y: number): [number, number] {
-  const sx = Math.max(0, Math.min(MW - 1, Math.floor(x / T))), sy = Math.max(0, Math.min(MH - 1, Math.floor(y / T)));
-  const seen = new Uint8Array(MW * MH);
-  const queue = [at(sx, sy)];
-  seen[at(sx, sy)] = 1;
-  for (let q = 0; q < queue.length; q++) {
-    const cx = queue[q] % MW, cy = Math.floor(queue[q] / MW);
-    if (!arenaTile(cx, cy) && !solidGround(cx, cy)) return [cx * T + 8, cy * T + 10];
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = cx + dx, ny = cy + dy;
-      if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || seen[at(nx, ny)]) continue;
-      seen[at(nx, ny)] = 1;
-      queue.push(at(nx, ny));
-    }
-  }
-  return [SPAWN.x, SPAWN.y];
 }
 
 /** Collision test for a hero whose feet are centred on (x, y). */
