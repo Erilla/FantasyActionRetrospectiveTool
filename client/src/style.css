@@ -87,6 +87,8 @@ button.x { padding: 4px 7px; }
 .steps span.done { color: var(--good); }
 #banner { text-align: center; }
 #challenge { border-color: var(--gold); }
+#duel.far { padding-top: 6px; padding-bottom: 6px; font-size: 12px; }
+#duel.far b.pix { font-size: 8px; margin-left: 8px; }
 #ask { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(380px, calc(100vw - 24px)); z-index: 6; border-color: var(--gold); display: grid; gap: 8px; text-align: center; box-shadow: 0 0 0 100vmax rgba(20, 12, 4, 0.35), 0 8px 0 rgba(0, 0, 0, 0.3); }
 #ask[hidden] { display: none; }
 #ask .kind { font-size: 9px; color: var(--head); }

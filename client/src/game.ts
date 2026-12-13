@@ -40,6 +40,8 @@ export const hooks = {
   onDuel: () => {},
   /** A duellist tried to leave the ring: ask whether they mean to forfeit. */
   onLeaveRing: () => {},
+  /** The hero came within sight of the duel ring, or wandered off. */
+  onNearRing: (_near: boolean) => {},
 };
 
 const me = { x: SPAWN.x + (Math.random() * 40 - 20), y: SPAWN.y + Math.random() * 12, dir: 0, moving: false, swing: 0, path: [] as [number, number][] };
@@ -529,7 +531,10 @@ function footsteps() {
   stride = frame;
 }
 
-let pushOut = 0, asked = false;
+let pushOut = 0, asked = false, nearRing = false;
+/** Within about a screen of the Proving Grounds, where the bout can be watched. */
+const NEAR_RING = 12 * T;
+export const isNearRing = () => nearRing;
 function update(dt: number) {
   let dx = 0, dy = 0;
   if (!typing()) {
@@ -617,6 +622,9 @@ function update(dt: number) {
 
   // Out of a bout but still in the ring (say the server restarted mid-duel): step out by the gate.
   if (room && !myDuel() && inRing(me.x, me.y) && clock - placedAt > 2) place(...RING_EXIT[0]);
+
+  const ringDist = Math.hypot(Math.max(RING.x0 * T - me.x, 0, me.x - (RING.x1 + 1) * T), Math.max(RING.y0 * T - me.y, 0, me.y - (RING.y1 + 1) * T));
+  if ((ringDist < NEAR_RING) !== nearRing) { nearRing = !nearRing; hooks.onNearRing(nearRing); }
 
   const z = zoneAt(me.x, me.y);
   const s = spotAt();

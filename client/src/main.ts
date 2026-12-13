@@ -123,6 +123,7 @@ game.hooks.onInteract = (zone) => { if (zone.id !== 'arena') ui.openPanel(zone.i
 game.hooks.onOpen = (what) => ui.openPanel(what);
 game.hooks.toast = ui.toast;
 game.hooks.onLeaveRing = ui.askLeave;
+game.hooks.onNearRing = ui.setNearRing;
 ui.uiHooks.challenge = (to) => game.challenge(to);
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();

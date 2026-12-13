@@ -616,17 +616,32 @@ let duelDyn: { hp: HTMLElement[]; nums: HTMLElement[]; clock: HTMLElement } | nu
 let challengeClock: HTMLElement | null = null;
 /** Whether the "leave the ring?" question is up. */
 let leaving = false;
+/** Whether your hero is close enough to the ring to watch: onlookers further off get a one-line notice. */
+let nearRing = false;
+export function setNearRing(near: boolean) { nearRing = near; if (G.room) renderDuel(G.room); }
 const secsLeft = (ms: number) => Math.max(0, Math.ceil((ms - (performance.now() - viewAt)) / 1000));
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-/** The bout in the Proving Grounds, for everyone to follow; the duellists get a way to yield. */
+/** The bout in the Proving Grounds: a scoreboard for the duellists and anyone near the ring, a one-line notice for the rest. */
 function renderDuel(room: RoomView) {
   const el = $('duel');
   const d = room.duel;
   if (!d) { el.hidden = true; duelKey = ''; duelDyn = null; return; }
   el.hidden = false;
   const fighting = d.a === room.you.id || d.b === room.you.id;
-  const key = `${d.a}|${d.b}|${fighting}`;
+  const full = fighting || nearRing;
+  el.classList.toggle('far', !full);
+  const key = `${d.a}|${d.b}|${fighting}|${full}`;
+  if (!full) {
+    if (key !== duelKey || !duelDyn) {
+      duelKey = key;
+      const clock = h('b', { class: 'pix' });
+      el.replaceChildren(h('div', { class: 'row between' }, h('span', {}, h('b', {}, `${d.names[0]} vs ${d.names[1]}`), ' are duelling in the Proving Grounds, south of the farm.'), clock));
+      duelDyn = { hp: [], nums: [], clock };
+    }
+    tickDuel();
+    return;
+  }
   if (key !== duelKey || !duelDyn) {
     duelKey = key;
     const side = (i: number) => {
@@ -637,10 +652,10 @@ function renderDuel(room: RoomView) {
     el.replaceChildren(
       h('div', { class: 'kind pix' }, 'Duel in the Proving Grounds'),
       h('div', { class: 'duelbar' }, a.box, clock, b.box),
-      h('div', { class: 'dim', style: 'margin-top:6px' }, fighting ? 'SPACE to strike. Get within reach.' : 'Head to the ring south of the farm to watch.'));
+      h('div', { class: 'dim', style: 'margin-top:6px' }, fighting ? 'SPACE to strike. Get within reach.' : 'You are watching from beside the ring.'));
     duelDyn = { hp: [a.hp, b.hp], nums: [a.num, b.num], clock };
   }
-  d.hp.forEach((v, i) => { duelDyn!.hp[i].style.width = `${Math.round((v / DUEL_HP) * 100)}%`; duelDyn!.nums[i].textContent = `${v} / ${DUEL_HP}`; });
+  d.hp.forEach((v, i) => { if (!duelDyn!.hp[i]) return; duelDyn!.hp[i].style.width = `${Math.round((v / DUEL_HP) * 100)}%`; duelDyn!.nums[i].textContent = `${v} / ${DUEL_HP}`; });
   tickDuel();
 }
 
