@@ -1,9 +1,9 @@
-import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, DUEL_HP, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass } from '../../shared/types';
+import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass } from '../../shared/types';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { footstep, sfx } from './audio';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash, lampSprite } from './sprites';
-import { FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inRing } from '../../shared/map';
+import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inArena, inRing, outsideArena, setArenaClosed } from '../../shared/map';
 import {
   BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
   type Prop, type Spot, type Zone,
@@ -138,6 +138,7 @@ export function start(el: HTMLCanvasElement) {
     const wx = e.clientX / scale + camX, wy = e.clientY / scale + camY;
     if (myDuel() && !inRing(wx, wy)) return hooks.onLeaveRing();
     if (G.room?.phase === 'adventure' && Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) < 34 && nearBoss()) return attack();
+    if (shut() && inArena(wx, wy)) return void (performance.now() - lastShutTold > 1500 && (lastShutTold = performance.now(), hooks.toast(CLOSED.arena)));
     me.path = findPath(me.x, me.y, wx, wy);
   });
 
@@ -181,6 +182,10 @@ export function place(x: number, y: number) {
   lastSent = '';
 }
 
+/** Whether the bar, the Proving Grounds and the arena are shut (they are during the gather). */
+export const shut = () => !!G.room && closedIn(G.room.phase);
+let lastShutTold = 0;
+
 /** Whether you are fighting in the ring, and who against. */
 export function myDuel() {
   const d = G.room?.duel, id = G.room?.you.id;
@@ -210,6 +215,8 @@ export function challenge(to?: number) {
   if (room.duel) return hooks.toast(`The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}.`);
   if (room.challenging) return hooks.toast(`Waiting for ${room.challenging.name} to answer.`);
   const foe = to ?? nearFoe()?.id;
+  // In the gather the server turns a challenge down; with nobody to challenge, say so here.
+  if (foe === undefined && closedIn(room.phase)) return hooks.toast(CLOSED.ring);
   if (foe === undefined) return hooks.toast('Walk up to another hero and press C, or pick one in the party list, to challenge them to a duel.');
   G.send({ t: 'challenge', to: foe });
 }
@@ -246,7 +253,7 @@ export function interact() {
   else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
   else if (zone?.id === 'arena') attack();
   else if (myBeer()) sip();
-  else if (foeNear) challenge();
+  else if (foeNear && !shut()) challenge();
 }
 
 /** Sips left in the tankard a hero holds. */
@@ -620,6 +627,10 @@ function update(dt: number) {
     for (const i of gone) felled.add(i);
   }
 
+  // The arena is roped off in the gather; a hero who finds themselves on its floor steps out (the server does the same).
+  setArenaClosed(shut());
+  if (shut() && inArena(me.x, me.y) && clock - placedAt > 1) place(...outsideArena(me.x, me.y));
+
   // Out of a bout but still in the ring (say the server restarted mid-duel): step out by the gate.
   if (room && !myDuel() && inRing(me.x, me.y) && clock - placedAt > 2) place(...RING_EXIT[0]);
 
@@ -857,6 +868,72 @@ function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
 
 interface Sprite { y: number; draw: () => void }
 
+/** The signposts whose places are shut during the gather. */
+const CLOSED_SIGNS = new Set(['THE ARENA', 'PROVING GROUNDS']);
+
+/** A little plank lettered in red, standing with the middle of its bottom edge at (x, y): lettered in screen pixels so it stays sharp. */
+function drawPlaque(x: number, y: number, text: string) {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const s = scale, fs = 3 * s;
+  g.font = `${fs}px "Press Start 2P", monospace`;
+  const w = Math.ceil(g.measureText(text).width) + 6 * s, h = fs + 5 * s;
+  const bx = Math.round(x * s + ox), by = Math.round(y * s + oy);
+  const left = bx - Math.round(w / 2), top = by - h;
+  rect(INK, left, top, w, h);
+  rect('#f8e2ab', left + s, top + s, w - 2 * s, h - 2 * s);
+  rect('#c0392b', left + s, top + s, w - 2 * s, s);
+  rect('#c0392b', left + s, top + h - 2 * s, w - 2 * s, s);
+  g.textAlign = 'center';
+  g.textBaseline = 'top';
+  g.fillStyle = '#a3241a';
+  g.fillText(text, bx, top + 3 * s);
+  g.setTransform(scale, 0, 0, scale, ox, oy);
+}
+
+/** A rope from (x0, y0) to (x1, y1), red and white, sagging a little between stakes. */
+function drawRope(x0: number, y0: number, x1: number, y1: number) {
+  const n = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0)));
+  const sag = Math.abs(x1 - x0) > Math.abs(y1 - y0) ? 3 : 1;
+  for (let k = 0; k <= n; k++) {
+    const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * sag;
+    rect(INK, x, y - 1, 1, 3);
+    rect(Math.floor(k / 3) % 2 ? '#ffffff' : '#d0342c', x, y, 1, 1);
+  }
+}
+const stake = (x: number, y: number) => { rect(INK, x - 2, y - 11, 4, 12); rect('#8a5a2e', x - 1, y - 10, 2, 10); rect('#d0342c', x - 1, y - 10, 2, 2); };
+
+/** The arena's ropes, the bar's shutters and the CLOSED boards: drawn while the gather lasts. */
+function closedSprites(sprites: Sprite[]) {
+  // A rope round the arena's floor, tied to stakes along its edge (the pillars stand at the corners).
+  const ax0 = ARENA.x0 * T + 8, ax1 = ARENA.x1 * T + 8, ay0 = ARENA.y0 * T + 8, ay1 = ARENA.y1 * T + 8;
+  const xs = [ax0, ax0 + 44, ax0 + 88, ax0 + 132, ax1], ys = [ay0, ay0 + 40, ay0 + 88, ay1];
+  const posts: [number, number][] = [
+    ...xs.map((x) => [x, ay0] as [number, number]), ...ys.slice(1).map((y) => [ax1, y] as [number, number]),
+    ...xs.slice(0, -1).reverse().map((x) => [x, ay1] as [number, number]), ...ys.slice(1, -1).reverse().map((y) => [ax0, y] as [number, number]),
+  ];
+  posts.forEach(([x, y], i) => {
+    const [nx, ny] = posts[(i + 1) % posts.length];
+    const corner = (x === ax0 || x === ax1) && (y === ay0 || y === ay1);
+    sprites.push({ y: Math.max(y, ny) + 4, draw: () => drawRope(x, y - 8, nx, ny - 8) });
+    if (!corner) sprites.push({ y: y + 1, draw: () => stake(x, y) });
+  });
+  // CLOSED boards hung on the rope where the roads come in
+  for (const [x, y] of [[ax0, 17 * T + 4], [ax1, 17 * T + 4], [24 * T, ay1 + 4]]) sprites.push({ y: y + 1, draw: () => drawPlaque(x, y, 'CLOSED') });
+  // the Proving Grounds: boards on the fence
+  const rx = ((RING.x0 + RING.x1 + 1) / 2) * T;
+  sprites.push({ y: RING.y0 * T + 15, draw: () => drawPlaque(rx, RING.y0 * T + 14, 'CLOSED') });
+  sprites.push({ y: RING.y1 * T + 15, draw: () => drawPlaque(rx, RING.y1 * T + 14, 'CLOSED') });
+  // the bar: shutters pulled down over the shelves, and a board on the counter
+  const mid = ((TAVERN.x0 + TAVERN.x1 + 1) / 2) * T, wallTop = TAVERN.y0 * T - 38, wallBottom = TAVERN.y0 * T - 1;
+  sprites.push({ y: TAVERN.y0 * T - 0.5, draw: () => {
+    rect(INK, mid - 65, wallTop - 1, 130, wallBottom - wallTop + 1);
+    rect('#8d8794', mid - 64, wallTop, 128, wallBottom - wallTop);
+    for (let y = wallTop + 3; y < wallBottom; y += 4) { rect('#6e6875', mid - 64, y, 128, 1); rect('#b3adb9', mid - 64, y + 1, 128, 1); }
+    rect('#3b3442', mid - 6, wallBottom - 4, 12, 2);
+  } });
+  sprites.push({ y: (TAVERN.y0 + 1) * T + 15, draw: () => drawPlaque(mid, (TAVERN.y0 + 1) * T + 6, 'CLOSED') });
+}
+
 function render() {
   const room = G.room;
   const vw = canvas.width / scale, vh = canvas.height / scale;
@@ -889,6 +966,7 @@ function render() {
   }
   if (Math.random() < 0.05) particles.push({ x: CHIMNEY.x + Math.random() * 6, y: CHIMNEY.y, vx: 3 + Math.random() * 4, vy: -12, colour: Math.random() < 0.5 ? '#f0ece4' : '#d6d0c8', life: 1.6, float: true });
 
+  const closed = shut();
   const sprites: Sprite[] = [];
   const labels: { x: number; y: number; text: string; colour: string }[] = [];
   const bars: { x: number; y: number; hp: number; mine: boolean }[] = [];
@@ -908,6 +986,8 @@ function render() {
     if (p.tile !== undefined && (struck.has(p.tile) || felled.has(p.tile))) { sprites.push({ y: p.y, draw: () => drawStruck(p) }); continue; }
     if (!p.sway) { sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x, p.y) }); continue; }
     if (p.sway === 'crop' && p.i !== undefined && picked.has(p.i)) continue;
+    // the barkeep is away while the bar is shut
+    if (p.sway === 'barkeep' && closed) continue;
     if (p.sway === 'lamp') {
       const lit = !!room?.lamps[p.i ?? 0];
       sprites.push({ y: p.y, draw: () => {
@@ -922,7 +1002,8 @@ function render() {
     const off = since < 1 ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
     sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x + off, p.y) });
   }
-  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(sign) });
+  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(closed && CLOSED_SIGNS.has(sign.title) ? { ...sign, sub: 'Closed until the muster' } : sign) });
+  if (closed) closedSprites(sprites);
   for (const [k, f] of FLAMES.entries()) sprites.push({ y: f.sort, draw: () => flame(f.x, f.y, f.big, k === 0 ? Math.max(0, Math.min(1, fireUntil - clock)) : 0) });
   // the duck on the pond
   sprites.push({ y: duck.y, draw: () => drawDuck(duck.x, duck.y, duck.dir) });
@@ -1059,7 +1140,8 @@ function render() {
       g.strokeStyle = '#3b3442'; g.lineWidth = 1; g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke();
       if (k % 3 === 0) {
         const c = ['#ffe58a', '#ff9ec0', '#9ad8ff', '#b8f08a'][(k / 3) % 4];
-        g.globalAlpha = 0.7 + 0.3 * Math.sin(clock * 2 + k);
+        // the lights are off while the bar is shut
+        g.globalAlpha = closed ? 0.3 : 0.7 + 0.3 * Math.sin(clock * 2 + k);
         rect(c, x - 1, y, 2, 2);
         g.globalAlpha = 1;
       }

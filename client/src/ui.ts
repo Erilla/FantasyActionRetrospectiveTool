@@ -1,5 +1,5 @@
 import {
-  ATTACK_NAME, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, levelOf, xpForLevel,
+  ATTACK_NAME, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
@@ -28,7 +28,7 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; hin
   quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
 const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. You can read everyone\'s cards, dimmed until the muster.' },
+  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. You can read everyone\'s cards, dimmed until the muster. The bar, the arena and the Proving Grounds open after the gather.' },
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies.' },
   vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
@@ -86,6 +86,7 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
   if (spot && room) {
     let verb = spot.id === 'lamp' && room.lamps[spot.i ?? 0] ? 'put out the lamp' : spot.verb;
     if (spot.id === 'chop') verb += ` (${room.felled[spot.i ?? 0] ?? 0}/${FELL_HITS})`;
+    if (spot.id === 'bar' && closedIn(room.phase)) { el.textContent = CLOSED.bar.replace(/\.$/, ''); el.hidden = false; return; }
     if (spot.id === 'bar' && beer) verb = 'order another beer';
     const both = spot.id === 'dummy' || spot.id === 'chop' || spot.id === 'cheers';
     el.textContent = `${both ? 'E or SPACE' : 'E'} — ${verb}`;
@@ -97,7 +98,7 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
     el.hidden = false;
     return;
   }
-  if (!zone && foe && room && !room.duel) {
+  if (!zone && foe && room && !room.duel && !closedIn(room.phase)) {
     el.textContent = `C — challenge ${foe.name} to a duel`;
     el.hidden = false;
     return;
@@ -504,8 +505,8 @@ function renderParty(room: RoomView) {
   const soundBtn = (which: 'sfx' | 'music', label: string) =>
     h('button', { class: 'mini', onclick: () => { toggle(which); renderParty(G.room!); } }, `${label} ${settings[which] ? 'on' : 'off'}`);
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
-  const busy = !!room.duel || !!room.challenging;
-  const why = room.duel ? `The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}` : room.challenging ? `Waiting for ${room.challenging.name} to answer` : '';
+  const busy = !!room.duel || !!room.challenging || closedIn(room.phase);
+  const why = closedIn(room.phase) ? CLOSED.ring : room.duel ? `The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}` : room.challenging ? `Waiting for ${room.challenging.name} to answer` : '';
   $('hud-tr').replaceChildren(
     h('ul', { class: 'party' }, ...room.players.map((p) =>
       h('li', { class: p.id === room.you.id ? 'me' : '' },

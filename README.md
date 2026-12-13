@@ -18,7 +18,11 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
 1. **Gather.** Walk to each place and add cards. Cards are anonymous. Everyone can
    read everyone's cards, but other heroes' cards are drawn greyed out and
    marked "Not yet revealed" until the next phase. You can edit or burn your
-   own cards; edits are allowed until the Tribute begins.
+   own cards; edits are allowed until the Tribute begins. To keep the party
+   on its cards, the tavern bar, the Proving Grounds and the arena are closed
+   until the Muster: the bar's shutters are down, the arena is roped off, and
+   no duels can be fought. Stepping back to the Gather closes them again
+   (tankards are cleared away and a running duel is called off).
 2. **Muster.** Everything is revealed. In each place, drag a card onto another
    of the same kind to group duplicates: monsters form a **pack**, treasures a
    **hoard** and quests a **company**. Anyone can group cards or split one back
@@ -67,7 +71,7 @@ and hears what you do.
 - **The Foaming Tankard**: an open-air tavern yard west of the square: order a
   beer at the bar. While you hold it, SPACE (or E out in the open) takes a sip;
   stand close to another hero with a beer to raise a toast. A tankard holds
-  five sips and goes flat after a minute.
+  five sips and goes flat after a minute. The bar opens after the Gather.
 - **Trees and rocks**: E or SPACE beside one to chop or mine it. Ten blows fell
   a tree (leaving a stump and logs) or break a rock, sometimes with a gem.
   Everyone sees it and can walk through the gap, and felled trees stay felled

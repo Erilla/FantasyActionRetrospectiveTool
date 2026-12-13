@@ -1,6 +1,6 @@
 import '@fontsource/press-start-2p';
 import './style.css';
-import { ATTACK_NAME, CLASSES, type ClientMsg, type HeroClass, type Phase, type ServerMsg } from '../../shared/types';
+import { ATTACK_NAME, CLASSES, closedIn, type ClientMsg, type HeroClass, type Phase, type ServerMsg } from '../../shared/types';
 import { G } from './state';
 import * as game from './game';
 import * as ui from './ui';
@@ -100,15 +100,20 @@ function onMessage(msg: ServerMsg) {
       if (fx.k === 'duelStart') ui.toast(`${fx.names[0]} and ${fx.names[1]} step into the Proving Grounds!`);
       if (fx.k === 'duelEnd') {
         const { win, lose } = fx;
-        ui.toast(!win ? 'Time! The duel is a draw.' : {
+        ui.toast(fx.how === 'closed' ? 'The Proving Grounds close for the gather: the duel is called off.' : !win ? 'Time! The duel is a draw.' : {
           ko: `${win} knocks out ${lose}! ${win} wins the duel!`,
           forfeit: `${lose} yields. ${win} wins the duel!`,
           left: `${lose} has fled the realm. ${win} wins the duel!`,
           time: `Time! ${win} wins the duel on hit points.`,
+          closed: '',
         }[fx.how]);
       }
       if (fx.k === 'phase') {
         sfx.phase();
+        // The bar, the Proving Grounds and the arena open once the gather is over, and shut if the party goes back to it.
+        const was = G.room?.phase;
+        if (closedIn(was) && !closedIn(fx.phase)) setTimeout(() => ui.toast('The bar and the arenas are open!'), 400);
+        if (!closedIn(was) && closedIn(fx.phase)) setTimeout(() => ui.toast('The bar and the arenas close for the gather.'), 400);
         ui.toast({ gather: 'Back to the gathering!', muster: 'All is revealed: muster the cards!', vote: 'Pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
       }
       break;

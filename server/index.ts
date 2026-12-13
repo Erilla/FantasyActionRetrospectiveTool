@@ -4,12 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  BEER_SIPS, BEER_TIME, CHALLENGE_TIME, CLASSES, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
+  BEER_SIPS, BEER_TIME, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
   type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
-import { FELL_HITS, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
+import { FELL_HITS, MW, RING_EXIT, RING_START, T, choppable, inArena, inRing, outsideArena } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -281,6 +281,19 @@ function setPhase(room: Room, phase: Phase) {
   room.phase = phase;
   if (phase === 'adventure') prepareTopic(room);
   fxAll(room, { k: 'phase', phase });
+  if (closedIn(phase) && !closedIn(from)) closeUp(room);
+}
+
+/** Back to the gather: the bar, the Proving Grounds and the arena shut. */
+function closeUp(room: Room) {
+  if (room.duel) endDuel(room, null, null, 'closed');
+  for (const [from, c] of room.challenges) { tell(room.conns.get(from), CLOSED.ring); tell(room.conns.get(c.to), CLOSED.ring); }
+  room.challenges.clear();
+  for (const c of room.conns.values()) {
+    // Tankards are cleared away with the bar.
+    c.beer = null;
+    if (inArena(c.x, c.y)) place(c, outsideArena(c.x, c.y));
+  }
 }
 
 /** Takes a card out of its group. A lead that leaves hands the group (and its name) to the next member. */
@@ -370,6 +383,7 @@ function challenge(room: Room, conn: Conn, to: number) {
   const now = Date.now();
   const foe = room.conns.get(to);
   if (!foe || foe === conn) return;
+  if (closedIn(room.phase)) return tell(conn, CLOSED.ring);
   if (room.duel) return tell(conn, ringTaken(room.duel));
   if (room.challenges.has(conn.id)) return tell(conn, 'You already have a challenge waiting for an answer.');
   if (now - conn.lastChallenge < 5000) return tell(conn, 'Catch your breath before you challenge again.');
@@ -383,6 +397,7 @@ function challenge(room: Room, conn: Conn, to: number) {
 function answer(room: Room, conn: Conn, yes: boolean) {
   const entry = [...room.challenges].find(([, c]) => c.to === conn.id);
   if (!entry) return;
+  if (closedIn(room.phase)) { room.challenges.clear(); return tell(conn, CLOSED.ring); }
   const [from] = entry;
   room.challenges.delete(from);
   const by = room.conns.get(from);
@@ -444,6 +459,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       const x = Number(msg.x) || 0, y = Number(msg.y) || 0;
       // Duellists stay in the ring (a report from before the server placed them there is stale); nobody else steps in.
       if (inDuel(room, conn) !== inRing(x, y)) return;
+      // The arena is roped off during the gather: a hero found on its floor is shown out.
+      if (closedIn(room.phase) && inArena(x, y)) return place(conn, outsideArena(x, y));
       // Distance walked; a big jump (the first position, a reconnect) isn't walking.
       const d = Math.hypot(x - conn.x, y - conn.y);
       if (conn.placed && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); room.dirty = true; }
@@ -609,6 +626,7 @@ function handle(conn: Conn, msg: ClientMsg) {
           break;
         }
         case 'beer':
+          if (closedIn(room.phase)) return tell(conn, CLOSED.bar);
           // A fresh tankard from the bar: a few sips, and it goes flat after a minute.
           conn.beer = { sips: BEER_SIPS, until: now + BEER_TIME };
           bump(room, conn.name, 'beers');
