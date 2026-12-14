@@ -866,13 +866,12 @@ function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
 
 interface Sprite { y: number; draw: () => void }
 
-/** The arena's signpost: while it is being built it says how far along it is. */
+/** The arena's signpost: it says the arena is under construction until it opens. */
 const ARENA_SIGN = 'THE ARENA';
 /** How far the arena's building has got: bare ground in the gather, half paved in the muster, nearly done in the tribute,
  * and finished and open (3) from the adventure on, when topics are faced there. */
 const STAGE: Record<Phase, number> = { gather: 0, muster: 1, vote: 2, adventure: 3, chronicle: 3 };
 export const arenaStage = () => (G.room ? STAGE[G.room.phase] : 3);
-const BUILT = [10, 45, 85];
 const AX0 = ARENA.x0 * T, AX1 = (ARENA.x1 + 1) * T, AY0 = ARENA.y0 * T, AY1 = (ARENA.y1 + 1) * T;
 /** The ribbon across the arena's south entrance, cut when it opens. */
 const RIBBON = { x0: 24 * T - 20, x1: 24 * T + 20, y: AY1 + 2 };
@@ -1198,7 +1197,7 @@ function render() {
     const off = since < 1 ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
     sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x + off, p.y) });
   }
-  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(stage < 3 && sign.title === ARENA_SIGN ? { ...sign, sub: `Under construction: ${BUILT[stage]}% built` } : sign) });
+  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(stage < 3 && sign.title === ARENA_SIGN ? { ...sign, sub: 'Under construction' } : sign) });
   if (closed) closedSprites(sprites);
   if (stage < 3) arenaSprites(sprites, stage);
   if (clock - openedAt < 1.6) sprites.push({ y: RIBBON.y, draw: snappedRibbon });
