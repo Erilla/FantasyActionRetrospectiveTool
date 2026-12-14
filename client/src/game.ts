@@ -986,7 +986,7 @@ function render() {
 
   const closed = shut();
   const sprites: Sprite[] = [];
-  const labels: { x: number; y: number; text: string; colour: string }[] = [];
+  const labels: { x: number; y: number; text: string; colour: string; level?: number }[] = [];
   const bars: { x: number; y: number; hp: number; mine: boolean }[] = [];
   let tip: { x: number; y: number; text: string } | null = null;
   let tipDist = 20;
@@ -1118,7 +1118,7 @@ function render() {
         const hp = room.duel.hp[room.duel.a === p.id ? 0 : 1];
         bars.push({ x, y: y - 40, hp, mine: p.id === room.you.id });
       }
-      labels.push({ x, y: y - 31, text: `${p.name} Lv${p.level}`, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff' });
+      labels.push({ x, y: y - 31, text: p.name, level: p.level, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff' });
       const em = emotes.get(p.id);
       if (em) labels.push({ x, y: y - 41, text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
     }
@@ -1191,7 +1191,14 @@ function render() {
     g.fillStyle = colour;
     g.fillText(str, x, y);
   };
-  for (const l of labels) text(l.text, l.x, l.y, l.colour);
+  for (const l of labels) {
+    if (l.level === undefined) { text(l.text, l.x, l.y, l.colour); continue; }
+    // the level badge sits in front of the name; the pair is centred over the hero
+    const bw = levelBadgeWidth(l.level), gap = 2 * scale, nw = g.measureText(l.text).width;
+    const left = Math.round(l.x * scale + ox - (bw * scale + gap + nw) / 2);
+    drawLevelBadge(l.level, left, Math.round(l.y * scale + oy) - (fontPx >> 1));
+    text(l.text, (left + bw * scale + gap + nw / 2 - ox) / scale, l.y, l.colour);
+  }
   for (const f of floaters) { g.globalAlpha = Math.min(1, f.life * 2); text(f.text, f.x, f.y, f.colour); }
   g.globalAlpha = 1;
 
@@ -1282,4 +1289,28 @@ function drawTip(tip: { x: number; y: number; text: string }) {
   g.textAlign = 'left';
   g.textBaseline = 'top';
   lines.forEach((l, i) => g.fillText(l, x + 10, y + 8 + i * lh));
+}
+
+/** 3×5 pixel digits for the level badge, one string per row. */
+const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001010010010', '111101111101111', '111101111001111'];
+/** Copper, silver, gold: [fill, highlight, shadow]. */
+const BADGE_TIERS = [['#c8743a', '#eda36a', '#8a4520'], ['#c3cad6', '#f4f7ff', '#7d879a'], ['#f2bd36', '#fff0a0', '#b0761a']];
+const levelTier = (level: number) => (level >= 10 ? 2 : level >= 5 ? 1 : 0);
+/** Badge width in world pixels: 4 per digit, plus padding and outline. */
+const levelBadgeWidth = (level: number) => String(level).length * 4 + 3;
+
+/** A small pixel coin with the level in it, drawn in screen space; left edge at sx, vertically centred on cy. */
+function drawLevelBadge(level: number, sx: number, cy: number) {
+  const s = scale, w = levelBadgeWidth(level), hgt = 9, y0 = cy - Math.round((hgt * s) / 2);
+  const [fill, hi, sh] = BADGE_TIERS[levelTier(level)];
+  const px = (c: string, x: number, y: number, pw: number, ph: number) => { g.fillStyle = c; g.fillRect(sx + x * s, y0 + y * s, pw * s, ph * s); };
+  // outline with clipped corners, then the face
+  px(INK, 1, 0, w - 2, hgt); px(INK, 0, 1, w, hgt - 2);
+  px(fill, 1, 1, w - 2, hgt - 2);
+  px(hi, 2, 1, w - 4, 1); px(hi, 1, 2, 1, hgt - 4);
+  px(sh, 2, hgt - 2, w - 4, 1); px(sh, w - 2, 2, 1, hgt - 4);
+  String(level).split('').forEach((d, i) => {
+    const bits = DIGITS[+d];
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (bits[r * 3 + c] === '1') px(INK, 2 + i * 4 + c, 2 + r, 1, 1);
+  });
 }
