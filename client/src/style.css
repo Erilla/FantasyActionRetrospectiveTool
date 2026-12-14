@@ -114,6 +114,13 @@ button.x { padding: 4px 7px; }
 .party li { display: flex; justify-content: space-between; gap: 6px; padding: 2px 0; }
 .party .me { color: var(--head); font-weight: bold; }
 .party small { color: var(--dim); font-weight: normal; }
+.party .lvl {
+  display: inline-block; min-width: 9px; margin-right: 5px; padding: 3px 2px 2px; vertical-align: 1px;
+  font: 6px/1 var(--pixel); text-align: center; color: var(--ink); border: 1px solid var(--ink); border-radius: 3px;
+  background: #c8743a; box-shadow: inset 1px 1px 0 #eda36a, inset -1px -1px 0 #8a4520;
+}
+.party .lvl.t1 { background: #c3cad6; box-shadow: inset 1px 1px 0 #f4f7ff, inset -1px -1px 0 #7d879a; }
+.party .lvl.t2 { background: #f2bd36; box-shadow: inset 1px 1px 0 #fff0a0, inset -1px -1px 0 #b0761a; }
 
 .bar { height: 8px; background: #5b3a1e; border: 1px solid var(--ink); margin: 5px 0 2px; }
 .bar > i { display: block; height: 100%; background: #6fdc5a; }

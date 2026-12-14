@@ -510,9 +510,9 @@ function renderParty(room: RoomView) {
   $('hud-tr').replaceChildren(
     h('ul', { class: 'party' }, ...room.players.map((p) =>
       h('li', { class: p.id === room.you.id ? 'me' : '' },
-        h('span', {}, p.name, p.name === room.gm && h('small', {}, ' (GM)')),
+        h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.name, p.name === room.gm && h('small', {}, ' (GM)')),
         h('span', { class: 'row' },
-          h('small', {}, `${p.cls} Lv${p.level}`),
+          h('small', {}, p.cls),
           p.id !== room.you.id && h('button', { class: 'mini duel', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
     h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music')));
 }
