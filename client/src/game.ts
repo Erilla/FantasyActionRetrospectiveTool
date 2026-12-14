@@ -1,7 +1,8 @@
 import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass } from '../../shared/types';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
-import { footstep, sfx } from './audio';
+import { cricket, footstep, sfx } from './audio';
+import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash, lampSprite } from './sprites';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inRing } from '../../shared/map';
 import {
@@ -153,6 +154,8 @@ export function start(el: HTMLCanvasElement) {
     last = now;
     clock += dt;
     update(dt);
+    advanceLight(G.room?.phase, dt);
+    if (night() > 0.8 && Math.random() < dt * 0.2) cricket();
     render();
     requestAnimationFrame(frame);
   };
@@ -1010,7 +1013,8 @@ function render() {
       const lit = !!room?.lamps[p.i ?? 0];
       sprites.push({ y: p.y, draw: () => {
         if (lit) { disc(g, p.x, p.y - 27, 11 + Math.sin(clock * 3 + p.x) * 0.6, 11, 'rgba(255,230,140,.22)'); disc(g, p.x, p.y - 27, 6, 6, 'rgba(255,240,180,.3)'); }
-        blit(g, lampSprite(lit), p.x, p.y);
+        // after dark every lamp burns, whether or not someone has lit it
+        blit(g, lampSprite(lit || night() > 0.5), p.x, p.y);
       } });
       continue;
     }
@@ -1126,8 +1130,8 @@ function render() {
 
   sprites.sort((a, b) => a.y - b.y);
   for (const s of sprites) s.draw();
-  // butterflies drift over the meadow
-  BUTTERFLIES.forEach((b, i) => {
+  // butterflies drift over the meadow, by day
+  if (night() < 0.5) BUTTERFLIES.forEach((b, i) => {
     const bx = b.x + Math.sin(clock * 0.5 + i * 2) * 26 + Math.sin(clock * 1.7 + i) * 6, by = b.y + Math.cos(clock * 0.4 + i * 3) * 16 + Math.sin(clock * 2.3 + i) * 4;
     const w = Math.floor(clock * 10 + i) % 2 ? 2 : 1;
     rect(b.colour, bx - w, by, w, 2); rect(b.colour, bx + 1, by, w, 2); rect(INK, bx, by, 1, 2);
@@ -1141,11 +1145,15 @@ function render() {
     g.beginPath(); g.ellipse(r.x, r.y, rad, rad * r.flat, 0, 0, Math.PI * 2); g.stroke();
     g.globalAlpha = 1;
   }
+  // fireflies shine through the dark, and stars are mirrored in the water
+  const sparks: { x: number; y: number; a: number; star?: boolean }[] = [];
+  for (const [x, y, seed] of STARS) sparks.push({ x, y, a: Math.max(0, Math.sin(clock * (0.8 + (seed % 5) * 0.3) + seed)) * 0.8, star: true });
   for (const f of flies) {
     const x = f.hx + f.ox + Math.sin(clock * 0.9 + f.seed) * 10 + Math.sin(clock * 2.1 + f.seed * 3) * 3;
     const y = f.hy + f.oy + Math.cos(clock * 0.7 + f.seed * 2) * 6 + Math.sin(clock * 1.7 + f.seed) * 2;
     const on = Math.sin(clock * 3 + f.seed * 1.7) > -0.3;
     if (!on) continue;
+    sparks.push({ x, y, a: 1 });
     g.fillStyle = 'rgba(220,255,140,.28)'; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
     g.fillStyle = '#eaff8a'; g.fillRect(Math.round(x), Math.round(y), 1, 1);
   }
@@ -1166,6 +1174,8 @@ function render() {
       px = x; py = y;
     }
   }
+  // the time of day shades the world; attacks, sparks, hit points and text stay bright
+  drawLighting(g, { scale, ox, oy, w: canvas.width, h: canvas.height }, lightsFor(room, closed), sparks);
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
   for (const p of particles) { g.fillStyle = p.colour; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
@@ -1197,6 +1207,39 @@ function render() {
 
   if (tip) drawTip(tip);
   placeTopicCard(topic);
+}
+
+/** Stars reflected in the water: a few water tiles, picked once. */
+const STARS = WATER.filter(([tx, ty]) => hash(`${tx},${ty}`) % 4 === 0).map(([tx, ty]) => [tx * T + 3 + (hash(`s${tx}`) % 10), ty * T + 3 + (hash(`s${ty}`) % 10), hash(`${ty}:${tx}`) % 97] as const);
+
+/** What glows after dark: fires, lamps, the tavern's string lights, glowing mushrooms, the heroes and what stands in the arena and the camps. */
+function lightsFor(room: typeof G.room, closed: boolean): Light[] {
+  if (night() < 0.01) return [];
+  const out: Light[] = [];
+  const flicker = (k: number) => 1 + Math.sin(clock * 9 + k * 2.3) * 0.03 + Math.sin(clock * 23 + k) * 0.02;
+  FLAMES.forEach((f, k) => out.push({ x: f.x, y: f.y - 2, r: (f.big ? 78 : 40) * flicker(k), a: 1, kind: 'warm' }));
+  for (const p of props) if (p.sway === 'lamp') {
+    const lit = !!room?.lamps[p.i ?? 0];
+    out.push({ x: p.x, y: p.y - 27, r: lit ? 56 : 42, a: lit ? 1 : 0.75, kind: 'warm' });
+  }
+  if (!closed) {
+    const lx0 = TAVERN.x0 * T + 8, lx1 = TAVERN.x1 * T + 8, front = TAVERN.y1 * T - 2;
+    for (const k of [0.15, 0.5, 0.85]) out.push({ x: lx0 + (lx1 - lx0) * k, y: front, r: 46, a: 0.8, kind: 'warm' });
+    out.push({ x: (lx0 + lx1) / 2, y: TAVERN.y0 * T - 10, r: 54, a: 0.7, kind: 'warm' });
+  }
+  for (const gl of GLOWS) out.push({ x: gl.x, y: gl.y, r: 26, a: 0.7, kind: 'green' });
+  if (room) {
+    for (const p of room.players) { const pos = heroPos(p.id); if (pos) out.push({ x: pos.x, y: pos.y - 10, r: 30, a: 0.5, kind: 'cool' }); }
+    const count: Record<CardKind, number> = { treasure: 0, monster: 0, quest: 0 };
+    for (const grp of groupsOf(room.cards)) {
+      const i = count[grp.lead.kind]++;
+      if (grp.lead.kind === 'quest' || grp.lead.id === room.topicId) continue;
+      const [x, y] = slotPos(grp.lead.kind, i);
+      out.push({ x, y: y - 8, r: 24, a: 0.55, kind: 'cool' });
+    }
+    if (room.topicId != null) out.push({ x: BOSS.x, y: BOSS.y - 20, r: 60, a: 0.6, kind: 'warm' });
+  }
+  return out;
 }
 
 /** A tree or rock that has been struck: it shakes, a felled tree topples, and what is left is a stump with logs or rubble. */
