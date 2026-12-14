@@ -222,3 +222,8 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .stats th, .stats td { border: 1px solid #d9b877; padding: 3px 6px; text-align: right; white-space: nowrap; }
 .stats th:first-child, .stats td:first-child { text-align: left; }
 #duel .side.s1 .bar > i { margin-left: auto; }
+
+.classes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 10px; }
+.classes button { padding: 2px 0 0; background: var(--panel-2); box-shadow: 0 2px 0 var(--ink); display: grid; place-items: center; }
+.classes button.on { background: #fff2c0; box-shadow: inset 0 0 0 2px #e8892b, 0 2px 0 var(--ink); }
+.classes canvas { width: 33px; height: 45px; image-rendering: pixelated; }

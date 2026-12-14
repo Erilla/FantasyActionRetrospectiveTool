@@ -53,12 +53,21 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    - Quests are only added here, from the topic card; the Quest Board shows the
      log so it can be ticked off.
 5. **Chronicle.** A summary of the retro, with each group's cards listed
-   beneath it, and a copy-as-Markdown button. It opens for everyone on
-   arrival; until then only the Game Master can peek at it with **Log**.
+   beneath it. It opens for everyone on arrival; until then only the Game
+   Master can peek at it with **Log**.
+
+The Chronicle can be copied or downloaded as Markdown. It is written as a plain
+retrospective, without the game's wording: what went well, what went badly and
+what to start doing (each with its points, its grouped cards and any linked
+actions), then the actions with their owners, the party's mood, and the
+**Tavern Tales** awards.
 
 The Chronicle is the end of the retro; a realm holds one retro. Ticking a
 quest off earns its owner 50 XP, and XP is also earned for adding cards,
 voting and fighting.
+
+You can change class at any time from the row of heroes in the bottom-left
+panel; your level and XP stay with you. The class can't change mid-duel.
 
 Controls: WASD or arrow keys (or click/tap) to move, E to open a place or use
 something nearby, SPACE to strike or cheer, 1–4 for emotes, Esc to close a panel.

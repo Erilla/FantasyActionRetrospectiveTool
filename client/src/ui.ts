@@ -1,11 +1,12 @@
 import {
-  ATTACK_NAME, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
+  ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
 import { G } from './state';
 import { applyMusic, settings, sfx, toggle } from './audio';
 import type { Spot, Zone } from './world';
+import { hash, heroSprite } from './sprites';
 
 type Kid = Node | string | null | false | undefined;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
@@ -375,13 +376,20 @@ function renderPanel(room: RoomView) {
     if (!canSeeChronicle(room)) { closePanel(); return; }
     const md = chronicle(room);
     const won = awards(room);
+    const download = () => {
+      const a = h('a', { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: `retrospective-${room.code}.md` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
     listEl.replaceChildren(
+      h('div', { class: 'row', style: 'margin-bottom:10px' },
+        h('button', { class: 'primary', onclick: () => navigator.clipboard.writeText(md).then(() => toast('Copied as Markdown'), () => toast('Could not copy; select the text instead')) }, 'Copy as Markdown'),
+        h('button', { onclick: download }, 'Download .md'),
+        h('span', { class: 'dim' }, 'A plain retrospective: cards, votes, actions, mood and Tavern Tales.')),
       won.length ? h('div', { class: 'awards' }, h('h3', {}, 'Tavern Tales'),
         h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, a.who), h('span', { class: 'dim' }, a.text))))) : '',
       statTable(room),
-      h('pre', { class: 'chronicle' }, md),
-      h('div', { class: 'row', style: 'margin-top:10px' },
-        h('button', { class: 'primary', onclick: () => navigator.clipboard.writeText(md).then(() => toast('Chronicle copied as Markdown'), () => toast('Could not copy; select the text instead')) }, 'Copy as Markdown')));
+      h('pre', { class: 'chronicle' }, md));
     return;
   }
   if (open === 'log') {
@@ -453,36 +461,40 @@ export function awards(room: RoomView) {
   });
 }
 
+/**
+ * The retro as plain Markdown, without the game's wording: what went well, what went badly and what
+ * to start doing (richest first, with points, grouped cards and linked actions), then the actions,
+ * the party's mood and the Tavern Tales.
+ */
 export function chronicle(room: RoomView): string {
-  const out = [`# FantasyActionRetrospectiveTool chronicle: realm ${room.code}`, ''];
-  const heads: Record<CardKind, string> = { treasure: 'Treasures we found (went well)', monster: 'Monsters we met (went badly)', quest: 'Quests proposed (start doing)' };
+  const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
+  const out = [`# Retrospective: realm ${room.code}`, '', `Exported ${new Date().toISOString().slice(0, 10)}.`];
+  if (!showVotes) out.push('', '_Voting is not over yet, so points are not shown._');
+  const heads: Record<CardKind, string> = { treasure: 'What went well', monster: 'What went badly', quest: 'What we should start doing' };
   for (const kind of KINDS) {
-    out.push(`## ${heads[kind]}`);
+    out.push('', `## ${heads[kind]}`, '');
     const groups = sorted(groupsOf(room.cards.filter((c) => c.kind === kind)));
     if (!groups.length) out.push('- (none)');
     for (const g of groups) {
-      const c = g.lead;
-      const bits = [g.members.length ? groupLabel(g) : '', c.score !== null ? `${c.score} pts` : '', c.slain ? 'slain' : '', c.accepted ? 'accepted' : ''].filter(Boolean).join(', ');
-      out.push(`- ${g.members.length ? `**${g.title}**` : c.text ?? ''}${bits ? ` (${bits})` : ''}`);
-      if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${t}`);
+      const score = g.lead.score ?? 0;
+      const pts = showVotes ? ` (${score} ${score === 1 ? 'point' : 'points'})` : '';
+      out.push(`- ${g.members.length ? `**${oneLine(g.title)}**` : oneLine(g.lead.text ?? '')}${pts}`);
+      if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${oneLine(t)}`);
+      for (const a of room.actions.filter((x) => x.cardId === g.lead.id)) out.push(`  - Action: ${oneLine(a.text)}${ownerSuffix(a.owner)}${a.done ? ' (done)' : ''}`);
     }
-    out.push('');
   }
+  out.push('', '## Actions', '');
+  if (!room.actions.length) out.push('- (none)');
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${oneLine(a.text)}${ownerSuffix(a.owner)}`);
+  const stones = room.mood.reduce((a, b) => a + b, 0);
+  if (stones) out.push('', '## Mood', '', MOODS.map((m, i) => `${m.name}: ${room.mood[i]}`).join(' · '));
   const won = awards(room);
   if (won.length) {
-    out.push('## Tavern tales (awards)');
+    out.push('', '## Tavern Tales', '');
     for (const a of won) out.push(`- **${a.title}:** ${a.who}, ${a.text}`);
-    out.push('');
   }
-  const stones = room.mood.reduce((a, b) => a + b, 0);
-  if (stones) {
-    out.push('## Mood of the party');
-    out.push(MOODS.map((m, i) => `${m.name}: ${room.mood[i]}`).join(' · '), '');
-  }
-  out.push('## Quest log (actions)');
-  if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${a.text}${ownerSuffix(a.owner)}`);
-  return out.join('\n');
+  return out.join('\n') + '\n';
 }
 
 // ---------- HUD ----------
@@ -521,6 +533,8 @@ function renderPurse(room: RoomView) {
   const me = room.players.find((p) => p.id === room.you.id);
   const xp = me?.xp ?? 0, level = levelOf(xp);
   const from = xpForLevel(level), to = xpForLevel(level + 1);
+  // A duel is fought with the class it started with.
+  const fighting = !!room.duel && (room.duel.a === room.you.id || room.duel.b === room.you.id);
   const purse = h('div', { class: 'purse' }, ...COINS.map((c) => {
     const spans: Node[] = [];
     for (let i = 0; i < COIN_LIMIT[c]; i++) spans.push(coin(c, i < room.you.left[c] ? '' : 'spent'));
@@ -530,7 +544,16 @@ function renderPurse(room: RoomView) {
     h('div', { class: 'row between' }, h('span', { class: 'pix', style: 'font-size:8px' }, `Level ${level}`), h('span', { class: 'dim' }, `${xp} / ${to} XP`)),
     h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(((xp - from) / (to - from)) * 100)}%` })),
     purse,
-    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, 'Move: WASD, arrows or click. Emote: 1–4.'));
+    h('div', { class: 'classes' }, ...CLASSES.map((c) => {
+      const pic = h('canvas', { width: 22, height: 30 });
+      pic.getContext('2d')!.drawImage(heroSprite(c, 0, 0, false, hash(room.you.name)), 0, 0);
+      return h('button', {
+        class: c === me?.cls ? 'on' : '', disabled: fighting, 'aria-label': `Play as ${c}`, 'aria-pressed': String(c === me?.cls),
+        title: fighting ? 'Finish the duel before changing class' : `${c}: ${ATTACK_NAME[c]}`,
+        onclick: () => { localStorage.setItem('rq.cls', c); G.send({ t: 'setClass', cls: c }); },
+      }, pic);
+    })),
+    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, 'Click a hero to change class. Move: WASD, arrows or click. Emote: 1–4.'));
 }
 
 function renderBanner(room: RoomView) {

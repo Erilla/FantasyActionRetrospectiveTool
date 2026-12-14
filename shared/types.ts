@@ -196,6 +196,7 @@ export type ClientMsg =
   | { t: 'toggleAction'; id: string }
   | { t: 'delAction'; id: string }
   | { t: 'claimGm' }
+  | { t: 'setClass'; cls: HeroClass }
   | { t: 'emote'; e: number }
   | { t: 'poke'; what: Poke; i?: number }
   | { t: 'lamp'; i: number }

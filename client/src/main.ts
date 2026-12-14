@@ -46,7 +46,7 @@ let lastPhase: Phase | null = null;
 function connect() {
   if (!joined) return;
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { G.send({ t: 'join', room: joined!.room, name: joined!.name, cls }); game.resendPosition(); };
+  ws.onopen = () => { G.send({ t: 'join', room: joined!.room, name: joined!.name, cls: (localStorage.getItem('rq.cls') as HeroClass) || cls }); game.resendPosition(); };
   ws.onmessage = (e) => onMessage(JSON.parse(e.data) as ServerMsg);
   ws.onclose = (e) => {
     if (e.code === 4000) { ui.toast('This hero joined from another window.'); return; }

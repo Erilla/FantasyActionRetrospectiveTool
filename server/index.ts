@@ -594,6 +594,12 @@ function handle(conn: Conn, msg: ClientMsg) {
       room.actions = room.actions.filter((x) => x !== a);
       break;
     }
+    case 'setClass':
+      if (!CLASSES.includes(msg.cls) || msg.cls === conn.cls) return;
+      // A duel is fought with the class it started with.
+      if (inDuel(room, conn)) return tell(conn, 'Finish the duel before changing class.');
+      conn.cls = msg.cls;
+      break;
     case 'claimGm':
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
       room.gm = conn.name;
