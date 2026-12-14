@@ -129,6 +129,13 @@ export const sfx = {
   victory: play(() => arp([523, 659, 784, 1047, 784, 1047, 1319], 0.09, 0.22)),
 };
 
+/** A cricket's chirp, now and then at night: quiet, and only once the page has had a gesture. */
+export function cricket() {
+  if (!settings.sfx || !unlocked()) return;
+  const f = 4200 + Math.random() * 500, n = 2 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) tone(f, i * 0.07, 0.04, 'sine', 0.012, f * 0.97);
+}
+
 // A small looping tune: melody over a bass line, sixteen steps in A minor pentatonic.
 const MELODY = [440, 0, 523, 587, 659, 0, 587, 523, 440, 0, 392, 440, 523, 0, 392, 0];
 const BASS = [110, 0, 0, 0, 131, 0, 0, 0, 98, 0, 0, 0, 131, 0, 147, 0];
