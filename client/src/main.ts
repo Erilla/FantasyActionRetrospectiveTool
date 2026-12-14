@@ -110,10 +110,10 @@ function onMessage(msg: ServerMsg) {
       }
       if (fx.k === 'phase') {
         sfx.phase();
-        // The bar, the Proving Grounds and the arena open once the gather is over, and shut if the party goes back to it.
+        // The bar and the Proving Grounds open once the gather is over, and shut if the party goes back to it (the arena opens for the adventure: see game.ts).
         const was = G.room?.phase;
-        if (closedIn(was) && !closedIn(fx.phase)) setTimeout(() => ui.toast('The bar and the arenas are open!'), 400);
-        if (!closedIn(was) && closedIn(fx.phase)) setTimeout(() => ui.toast('The bar and the arenas close for the gather.'), 400);
+        if (closedIn(was) && !closedIn(fx.phase)) setTimeout(() => ui.toast('The bar and the Proving Grounds are open!'), 400);
+        if (!closedIn(was) && closedIn(fx.phase)) setTimeout(() => ui.toast('The bar and the Proving Grounds close for the gather.'), 400);
         ui.toast({ gather: 'Back to the gathering!', muster: 'All is revealed: muster the cards!', vote: 'Pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
       }
       break;
@@ -132,7 +132,7 @@ game.hooks.onNearRing = ui.setNearRing;
 ui.uiHooks.challenge = (to) => game.challenge(to);
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();
-Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: game.myPos, room: () => G.room } });
+Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: game.myPos, room: () => G.room, arena: game.arenaStage } });
 
 $<HTMLFormElement>('join').addEventListener('submit', async (e) => {
   e.preventDefault();

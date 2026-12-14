@@ -20,10 +20,17 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    marked "Not yet revealed" until the next phase. You can edit or burn your
    own cards; edits are allowed until the Tribute begins. To keep the party
    on its cards, the tavern bar and the Proving Grounds are closed until the
-   Muster (the bar's shutters are barred and no duels can be fought), and the
-   arena is still under construction, scaffolding and all, though heroes can
-   walk across it. Stepping back to the Gather closes them again (tankards are
-   cleared away and a running duel is called off).
+   Muster (the bar's shutters are barred and no duels can be fought). Stepping
+   back to the Gather closes them again (tankards are cleared away and a
+   running duel is called off).
+
+   The arena in the middle is built as the retro goes on, and opens for the
+   Adventure: bare ground pegged out with string in the Gather, scaffolding and
+   half a floor in the Muster, and pillars, banners and a half-painted rune
+   circle in the Tribute, with builders at work throughout. Heroes can walk
+   across it, but nothing happens there until it opens, with fireworks and a cut
+   ribbon, when the Game Master starts the Adventure. Stepping back to an
+   earlier phase shows it as it was then.
 2. **Muster.** Everything is revealed. In each place, drag a card onto another
    of the same kind to group duplicates: monsters form a **pack**, treasures a
    **hoard** and quests a **company**. Anyone can group cards or split one back

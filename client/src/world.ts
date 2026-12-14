@@ -5,7 +5,7 @@ import {
 } from './sprites';
 
 import {
-  BOARD, BOSS, G, LAMPS, MH, MW, O, T, TAVERN, at, decor, ground, objects, rng,
+  ARENA, BOARD, BOSS, G, LAMPS, MH, MW, O, T, TAVERN, at, decor, ground, objects, rng,
 } from '../../shared/map';
 
 export * from '../../shared/map';
@@ -13,7 +13,11 @@ export * from '../../shared/map';
 // ---------- scenery that is depth-sorted with the heroes ----------
 
 /** `sway` marks scenery that moves: plants rustle as heroes pass, a lamp can be lit, a crop picked. `i` numbers lamps and crops. */
-export interface Prop { x: number; y: number; img: HTMLCanvasElement; shadow?: number; sway?: 'shroom' | 'crop' | 'reed' | 'lamp' | 'gong' | 'dummy' | 'barkeep'; i?: number; tile?: number }
+export interface Prop {
+  x: number; y: number; img: HTMLCanvasElement; shadow?: number; sway?: 'shroom' | 'crop' | 'reed' | 'lamp' | 'gong' | 'dummy' | 'barkeep'; i?: number; tile?: number;
+  /** Part of the arena, drawn as far along as its building has got. */
+  arena?: 'pillar' | 'brazier';
+}
 
 export function buildProps(): Prop[] {
   const props: Prop[] = [];
@@ -44,8 +48,8 @@ export function buildProps(): Prop[] {
           props.push({ x: cx - 13, y: base - 1, img: stoolSprite() }, { x: cx + 13, y: base - 1, img: stoolSprite() });
           break;
         case O.Post: props.push({ x: cx, y: base, img: postSprite(), shadow: 4 }); break;
-        case O.Pillar: props.push({ x: cx, y: base, img: pillarSprite(x < 24 ? '#c0392b' : '#3f6fb8'), shadow: 8 }); break;
-        case O.Brazier: props.push({ x: cx, y: base, img: brazierSprite(), shadow: 6 }); break;
+        case O.Pillar: props.push({ x: cx, y: base, img: pillarSprite(x < 24 ? '#c0392b' : '#3f6fb8'), shadow: 8, arena: 'pillar' }); break;
+        case O.Brazier: props.push({ x: cx, y: base, img: brazierSprite(), shadow: 6, arena: 'brazier' }); break;
         case O.Gold: props.push({ x: cx + 4, y: base, img: goldSprite(), shadow: 16 }); break;
         case O.Stalagmite: props.push({ x: cx, y: base, img: stalagmiteSprite(n < 0.5 ? 0 : 1), shadow: 5, tile: at(x, y) }); break;
         case O.Skulls: props.push({ x: cx, y: base, img: skullsSprite(), shadow: 8 }); break;
@@ -104,6 +108,9 @@ function smooth(x: number, y: number, cell: number, s: number) {
   return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 }
 const rgb = (hex: string) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+
+/** The arena's paved floor before its rune circle is painted: filled in by `renderMap`, for the arena's building stages. */
+export const arenaFloor = document.createElement('canvas');
 
 export function renderMap(props: Prop[]): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -252,7 +259,10 @@ export function renderMap(props: Prop[]): HTMLCanvasElement {
     if (bloom) { rect('#ffb8d8', lx - 2, ly - 2, 3, 2); rect('#ffffff', lx - 1, ly - 2, 1, 1); }
   }
 
-  // the arena's rune circle
+  // the arena's floor as the masons leave it, then its rune circle
+  arenaFloor.width = (ARENA.x1 - ARENA.x0 + 1) * T;
+  arenaFloor.height = (ARENA.y1 - ARENA.y0 + 1) * T;
+  arenaFloor.getContext('2d')!.drawImage(c, ARENA.x0 * T, ARENA.y0 * T, arenaFloor.width, arenaFloor.height, 0, 0, arenaFloor.width, arenaFloor.height);
   const ax = BOSS.x, ay = BOSS.y - 4;
   disc(g, ax, ay, 40, 40, 'rgba(120,110,170,.10)');
   for (let a = 0; a < 720; a += 1) {

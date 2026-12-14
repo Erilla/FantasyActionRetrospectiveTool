@@ -1,4 +1,4 @@
-import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass } from '../../shared/types';
+import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase } from '../../shared/types';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { footstep, sfx } from './audio';
@@ -6,7 +6,7 @@ import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScrol
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inRing } from '../../shared/map';
 import {
   BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
-  type Prop, type Spot, type Zone,
+  arenaFloor, rng, type Prop, type Spot, type Zone,
 } from './world';
 
 const SPEED = 118;
@@ -421,6 +421,10 @@ export function onFx(fx: Fx) {
     case 'duelEnd':
       if (fx.win) for (let i = 0; i < 7; i++) fireworks.push({ at: clock + i * 0.25, x: (RING.x0 + 2) * T + Math.random() * (RING.x1 - RING.x0 - 3) * T, y: (RING.y0 + 1) * T + Math.random() * 3 * T });
       if (fx.win) sfx.victory(); else sfx.duel();
+      break;
+    case 'phase':
+      // Moving on to the adventure finishes the arena: its scaffolding comes down and it opens with a flourish.
+      if (STAGE[fx.phase] === 3 && arenaStage() < 3) openArena();
       break;
     case 'aglow':
       for (let i = 0; i < 9; i++) fireworks.push({ at: clock + i * 0.28, x: 21 * T + Math.random() * 6 * T, y: 17 * T + Math.random() * 3 * T });
@@ -862,41 +866,143 @@ function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
 
 interface Sprite { y: number; draw: () => void }
 
-/** The arena's signpost during the gather. */
+/** The arena's signpost: while it is being built it says how far along it is. */
 const ARENA_SIGN = 'THE ARENA';
+/** How far the arena's building has got: bare ground in the gather, half paved in the muster, nearly done in the tribute,
+ * and finished and open (3) from the adventure on, when topics are faced there. */
+const STAGE: Record<Phase, number> = { gather: 0, muster: 1, vote: 2, adventure: 3, chronicle: 3 };
+export const arenaStage = () => (G.room ? STAGE[G.room.phase] : 3);
+const BUILT = [10, 45, 85];
+const AX0 = ARENA.x0 * T, AX1 = (ARENA.x1 + 1) * T, AY0 = ARENA.y0 * T, AY1 = (ARENA.y1 + 1) * T;
+/** The ribbon across the arena's south entrance, cut when it opens. */
+const RIBBON = { x0: 24 * T - 20, x1: 24 * T + 20, y: AY1 + 2 };
+let openedAt = -9;
+/** How much of the rune circle is painted in the tribute. */
+const RUNE_DONE = 0.62;
 
-/** A little plank lettered in red, standing with the middle of its bottom edge at (x, y): lettered in screen pixels so it stays sharp. */
-function drawPlaque(x: number, y: number, text: string) {
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  const s = scale, fs = 3 * s;
-  g.font = `${fs}px "Press Start 2P", monospace`;
-  const w = Math.ceil(g.measureText(text).width) + 6 * s, h = fs + 5 * s;
-  const bx = Math.round(x * s + ox), by = Math.round(y * s + oy);
-  const left = bx - Math.round(w / 2), top = by - h;
-  rect(INK, left, top, w, h);
-  rect('#f8e2ab', left + s, top + s, w - 2 * s, h - 2 * s);
-  rect('#c0392b', left + s, top + s, w - 2 * s, s);
-  rect('#c0392b', left + s, top + h - 2 * s, w - 2 * s, s);
-  g.textAlign = 'center';
-  g.textBaseline = 'top';
-  g.fillStyle = '#a3241a';
-  g.fillText(text, bx, top + 3 * s);
-  g.setTransform(scale, 0, 0, scale, ox, oy);
+function openArena() {
+  openedAt = clock;
+  for (let i = 0; i < 12; i++) fireworks.push({ at: clock + 0.2 + i * 0.22, x: AX0 + 24 + Math.random() * (AX1 - AX0 - 48), y: AY0 + 16 + Math.random() * 70 });
+  burst(BOSS.x, BOSS.y - 16, ['#ff6b8b', '#ffd54a', '#6fe0ff', '#7dff9a', '#c58cff', '#ffffff'], 70, 130);
+  // the scaffolding comes down in a cloud of dust
+  for (const [x, y] of [[AX0 + 40, AY0 + 18], [AX1 - 40, AY0 + 18], [AX1 - 20, AY0 + 10]]) burst(x, y, ['#d8c8a0', '#b8a078', '#f0e6d2'], 14, 50);
+  sfx.victory();
+  hooks.toast('The arena is open!');
 }
 
-/** A wooden scaffold two storeys high, its poles standing at (x, y). */
-function scaffold(x: number, y: number) {
-  for (const px of [x - 15, x + 13]) { rect(INK, px - 1, y - 41, 4, 42); rect('#a8743c', px, y - 40, 2, 40); }
+/** The ground under the arena at each stage of building, drawn over the finished floor (made once per stage). */
+const stageFloors: HTMLCanvasElement[] = [];
+function stageFloor(stage: number) {
+  if (stageFloors[stage]) return stageFloors[stage];
+  const c = document.createElement('canvas');
+  c.width = arenaFloor.width; c.height = arenaFloor.height;
+  const f = c.getContext('2d')!;
+  const r = rng(321 + stage);
+  const px = (col: string, x: number, y: number, w: number, h: number) => { f.fillStyle = col; f.fillRect(x, y, w, h); };
+  const DIRT = ['#a47446', '#b08050', '#bc8c5a', '#96683c'];
+  /** Trodden earth over columns [x0, x1) from the top down to y1. */
+  const dirt = (x0: number, x1: number, y1: number) => {
+    for (let y = 0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) px(DIRT[Math.floor(r() * r() * 4)], x, y, 2, 2);
+    for (let i = 0; i < ((x1 - x0) * y1) / 220; i++) { const sx = x0 + Math.floor(r() * (x1 - x0 - 3)), sy = Math.floor(r() * (y1 - 2)); px('#7a5230', sx, sy + 1, 3, 1); px('#d8c8a0', sx, sy, 2, 1); }
+  };
+  if (stage >= 1) f.drawImage(arenaFloor, 0, 0);
+  if (stage === 0) {
+    dirt(0, c.width, c.height);
+    // the floor's outline, pegged out with string
+    const [x0, y0, x1, y1] = [20, 20, c.width - 20, c.height - 18];
+    for (const [ax, ay, w, h] of [[x0, y0, x1 - x0, 1], [x0, y1, x1 - x0, 1], [x0, y0, 1, y1 - y0], [x1, y0, 1, y1 - y0 + 1]]) { px('#6b4423', ax + 1, ay + 1, w, h); px('#f0e6d2', ax, ay, w, h); }
+  }
+  if (stage === 1) {
+    // the south half is paved; along the edge the masons are a few blocks either way
+    for (let x = 0; x < c.width; x += 8) dirt(x, x + 8, 64 + (r() < 0.5 ? 0 : 8));
+  }
+  if (stage === 2) {
+    // the rune circle, partly painted
+    const ax = BOSS.x - AX0, ay = BOSS.y - 4 - AY0, end = 720 * RUNE_DONE;
+    for (let a = 0; a < end; a += 1) {
+      const cs = Math.cos((a * Math.PI) / 360), sn = Math.sin((a * Math.PI) / 360);
+      px('#6f68a0', Math.round(ax + cs * 51), Math.round(ay + sn * 51), 1, 1);
+      px('#b8b0e0', Math.round(ax + cs * 50), Math.round(ay + sn * 50), 1, 1);
+      if (a % 6 < 4) px('#8f88c0', Math.round(ax + cs * 44), Math.round(ay + sn * 44), 1, 1);
+      if (a % 90 === 0) {
+        const rx = Math.round(ax + cs * 47), ry = Math.round(ay + sn * 47);
+        px('#5a4f9a', rx - 2, ry - 2, 5, 5); px('#d0c8f8', rx - 1, ry - 1, 3, 3); px('#ffffff', rx, ry, 1, 1);
+      }
+    }
+    // chalk marks for the rest
+    for (let a = end; a < 720; a += 8) px('rgba(255,255,255,.45)', Math.round(ax + Math.cos((a * Math.PI) / 360) * 50), Math.round(ay + Math.sin((a * Math.PI) / 360) * 50), 2, 1);
+  }
+  stageFloors[stage] = c;
+  return c;
+}
+
+/** A pillar or brazier of the arena, as far as it is built: a footing, a half-raised column, or the finished thing (braziers unlit). */
+function drawArenaProp(p: Prop, stage: number) {
+  const x = Math.round(p.x), y = Math.round(p.y);
+  if (p.arena === 'brazier' && stage === 2) { blit(g, p.img, x, y); return; }
+  if (p.arena === 'pillar' && stage === 2) { blit(g, p.img, x, y); return; }
+  if (p.arena === 'pillar' && stage === 1) {
+    const h = Math.round(p.img.height * 0.45), w = p.img.width;
+    g.drawImage(p.img, 0, p.img.height - h, w, h, x - Math.round(w / 2), y - h + 1, w, h);
+    // a new course of stone going on top
+    rect(INK, x - 6, y - h - 3, 12, 4); rect('#d6d0dc', x - 5, y - h - 2, 5, 2); rect('#b3adb9', x + 1, y - h - 2, 4, 2);
+    return;
+  }
+  // a footing of dressed stone
+  const fw = p.arena === 'pillar' ? 14 : 9;
+  rect(INK, x - fw / 2 - 1, y - 6, fw + 2, 7); rect('#b3adb9', x - fw / 2, y - 5, fw, 5); rect('#d6d0dc', x - fw / 2, y - 5, fw, 1); rect('#8d8794', x - fw / 2, y - 1, fw, 1);
+}
+
+const peg = (x: number, y: number) => { rect(INK, x - 1, y - 7, 3, 8); rect('#c9965a', x, y - 6, 1, 6); };
+
+/** A builder: hammering, carrying planks, painting runes, or up a ladder. `flip` 1 faces right, -1 left. */
+function worker(x: number, y: number, pose: 'hammer' | 'carry' | 'paint', t: number, tunic: string, flip = 1) {
+  x = Math.round(x); y = Math.round(y);
+  const X = (dx: number, w = 1) => (flip > 0 ? x + dx : x - dx - w + 1);
+  const kneel = pose === 'paint' ? 3 : 0, step = pose === 'carry' ? Math.floor(t * 8) % 2 : 0;
+  rect(INK, x - 4, y - 16 + kneel, 9, 17 - kneel);
+  if (kneel) rect('#4a3424', x - 3, y - 3, 7, 3);
+  else { rect('#4a3424', x - 3, y - 4, 2, 4 - step); rect('#4a3424', x + 1, y - 4, 2, 3 + step); }
+  rect(tunic, x - 3, y - 10 + kneel, 7, 6); rect('#5b3a1e', x - 3, y - 6 + kneel, 7, 1);
+  rect('#f0c8a0', x - 2, y - 14 + kneel, 5, 4); rect(INK, X(1), y - 12 + kneel, 1, 1);
+  rect('#d9b877', x - 3, y - 15 + kneel, 7, 2);
+  if (pose === 'hammer') {
+    const up = Math.floor(t * 4) % 2 === 0;
+    if (up) { rect(INK, X(4, 2), y - 17, 2, 8); rect('#8a5a2e', X(4), y - 16, 1, 6); rect('#8d8794', X(3, 3), y - 18, 3, 2); }
+    else {
+      rect(INK, X(4, 6), y - 10, 6, 3); rect('#8a5a2e', X(4, 5), y - 9, 5, 1); rect('#8d8794', X(8, 2), y - 10, 2, 3);
+      if (Math.random() < 0.06) particles.push({ x: X(9), y: y - 2, vx: Math.random() * 16 - 8, vy: -10, colour: '#d8c8a0', life: 0.5, float: true });
+    }
+  } else if (pose === 'carry') {
+    rect(INK, x - 9, y - 20, 19, 4); rect('#c9965a', x - 8, y - 19, 17, 2);
+    rect('#f0c8a0', x - 3, y - 16, 1, 2); rect('#f0c8a0', x + 3, y - 16, 1, 2);
+  } else {
+    const dab = Math.floor(t * 3) % 2;
+    rect(INK, X(4, 4), y - 6 + dab, 4, 3); rect('#8a5a2e', X(4, 2), y - 5 + dab, 2, 1); rect('#b8b0e0', X(6), y - 5 + dab, 1, 1);
+  }
+}
+/** A builder walking to and fro between x0 and x1 with a load of planks. */
+const carrier = (x0: number, x1: number, y: number, speed: number, tunic: string) => () => {
+  const k = clock * speed;
+  worker(x0 + (x1 - x0) * (0.5 - 0.5 * Math.cos(k)), y, 'carry', clock, tunic, Math.sin(k) >= 0 ? 1 : -1);
+};
+
+/** A wooden scaffold `levels` storeys high, its poles standing at (x, y). */
+function scaffold(x: number, y: number, levels = 2) {
+  const top = 18 * levels + 4;
+  for (const px of [x - 15, x + 13]) { rect(INK, px - 1, y - top - 1, 4, top + 2); rect('#a8743c', px, y - top, 2, top); }
   for (let k = 0; k <= 25; k++) {
     rect('#8a5a2e', x - 13 + k, y - 3 - Math.round((k * 13) / 25), 1, 2);
-    rect('#8a5a2e', x + 12 - k, y - 21 - Math.round((k * 13) / 25), 1, 2);
+    if (levels > 1) rect('#8a5a2e', x + 12 - k, y - 21 - Math.round((k * 13) / 25), 1, 2);
   }
-  for (const py of [y - 18, y - 36]) {
+  for (let l = 1; l <= levels; l++) {
+    const py = y - 18 * l;
     rect(INK, x - 19, py - 1, 38, 5); rect('#c9965a', x - 18, py, 36, 3); rect('#8a5a2e', x - 18, py + 2, 36, 1);
-    for (const px of [x - 15, x + 13]) rect('#e8cc90', px, py - 2, 2, 1);
   }
-  // a bucket hung from the top
-  rect('#3b3442', x + 2, y - 35, 1, 6); rect(INK, x - 1, y - 30, 7, 6); rect('#8d8794', x, y - 29, 5, 4);
+}
+function ladder(x: number, y: number, h: number) {
+  for (const lx of [x - 4, x + 3]) { rect(INK, lx - 1, y - h, 3, h + 1); rect('#a8743c', lx, y - h, 1, h); }
+  for (let ry = y - 3; ry > y - h; ry -= 5) rect('#c9965a', x - 3, ry, 6, 1);
 }
 /** A stack of sawn planks. */
 function planks(x: number, y: number) {
@@ -922,16 +1028,84 @@ function sawhorse(x: number, y: number) {
   rect(INK, x - 15, y - 11, 30, 4); rect('#c9965a', x - 14, y - 10, 28, 2);
   drawPlaque(x, y - 10, 'UNDER CONSTRUCTION');
 }
+/** The ribbon across the south entrance, waiting to be cut. */
+function ribbon() {
+  for (const px of [RIBBON.x0, RIBBON.x1]) { rect(INK, px - 2, RIBBON.y - 12, 4, 13); rect('#c9965a', px - 1, RIBBON.y - 11, 2, 11); }
+  for (let x = RIBBON.x0 + 2; x <= RIBBON.x1 - 2; x++) {
+    const t = (x - RIBBON.x0) / (RIBBON.x1 - RIBBON.x0), y = RIBBON.y - 9 + Math.sin(t * Math.PI) * 2;
+    rect('#d0342c', x, y, 1, 2);
+  }
+  const mx = (RIBBON.x0 + RIBBON.x1) / 2, my = RIBBON.y - 7;
+  rect('#d0342c', mx - 4, my - 2, 3, 3); rect('#d0342c', mx + 2, my - 2, 3, 3); rect('#ffd54a', mx - 1, my - 1, 2, 2); rect('#d0342c', mx - 2, my + 1, 1, 3); rect('#d0342c', mx + 1, my + 1, 1, 3);
+}
+/** The cut ribbon: its two ends drop and fade. */
+function snappedRibbon() {
+  const t = clock - openedAt, a = Math.min(1, t / 0.5) * 1.35;
+  g.globalAlpha = Math.max(0, Math.min(1, (1.6 - t) * 2));
+  for (const [px, dir] of [[RIBBON.x0, 1], [RIBBON.x1, -1]] as const) {
+    rect(INK, px - 2, RIBBON.y - 12, 4, 13); rect('#c9965a', px - 1, RIBBON.y - 11, 2, 11);
+    for (let k = 2; k < 20; k++) rect('#d0342c', px + dir * Math.cos(a) * k, RIBBON.y - 9 + Math.sin(a) * k * 0.4 + (a > 1 ? (k / 20) * 2 : 0), 1, 2);
+  }
+  g.globalAlpha = 1;
+}
 
-/** The building site in the arena, the bar's wooden shutters and the CLOSED boards: drawn while the gather lasts. */
+/** The building site on the arena at each stage. None of it blocks the way. */
+function arenaSprites(sprites: Sprite[], stage: number) {
+  const add = (y: number, draw: () => void) => sprites.push({ y, draw });
+  if (stage === 0) {
+    // pegs and string, a first scaffold frame, stone delivered, and the board
+    const pegs: [number, number][] = [[AX0 + 20, AY0 + 21], [BOSS.x, AY0 + 21], [AX1 - 20, AY0 + 21], [AX0 + 20, BOSS.y + 8], [AX1 - 20, BOSS.y + 8], [AX0 + 20, AY1 - 17], [BOSS.x, AY1 - 17], [AX1 - 20, AY1 - 17]];
+    for (const [x, y] of pegs) add(y, () => peg(x, y));
+    add(AY0 + 32, () => scaffold(AX1 - 40, AY0 + 32, 1));
+    add(AY1 - 30, () => stoneBlocks(AX0 + 48, AY1 - 30));
+    add(AY0 + 64, () => stoneBlocks(AX1 - 34, AY0 + 64));
+    add(BOSS.y + 14, () => sawhorse(BOSS.x, BOSS.y + 14));
+    add(BOSS.y + 9, () => worker(AX0 + 13, BOSS.y + 9, 'hammer', clock, '#3f6fb8'));
+    add(AY1 - 46, carrier(AX0 + 70, AX1 - 50, AY1 - 46, 0.7, '#2f8a3a'));
+  } else if (stage === 1) {
+    // scaffolds up by the north pillars, the floor half laid, masons at its edge
+    add(AY0 + 32, () => scaffold(AX0 + 40, AY0 + 32));
+    add(AY0 + 32, () => scaffold(AX1 - 40, AY0 + 32));
+    add(AY0 + 72, () => stoneBlocks(AX0 + 70, AY0 + 72));
+    add(AY0 + 72, () => stoneBlocks(AX1 - 60, AY0 + 72));
+    add(AY1 - 20, () => planks(AX0 + 36, AY1 - 20));
+    add(BOSS.y + 40, () => sawhorse(BOSS.x, BOSS.y + 40));
+    add(AY0 + 80, () => worker(BOSS.x - 12, AY0 + 80, 'hammer', clock, '#3f6fb8', -1));
+    add(AY0 + 80, () => worker(BOSS.x + 30, AY0 + 80, 'hammer', clock + 0.3, '#a0522d'));
+    add(AY0 + 33, () => worker(AX1 - 40, AY0 - 3, 'hammer', clock + 0.6, '#7a2a1c', -1));
+    add(AY1 - 36, carrier(AX0 + 60, AX1 - 40, AY1 - 36, 0.6, '#2f8a3a'));
+  } else {
+    // nearly done: a painter finishing the rune circle, a last banner going up, the ribbon across the entrance
+    const end = (720 * RUNE_DONE * Math.PI) / 360;
+    const ex = BOSS.x + Math.cos(end) * 50, ey = BOSS.y - 4 + Math.sin(end) * 50;
+    add(ey + 6, () => { worker(ex + 3, ey + 6, 'paint', clock, '#c58cff', -1); rect(INK, ex - 9, ey + 1, 6, 6); rect('#8d8794', ex - 8, ey + 2, 4, 4); rect('#b8b0e0', ex - 8, ey + 2, 4, 1); });
+    add(AY0 + 29, () => { ladder(AX1 - 24, AY0 + 29, 30); worker(AX1 - 24, AY0 + 12, 'hammer', clock, '#3f6fb8', -1); });
+    add(AY1 - 20, () => planks(AX0 + 40, AY1 - 20));
+    add(RIBBON.y, ribbon);
+  }
+}
+
+/** A little plank lettered in red, standing with the middle of its bottom edge at (x, y): lettered in screen pixels so it stays sharp. */
+function drawPlaque(x: number, y: number, text: string) {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const s = scale, fs = 3 * s;
+  g.font = `${fs}px "Press Start 2P", monospace`;
+  const w = Math.ceil(g.measureText(text).width) + 6 * s, h = fs + 5 * s;
+  const bx = Math.round(x * s + ox), by = Math.round(y * s + oy);
+  const left = bx - Math.round(w / 2), top = by - h;
+  rect(INK, left, top, w, h);
+  rect('#f8e2ab', left + s, top + s, w - 2 * s, h - 2 * s);
+  rect('#c0392b', left + s, top + s, w - 2 * s, s);
+  rect('#c0392b', left + s, top + h - 2 * s, w - 2 * s, s);
+  g.textAlign = 'center';
+  g.textBaseline = 'top';
+  g.fillStyle = '#a3241a';
+  g.fillText(text, bx, top + 3 * s);
+  g.setTransform(scale, 0, 0, scale, ox, oy);
+}
+
+/** The bar's wooden shutters and the CLOSED boards: drawn while the gather lasts. */
 function closedSprites(sprites: Sprite[]) {
-  // The arena is being built: scaffolding by the north pillars, timber and stone, and a board in the middle. Nothing here blocks the way.
-  const ax0 = ARENA.x0 * T, ax1 = (ARENA.x1 + 1) * T, ay0 = ARENA.y0 * T, ay1 = (ARENA.y1 + 1) * T;
-  sprites.push({ y: ay0 + 30, draw: () => scaffold(ax0 + 40, ay0 + 30) });
-  sprites.push({ y: ay0 + 30, draw: () => scaffold(ax1 - 40, ay0 + 30) });
-  sprites.push({ y: ay1 - 26, draw: () => planks(ax0 + 36, ay1 - 26) });
-  sprites.push({ y: ay1 - 24, draw: () => stoneBlocks(ax1 - 44, ay1 - 24) });
-  sprites.push({ y: BOSS.y + 14, draw: () => sawhorse(BOSS.x, BOSS.y + 14) });
   // the Proving Grounds: boards on the fence
   const rx = ((RING.x0 + RING.x1 + 1) / 2) * T;
   sprites.push({ y: RING.y0 * T + 15, draw: () => drawPlaque(rx, RING.y0 * T + 14, 'CLOSED') });
@@ -975,6 +1149,9 @@ function render() {
   g.setTransform(scale, 0, 0, scale, ox, oy);
   g.imageSmoothingEnabled = false;
   g.drawImage(map, 0, 0);
+  // the arena's floor, as far as its building has got
+  const stage = arenaStage();
+  if (stage < 3) g.drawImage(stageFloor(stage), ARENA.x0 * T, ARENA.y0 * T);
 
   // water glints, the campfire and the lair's torches
   g.fillStyle = 'rgba(255,255,255,.55)';
@@ -1002,6 +1179,7 @@ function render() {
   for (const p of props) {
     if (p.x < camX - 24 || p.x > camX + vw + 24 || p.y < camY - 4 || p.y > camY + vh + 52) continue;
     if (p.tile !== undefined && (struck.has(p.tile) || felled.has(p.tile))) { sprites.push({ y: p.y, draw: () => drawStruck(p) }); continue; }
+    if (p.arena && stage < 3) { sprites.push({ y: p.y, draw: () => drawArenaProp(p, stage) }); continue; }
     if (!p.sway) { sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x, p.y) }); continue; }
     if (p.sway === 'crop' && p.i !== undefined && picked.has(p.i)) continue;
     // the barkeep is away while the bar is shut
@@ -1020,9 +1198,12 @@ function render() {
     const off = since < 1 ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
     sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x + off, p.y) });
   }
-  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(closed && sign.title === ARENA_SIGN ? { ...sign, sub: 'Under construction' } : sign) });
+  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(stage < 3 && sign.title === ARENA_SIGN ? { ...sign, sub: `Under construction: ${BUILT[stage]}% built` } : sign) });
   if (closed) closedSprites(sprites);
-  for (const [k, f] of FLAMES.entries()) sprites.push({ y: f.sort, draw: () => flame(f.x, f.y, f.big, k === 0 ? Math.max(0, Math.min(1, fireUntil - clock)) : 0) });
+  if (stage < 3) arenaSprites(sprites, stage);
+  if (clock - openedAt < 1.6) sprites.push({ y: RIBBON.y, draw: snappedRibbon });
+  // the arena's braziers (the last two flames) are lit when it opens
+  for (const [k, f] of FLAMES.entries()) if (k < 3 || stage === 3) sprites.push({ y: f.sort, draw: () => flame(f.x, f.y, f.big, k === 0 ? Math.max(0, Math.min(1, fireUntil - clock)) : 0) });
   // the duck on the pond
   sprites.push({ y: duck.y, draw: () => drawDuck(duck.x, duck.y, duck.dir) });
   for (const st of stones) {
