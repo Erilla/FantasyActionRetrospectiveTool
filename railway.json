@@ -6,6 +6,7 @@
   },
   "deploy": {
     "numReplicas": 1,
+    "drainingSeconds": 10,
     "healthcheckPath": "/healthz",
     "healthcheckTimeout": 60,
     "restartPolicyType": "ON_FAILURE",

@@ -109,14 +109,26 @@ function loadRoom(code: string): Room {
   return room;
 }
 
-function saveRoom(room: Room) {
+/** Writes a realm to disk now. Synchronous, so a shutdown flush can never race an earlier write. */
+function writeRoom(room: Room) {
   clearTimeout(room.saveTimer);
-  room.saveTimer = setTimeout(() => {
-    const { conns: _c, saveTimer: _s, lastGong: _g, dirty: _d, duel: _u, challenges: _h, ...data } = room;
-    room.dirty = false;
+  room.saveTimer = undefined;
+  const { conns: _c, saveTimer: _s, lastGong: _g, dirty: _d, duel: _u, challenges: _h, ...data } = room;
+  room.dirty = false;
+  try {
     fs.mkdirSync(DATA, { recursive: true });
-    fs.writeFile(roomFile(room.code), JSON.stringify(data), () => {});
-  }, 500);
+    fs.writeFileSync(roomFile(room.code), JSON.stringify(data));
+  } catch (err) {
+    console.error(`could not save realm ${room.code}`, err);
+  }
+}
+
+let stopping = false;
+
+function saveRoom(room: Room) {
+  if (stopping) return;
+  clearTimeout(room.saveTimer);
+  room.saveTimer = setTimeout(() => writeRoom(room), 500);
 }
 
 // ---------- views ----------
@@ -805,3 +817,24 @@ setInterval(() => {
 }, 100);
 
 server.listen(PORT, () => console.log(`FantasyActionRetrospectiveTool is listening on http://localhost:${PORT}`));
+
+// When the host stops the server (a redeploy sends SIGTERM; Ctrl+C sends SIGINT), save every realm with
+// changes still waiting on the save timer, tell everyone the realm is restarting, and exit cleanly.
+// The client reconnects on its own once the new server is up.
+function shutdown(signal: NodeJS.Signals) {
+  if (stopping) return;
+  console.log(`${signal} received: saving realms and shutting down`);
+  // Whatever happens below, do not outlast the host's grace period.
+  setTimeout(() => process.exit(0), 5000).unref();
+  for (const room of rooms.values()) {
+    if (room.saveTimer || room.dirty) writeRoom(room);
+    for (const c of room.conns.values()) tell(c, 'The realm is restarting. Back in a moment…');
+  }
+  stopping = true;
+  for (const ws of wss.clients) ws.close(1012, 'Server restarting');
+  wss.close();
+  server.close(() => process.exit(0));
+  server.closeAllConnections();
+}
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);
