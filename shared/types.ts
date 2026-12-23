@@ -136,6 +136,8 @@ export interface RoomView {
   actions: ActionView[];
   topicOrder: string[];
   topicId: string | null;
+  /** For the Game Master only (empty for everyone else): heroes who have left, whose names can be released. */
+  away: string[];
   you: { id: number; name: string; left: Purse };
   /** Which lamp posts are lit. */
   lamps: boolean[];
@@ -178,7 +180,8 @@ export type Fx =
   | { k: 'duelEnd'; win: string | null; lose: string | null; how: DuelEnd };
 
 export type ClientMsg =
-  | { t: 'join'; room: string; name: string; cls: HeroClass }
+  /** `token` is this browser's secret: it proves a returning hero is the same person. */
+  | { t: 'join'; room: string; name: string; cls: HeroClass; token: string }
   | { t: 'move'; x: number; y: number; dir: number; moving: boolean }
   | { t: 'addCard'; kind: CardKind; text: string }
   | { t: 'delCard'; id: string }
@@ -196,6 +199,8 @@ export type ClientMsg =
   | { t: 'toggleAction'; id: string }
   | { t: 'delAction'; id: string }
   | { t: 'claimGm' }
+  /** The Game Master lets the next browser to join as absent hero `name` play them (a lost secret). */
+  | { t: 'release'; name: string }
   | { t: 'setClass'; cls: HeroClass }
   | { t: 'emote'; e: number }
   | { t: 'poke'; what: Poke; i?: number }
@@ -216,5 +221,7 @@ export type ServerMsg =
   | { t: 'pos'; p: [number, number, number, number, number][] }
   | { t: 'fx'; fx: Fx }
   | { t: 'error'; msg: string }
+  /** The join was turned down and nothing changed: back to the join form. */
+  | { t: 'refused'; msg: string }
   /** The server moves your hero (into or out of the duel ring); the client takes the new spot as its own. */
   | { t: 'place'; x: number; y: number };

@@ -38,6 +38,33 @@ function renderClasses() {
 }
 renderClasses();
 
+/** This browser's secret, which keeps its heroes its own (see server/heroes.ts). It goes only in the join message. */
+let token = localStorage.getItem('rq.token') ?? '';
+if (!token) {
+  // not crypto.randomUUID, which needs https
+  token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem('rq.token', token);
+}
+
+/** Says why a join was turned down, on the join form. */
+function showJoinError(msg: string) {
+  $('join-error').textContent = msg;
+  $('join-error').hidden = !msg;
+  if (msg) nameInput.select();
+}
+showJoinError(sessionStorage.getItem('rq.refused') ?? '');
+sessionStorage.removeItem('rq.refused');
+
+function refused(msg: string) {
+  // Stop here: closing must not start the reconnect loop.
+  joined = null;
+  if (ws) { ws.onclose = null; ws.close(); }
+  if (!started) return showJoinError(msg);
+  // Turned away while reconnecting to a game in progress: start again from a clean join form.
+  sessionStorage.setItem('rq.refused', msg);
+  location.reload();
+}
+
 let ws: WebSocket | null = null;
 let joined: { room: string; name: string } | null = null;
 let started = false;
@@ -46,7 +73,7 @@ let lastPhase: Phase | null = null;
 function connect() {
   if (!joined) return;
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { G.send({ t: 'join', room: joined!.room, name: joined!.name, cls: (localStorage.getItem('rq.cls') as HeroClass) || cls }); game.resendPosition(); };
+  ws.onopen = () => { G.send({ t: 'join', room: joined!.room, name: joined!.name, cls: (localStorage.getItem('rq.cls') as HeroClass) || cls, token }); game.resendPosition(); };
   ws.onmessage = (e) => onMessage(JSON.parse(e.data) as ServerMsg);
   ws.onclose = (e) => {
     if (e.code === 4000) { ui.toast('This hero joined from another window.'); return; }
@@ -84,6 +111,9 @@ function onMessage(msg: ServerMsg) {
       break;
     case 'error':
       ui.toast(msg.msg);
+      break;
+    case 'refused':
+      refused(msg.msg);
       break;
     case 'place':
       game.place(msg.x, msg.y);
@@ -138,6 +168,7 @@ $<HTMLFormElement>('join').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = nameInput.value.trim();
   if (!name) return;
+  showJoinError('');
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const room = roomInput.value.trim().toUpperCase() || Array.from({ length: 5 }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
   localStorage.setItem('rq.name', name);

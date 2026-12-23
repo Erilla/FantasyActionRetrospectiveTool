@@ -513,7 +513,32 @@ function renderTopLeft(room: RoomView) {
 /** Set by main: challenges a hero to a duel. */
 export const uiHooks = { challenge: (_to: number) => {} };
 
+/** The absent hero whose Release button is waiting for a second click. */
+let releasing = '';
+let releaseTimer = 0;
+
+/** The Game Master's list of absent heroes. Releasing one lets that person back in from a new device or browser. */
+function awayList(room: RoomView) {
+  if (!room.away.length) return [];
+  const ask = (name: string) => {
+    clearTimeout(releaseTimer);
+    if (releasing === name) { releasing = ''; G.send({ t: 'release', name }); return; }
+    releasing = name;
+    releaseTimer = window.setTimeout(() => { releasing = ''; renderParty(G.room!); }, 5000);
+    renderParty(room);
+  };
+  return [
+    h('small', { class: 'dim' }, 'Away'),
+    h('ul', { class: 'party away' }, ...room.away.map((name) => h('li', {}, h('span', { class: 'dim' }, name),
+      h('button', {
+        class: `mini duel ${releasing === name ? 'danger' : ''}`, onclick: () => ask(name),
+        title: `If ${name} can't rejoin from a new device or browser, release the name. The next to join as ${name} plays that hero, with their cards and XP.`,
+      }, releasing === name ? 'Sure?' : 'Release')))),
+  ];
+}
+
 function renderParty(room: RoomView) {
+  const scrolled = document.querySelector('.party.away')?.scrollTop ?? 0;
   const soundBtn = (which: 'sfx' | 'music', label: string) =>
     h('button', { class: 'mini', onclick: () => { toggle(which); renderParty(G.room!); } }, `${label} ${settings[which] ? 'on' : 'off'}`);
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
@@ -526,7 +551,10 @@ function renderParty(room: RoomView) {
         h('span', { class: 'row' },
           h('small', {}, p.cls),
           p.id !== room.you.id && h('button', { class: 'mini duel', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
+    ...awayList(room),
     h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music')));
+  const away = document.querySelector('.party.away');
+  if (away) away.scrollTop = scrolled;
 }
 
 function renderPurse(room: RoomView) {

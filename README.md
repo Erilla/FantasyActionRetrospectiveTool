@@ -133,5 +133,18 @@ live in that process's memory.
   the server, so the server can check what a hero is chopping.
 
 Realms are saved as JSON files in `data/` (override with `DATA_DIR`), so cards,
-quests and XP survive a restart. There are no accounts: a hero is identified by
-their name within a realm, and anyone with the realm code can join.
+quests and XP survive a restart. There are no accounts, and anyone with the
+realm code can join. A hero's name belongs to the first browser that joins with
+it: the browser keeps a random secret in its local storage, and the realm keeps
+only a hash of it (never sent to anyone). Joining with a name that is taken, or
+one that differs only in capitals, spaces or punctuation, is refused.
+
+Someone who changes device or clears their browser loses their secret. Once
+their hero has left, the Game Master can press **Release** beside the name under
+"Away" in the party list, and the next browser to join with that name plays the
+hero, cards and XP included. The whole party is told, because that next browser
+could be anyone's, the Game Master's too. The hero's earlier browser goes on
+working. If the Game Master is the one away, anyone can take the GM staff first.
+
+Realms saved before names were protected still load; each of their heroes
+belongs to the first browser to join with that name.

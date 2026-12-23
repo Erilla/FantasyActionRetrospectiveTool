@@ -9,6 +9,7 @@ import {
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
+import { admit, hashToken, type HeroKey } from './heroes.ts';
 import { FELL_HITS, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -42,6 +43,8 @@ interface RoomData {
   cards: Card[];
   actions: Action[];
   xp: Record<string, number>;
+  /** Which browsers may play which hero. Never sent to clients. */
+  heroes: HeroKey[];
   topicOrder: string[];
   topicIndex: number;
   /** Which lamp posts in the square are lit. */
@@ -85,7 +88,7 @@ function loadRoom(code: string): Room {
   let room = rooms.get(code);
   if (room) return room;
   let data: RoomData = {
-    code, phase: 'gather', gm: '', cards: [], actions: [], xp: {},
+    code, phase: 'gather', gm: '', cards: [], actions: [], xp: {}, heroes: [],
     topicOrder: [], topicIndex: 0,
     lamps: [], mood: {}, felled: {}, stats: {},
   };
@@ -99,6 +102,8 @@ function loadRoom(code: string): Room {
   room.mood ??= {};
   room.felled ??= {};
   room.stats ??= {};
+  // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
+  room.heroes ??= [];
   // Realms saved before mustering existed have no groups; repair any group whose lead has gone.
   for (const card of room.cards) {
     const lead = card.parentId ? room.cards.find((c) => c.id === card.parentId) : undefined;
@@ -207,6 +212,7 @@ function view(room: Room, conn: Conn): RoomView {
     actions: room.actions.map(({ by: _by, ...a }) => a),
     topicOrder: room.phase === 'adventure' ? room.topicOrder : [],
     topicId: room.phase === 'adventure' ? room.topicOrder[room.topicIndex] ?? null : null,
+    away: conn.name === room.gm ? awayHeroes(room) : [],
     you: { id: conn.id, name: conn.name, left: coinsLeft(room, conn.name) },
     lamps: room.lamps,
     mood: moodCounts(room),
@@ -218,6 +224,12 @@ function view(room: Room, conn: Conn): RoomView {
     challenging: outgoing(room, conn),
   };
 }
+
+/** Heroes who have left and whose names are still held for them: the ones the Game Master can release. */
+const awayHeroes = (room: Room) => {
+  const online = new Set([...room.conns.values()].map((c) => c.name));
+  return room.heroes.filter((h) => !h.open && !online.has(h.name)).map((h) => h.name);
+};
 
 function duelView(room: Room): RoomView['duel'] {
   const d = room.duel;
@@ -443,10 +455,15 @@ const clean = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').
 function handle(conn: Conn, msg: ClientMsg) {
   if (msg.t === 'join') {
     const code = clean(msg.room, 8).toUpperCase();
-    const name = clean(msg.name, 16);
-    if (!/^[A-Z0-9]{3,8}$/.test(code) || !name) return send(conn, { t: 'error', msg: 'A realm code (3–8 letters or digits) and a hero name are needed.' });
-    leave(conn);
+    const typed = clean(msg.name, 16);
+    if (!/^[A-Z0-9]{3,8}$/.test(code) || !typed) return send(conn, { t: 'error', msg: 'A realm code (3–8 letters or digits) and a hero name are needed.' });
+    const hash = hashToken(code, msg.token);
+    // Only a page from before heroes had secrets sends none; it knows how to show an error, but not a refusal.
+    if (!hash) return tell(conn, 'This page is out of date. Refresh it to join the realm.');
     const room = loadRoom(code);
+    const name = admit(room.heroes, new Set([...room.heroes.map((h) => h.name), ...Object.keys(room.xp), room.gm, ...room.cards.map((c) => c.author)]), typed, hash);
+    if (!name) return send(conn, { t: 'refused', msg: 'That hero name is taken in this realm. Pick another.' });
+    leave(conn);
     for (const other of room.conns.values()) {
       if (other.name === name) { dropOut(room, other); other.room = null; room.conns.delete(other.id); other.ws.close(4000, 'Joined from elsewhere'); }
     }
@@ -616,6 +633,15 @@ function handle(conn: Conn, msg: ClientMsg) {
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
       room.gm = conn.name;
       break;
+    case 'release': {
+      const hero = room.heroes.find((h) => h.name === msg.name);
+      if (!isGm || !hero || hero.open) return;
+      if (!awayHeroes(room).includes(hero.name)) return tell(conn, `${hero.name} is in the realm. Only an absent hero can be released.`);
+      hero.open = true;
+      // Everyone is told, so a released name can't be taken on the quiet.
+      for (const c of room.conns.values()) tell(c, `${room.gm} released the name ${hero.name}: the next to join as ${hero.name} plays that hero.`);
+      break;
+    }
     case 'emote':
       bump(room, conn.name, 'emotes');
       room.dirty = true;

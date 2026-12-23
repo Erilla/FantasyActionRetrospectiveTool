@@ -60,6 +60,7 @@ button.x { padding: 4px 7px; }
 /* title screen */
 .screen { position: fixed; inset: 0; display: grid; place-items: center; background: linear-gradient(#8fd3f4 0%, #c9ecd0 55%, #6cb545 55%, #559c38 100%); overflow: auto; padding: 16px; }
 #join { width: min(430px, 100%); }
+#join-error { margin: 12px 0 0; padding: 8px 10px; color: var(--ink); background: #ffd9cc; border: 2px solid #c0553f; }
 #join .primary { width: 100%; margin-top: 16px; padding: 12px; font-size: 10px; }
 #classes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 #classes button { padding: 6px 2px 5px; display: grid; justify-items: center; gap: 4px; font-size: 7px; background: var(--panel-2); box-shadow: 0 3px 0 var(--ink); }
@@ -102,6 +103,7 @@ button.x { padding: 4px 7px; }
 .party li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .party li > .row { gap: 4px; }
 .party .duel { padding: 2px 4px; font-size: 6px; }
+.party.away { max-height: 96px; overflow-y: auto; }
 #duel .kind { font-size: 7px; color: var(--dim); text-align: center; margin-bottom: 6px; }
 #duel .duelbar { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
 #duel .duelbar > b { font-size: 10px; }
