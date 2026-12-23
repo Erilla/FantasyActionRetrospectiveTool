@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { SPAWN, T, blocked, findPath, follow } from '../shared/map.ts';
 import type { ActionView, CardView, RoomView } from '../shared/types.ts';
 
 /** Gives the page a storage area holding `items`, or one that throws whenever it is touched. */
@@ -85,4 +86,24 @@ test('group names and award winners cannot break the export either', () => {
   assert.ok(out.includes('\n- **\\*\\*x\\*\\* \\| \\<b\\>** (0 points)\n  - Lead # two\n  - \\- member\n'), out);
   assert.ok(out.includes('\n- **Thirstiest Hero:** \\# \\*Bob\\*, 2 beers\n'), out);
   assert.deepEqual(out.split('\n').filter((l) => l.startsWith('#')).length, 6, out);
+});
+
+test('a hero sent to a spot gets there, however slowly the page draws', () => {
+  // From the square to the Treasure Trove. The game never counts a frame as longer than a twentieth of a second.
+  for (const fps of [20, 25, 30, 45, 60, 144, 240]) {
+    let { x, y } = SPAWN;
+    const path = findPath(x, y, 8 * T + 8, 10 * T + 8);
+    const length = path.length * T, step = 118 / fps;
+    let frames = 0;
+    while (path.length && frames < 10_000) {
+      const [dx, dy] = follow(path, x, y, step);
+      assert.ok(Math.hypot(dx, dy) <= step + 1e-9, `${fps} fps: no faster than walking`);
+      x += dx; y += dy;
+      assert.ok(!blocked(x, y), `${fps} fps: never into a wall`);
+      frames++;
+    }
+    assert.equal(path.length, 0, `${fps} fps: arrived`);
+    assert.ok(Math.hypot(x - (8 * T + 8), y - (10 * T + 10)) < 1.5, `${fps} fps: at the right spot`);
+    assert.ok(frames / fps < (length / 118) * 1.3 + 0.5, `${fps} fps: took ${frames / fps} s`);
+  }
 });

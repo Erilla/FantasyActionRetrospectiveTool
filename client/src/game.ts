@@ -7,7 +7,7 @@ import { advance as advanceLight, drawLighting, night, type Light } from './ligh
 import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash, lampSprite } from './sprites';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inRing } from '../../shared/map';
 import {
-  BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, renderMap, slotPos, zoneAt,
+  BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, follow, renderMap, slotPos, zoneAt,
   arenaFloor, rng, type Prop, type Spot, type Zone,
 } from './world';
 
@@ -577,16 +577,12 @@ function update(dt: number) {
     if (keys.has('arrowdown') || keys.has('s')) dy += 1;
   }
   if (dx || dy) me.path = [];
-  else if (me.path.length) {
-    const [wx, wy] = me.path[0];
-    const d = Math.hypot(wx - me.x, wy - me.y);
-    if (d < 1.5) me.path.shift();
-    else { dx = (wx - me.x) / d; dy = (wy - me.y) / d; }
-  }
+  const step = SPEED * dt;
+  if (dx || dy) { const len = Math.hypot(dx, dy); dx *= step / len; dy *= step / len; }
+  else [dx, dy] = follow(me.path, me.x, me.y, step);
   me.moving = !!(dx || dy);
   if (me.moving) {
-    const len = Math.hypot(dx, dy), step = SPEED * dt;
-    const nx = me.x + (dx / len) * step, ny = me.y + (dy / len) * step;
+    const nx = me.x + dx, ny = me.y + dy;
     let moved = false;
     if (!blocked(nx, me.y)) { me.x = nx; moved = true; }
     if (!blocked(me.x, ny)) { me.y = ny; moved = true; }

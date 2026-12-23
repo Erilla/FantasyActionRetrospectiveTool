@@ -180,7 +180,7 @@ function actionForm(cardId: string | null, label: string, prefill = '', after = 
     onsubmit: (e: Event) => {
       e.preventDefault();
       if (!clean(text.value, MAX_TEXT)) return;
-      G.send({ t: 'addAction', text: text.value, owner: owner.value.trim(), cardId });
+      if (!G.send({ t: 'addAction', text: text.value, owner: owner.value.trim(), cardId })) return;
       text.value = owner.value = '';
       after();
     },
@@ -241,7 +241,7 @@ export function openPanel(id: PanelId, focus = true) {
     limitBox(area, MAX_TEXT);
     const submit = () => {
       if (!clean(area.value, MAX_TEXT)) return;
-      G.send({ t: 'addCard', kind: id, text: area.value });
+      if (!G.send({ t: 'addCard', kind: id, text: area.value })) return;
       area.value = '';
       area.focus();
     };
@@ -267,7 +267,7 @@ function startEdit(card: CardView) {
   editing = { id: card.id, box };
   const save = () => {
     const text = clean(box.value, MAX_TEXT);
-    if (text && text !== card.text) G.send({ t: 'editCard', id: card.id, text: fit(box.value, MAX_TEXT) });
+    if (text && text !== card.text && !G.send({ t: 'editCard', id: card.id, text: fit(box.value, MAX_TEXT) })) return;
     stopEdit();
   };
   box.addEventListener('keydown', (e) => {
@@ -388,12 +388,12 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
 }
 
 /** Every hero's numbers, for the curious. */
-function statTable(room: RoomView): HTMLElement | '' {
+function statTable(room: RoomView, open: boolean): HTMLElement | '' {
   const heroes = Object.keys(room.stats).sort();
   const keys = AWARDS.flatMap((a) => (a.key === 'duelWins' ? [a.key, 'duelLosses', 'duelDmg'] as StatKey[] : [a.key])).filter((k) => heroes.some((n) => room.stats[n][k]));
   if (!heroes.length || !keys.length) return '';
   const label: Partial<Record<StatKey, string>> = { monsterDmg: 'Monster dmg', dummyDmg: 'Dummy dmg', bigHit: 'Best hit', treasureCheers: 'Cheered', distance: 'Walked', duelWins: 'Duels won', duelLosses: 'Duels lost', duelDmg: 'Duel dmg' };
-  return h('details', { class: 'stats' }, h('summary', {}, 'Every hero\'s numbers'),
+  return h('details', { class: 'stats', open }, h('summary', {}, 'Every hero\'s numbers'),
     h('table', {},
       h('tr', {}, h('th', {}, 'Hero'), ...keys.map((k) => h('th', {}, label[k] ?? k[0].toUpperCase() + k.slice(1)))),
       ...heroes.map((n) => h('tr', {}, h('td', {}, n), ...keys.map((k) => h('td', {}, k === 'distance' ? metres(room.stats[n][k] ?? 0) : String(Math.round(room.stats[n][k] ?? 0))))))));
@@ -426,6 +426,10 @@ function renderPanel(room: RoomView) {
   if (open === 'chronicle') {
     // A player who isn't the GM loses the summary again if the GM steps back from the Chronicle.
     if (!canSeeChronicle(room)) { closePanel(); return; }
+    // Leave it be while someone is picking out a piece of it to copy.
+    const picked = getSelection();
+    if (picked && !picked.isCollapsed && listEl.contains(picked.anchorNode)) return;
+    const numbers = !!listEl.querySelector<HTMLDetailsElement>('details.stats')?.open;
     const md = chronicle(room);
     const won = awards(room);
     const download = () => {
@@ -440,7 +444,7 @@ function renderPanel(room: RoomView) {
         h('span', { class: 'dim' }, 'A plain retrospective: cards, votes, actions, mood and Tavern Tales.')),
       won.length ? h('div', { class: 'awards' }, h('h3', {}, 'Tavern Tales'),
         h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, a.who), h('span', { class: 'dim' }, a.text))))) : '',
-      statTable(room),
+      statTable(room, numbers),
       h('pre', { class: 'chronicle' }, md));
     return;
   }
@@ -825,8 +829,23 @@ function tickDuel() {
   if (challengeClock && c) challengeClock.textContent = `${secsLeft(c.ms)}s`;
 }
 
+/**
+ * While a mouse button is down on the screen's boxes, or a card is being dragged, they are left as they are, and
+ * caught up afterwards. Redrawing makes new buttons, and a press that begins on one button and ends on its
+ * replacement is no click at all: with a party in full swing, most presses would do nothing.
+ */
+const holding = { press: false, drag: false };
+let missed = false;
+function letGo(what: keyof typeof holding) {
+  holding[what] = false;
+  // The click or the drop comes just after the button is let go.
+  setTimeout(() => { if (missed && !holding.press && !holding.drag && G.room) update(G.room); });
+}
+
 export function update(room: RoomView) {
   viewAt = performance.now();
+  missed = holding.press || holding.drag;
+  if (missed) return;
   renderDuel(room);
   renderChallenge(room);
   setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
@@ -845,5 +864,9 @@ export function init() {
     if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); } else closePanel();
   });
   addEventListener('pointerdown', applyMusic, { once: true });
+  $('hud').addEventListener('pointerdown', () => { holding.press = true; }, true);
+  $('hud').addEventListener('dragstart', () => { holding.drag = true; }, true);
+  for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => letGo('press'));
+  for (const e of ['dragend', 'blur']) addEventListener(e, () => letGo('drag'));
   setInterval(tickDuel, 250);
 }

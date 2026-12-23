@@ -282,6 +282,20 @@ export function findPath(fx: number, fy: number, tx: number, ty: number): [numbe
   return out.reverse();
 }
 
+/**
+ * One frame's walk of `step` pixels along a path, dropping the points reached. It never goes past a point: a page
+ * that draws slowly takes long steps, and a hero who overshot would hop back and forth over the point for good.
+ */
+export function follow(path: [number, number][], x: number, y: number, step: number): [number, number] {
+  for (; path.length; path.shift()) {
+    const [wx, wy] = path[0], d = Math.hypot(wx - x, wy - y);
+    if (d < 1.5) continue;
+    const k = Math.min(step, d) / d;
+    return [(wx - x) * k, (wy - y) * k];
+  }
+  return [0, 0];
+}
+
 export const WATER: [number, number][] = [];
 for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (ground[at(x, y)] === G.Water) WATER.push([x, y]);
 
