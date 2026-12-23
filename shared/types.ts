@@ -177,8 +177,15 @@ export type Fx =
   /** `win` is null for a draw. */
   | { k: 'duelEnd'; win: string | null; lose: string | null; how: DuelEnd };
 
+/**
+ * Why a join was turned away: `missing` (no realm has that code), `taken` (asked to found a realm that already
+ * exists), `unreadable` (its save is damaged) or `invalid` (not a usable code or name).
+ */
+export type Refusal = 'missing' | 'taken' | 'unreadable' | 'invalid';
+
 export type ClientMsg =
-  | { t: 'join'; room: string; name: string; cls: HeroClass }
+  /** Joins an existing realm, or with `create` founds a new one (and never joins an existing one). */
+  | { t: 'join'; room: string; name: string; cls: HeroClass; create?: boolean }
   | { t: 'move'; x: number; y: number; dir: number; moving: boolean }
   | { t: 'addCard'; kind: CardKind; text: string }
   | { t: 'delCard'; id: string }
@@ -216,5 +223,7 @@ export type ServerMsg =
   | { t: 'pos'; p: [number, number, number, number, number][] }
   | { t: 'fx'; fx: Fx }
   | { t: 'error'; msg: string }
+  /** The join failed; the hero is in no realm. */
+  | { t: 'refused'; why: Refusal; room: string; msg: string }
   /** The server moves your hero (into or out of the duel ring); the client takes the new spot as its own. */
   | { t: 'place'; x: number; y: number };

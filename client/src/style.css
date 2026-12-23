@@ -204,6 +204,9 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 
 #join .row input { margin-top: 0; }
 #join #reroll { flex: none; padding: 10px; }
+#refused { margin-top: 8px; padding: 10px; background: #ffe3d2; border: 2px solid #c0553f; }
+#refused p { margin: 0; overflow-wrap: anywhere; }
+#refused button { width: 100%; margin-top: 10px; padding: 10px; }
 
 /* the mood well */
 .well .stones { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }

@@ -114,6 +114,11 @@ npm start
 Open http://localhost:3000, found a realm, and share the link (it carries the
 realm code) with your team. Set `PORT` to change the port.
 
+Leave the realm code blank to found a new realm with a random code. Entering a
+code, or opening a shared link, only joins a realm that already exists: if none
+has that code, the join form says so, and you can correct it or press the button
+to found a new realm with that code.
+
 For development, `npm run dev` runs the server and Vite with hot reload at
 http://localhost:5173.
 
@@ -135,3 +140,8 @@ live in that process's memory.
 Realms are saved as JSON files in `data/` (override with `DATA_DIR`), so cards,
 quests and XP survive a restart. There are no accounts: a hero is identified by
 their name within a realm, and anyone with the realm code can join.
+
+A realm is saved the moment it is founded. If a realm's save file can't be read,
+the server refuses joins to it, logs the error and leaves the file as it is, so
+it can be repaired or restored. If a realm no longer exists when a dropped
+player reconnects, they go back to the join form instead of founding it again.
