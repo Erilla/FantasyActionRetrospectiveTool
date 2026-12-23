@@ -1,0 +1,59 @@
+name: CI
+
+# Railway's "Wait for CI" needs the push trigger on the branch it deploys.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  docker:
+    name: Docker image starts and stops cleanly
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t retro:ci .
+      - name: Start it
+        run: docker run -d --name retro -p 127.0.0.1:8080:3000 retro:ci
+      - name: Wait for /healthz
+        run: |
+          for _ in $(seq 60); do
+            if [ "$(curl -fs --max-time 2 http://127.0.0.1:8080/healthz)" = ok ]; then echo "It is up"; exit 0; fi
+            sleep 0.5
+          done
+          echo "::error::/healthz did not answer within 30 seconds"
+          exit 1
+      - name: Stop it, and check it exits 0
+        run: |
+          docker stop retro
+          code=$(docker inspect -f '{{.State.ExitCode}}' retro)
+          echo "Exit code: $code"
+          # 137 would mean it ignored SIGTERM and was killed.
+          test "$code" = 0
+      - name: Server log
+        if: always()
+        run: docker logs retro

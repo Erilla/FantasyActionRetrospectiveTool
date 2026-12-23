@@ -121,6 +121,22 @@ A `Dockerfile` is included for hosting. Any host that supports WebSockets and a
 long-running Node process will do; a single instance is expected, since realms
 live in that process's memory.
 
+## Running the tests
+
+```bash
+npm test
+```
+
+Needs Node.js 22 (the app itself runs on 20). The tests in `test/` start the real server on
+a free port with a temporary save folder, and play through it over WebSocket: one
+full retro, the rules for the bar and duels, and saving and restarting. They take a
+few seconds and leave nothing behind. The clean-shutdown test is skipped on Windows,
+which can't send Node a SIGTERM.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the build and the tests on every
+pull request and every push to `main`, and checks that the Docker image starts,
+answers `/healthz` and stops cleanly.
+
 ## How it is built
 
 - `client/`: the HTML5 game. TypeScript on a plain 2D canvas, bundled by Vite.

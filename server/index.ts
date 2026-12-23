@@ -1,5 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -816,7 +817,11 @@ setInterval(() => {
   }
 }, 100);
 
-server.listen(PORT, () => console.log(`FantasyActionRetrospectiveTool is listening on http://localhost:${PORT}`));
+server.listen(PORT, () => {
+  // PORT=0 asks for any free port (the tests do), so say which one it was.
+  const { port } = server.address() as AddressInfo;
+  console.log(`FantasyActionRetrospectiveTool is listening on http://localhost:${port}`);
+});
 
 // When the host stops the server (a redeploy sends SIGTERM; Ctrl+C sends SIGINT), save every realm with
 // changes still waiting on the save timer, tell everyone the realm is restarting, and exit cleanly.
