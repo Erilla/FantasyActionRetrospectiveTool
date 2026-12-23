@@ -103,6 +103,9 @@ export class Hero {
   readonly states: RoomView[] = [];
   readonly fx: Fx[] = [];
   readonly errors: string[] = [];
+  readonly refusals: Extract<ServerMsg, { t: 'refused' }>[] = [];
+  /** Every message exactly as it arrived. */
+  readonly raw: string[] = [];
   readonly closed: Promise<number>;
   private readonly watchers = new Set<() => void>();
 
@@ -110,10 +113,12 @@ export class Hero {
     this.closed = new Promise((resolve) => ws.once('close', (code) => resolve(code)));
     ws.on('error', () => { /* a refused or dropped connection shows up as a timeout with the state so far */ });
     ws.on('message', (raw) => {
+      this.raw.push(String(raw));
       const msg = JSON.parse(String(raw)) as ServerMsg;
       if (msg.t === 'state') this.states.push(msg.s);
       else if (msg.t === 'fx') this.fx.push(msg.fx);
       else if (msg.t === 'error') this.errors.push(msg.msg);
+      else if (msg.t === 'refused') this.refusals.push(msg);
       for (const look of [...this.watchers]) look();
     });
   }
@@ -175,20 +180,19 @@ export class Hero {
   disconnect() { this.ws.terminate(); }
 }
 
-/**
- * The one place that joins. `token` is a secret kept by each hero's browser and `create` says the realm is a new
- * one; a server that knows neither ignores them.
- */
-async function enter(t: TestContext, server: TestServer, realm: string, name: string, opts: { create: boolean; token?: string }) {
+/** The one place that joins. `token` is a secret kept by each hero's browser; `create` founds a new realm. */
+async function knock(t: TestContext, server: TestServer, realm: string, name: string, opts: { create: boolean; token?: string }) {
   const token = opts.token ?? randomUUID();
   const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
   cleanUp(t, () => ws.terminate());
   const hero = new Hero(name, token, ws);
   await within(new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); }), `${name} to connect`);
-  const join: Extract<ClientMsg, { t: 'join' }> & { token: string; create?: boolean } = {
-    t: 'join', room: realm, name, cls: 'knight', token, ...(opts.create && { create: true }),
-  };
-  hero.send(join);
+  hero.send({ t: 'join', room: realm, name, cls: 'knight', token, ...(opts.create && { create: true }) });
+  return hero;
+}
+
+async function enter(t: TestContext, server: TestServer, realm: string, name: string, opts: { create: boolean; token?: string }) {
+  const hero = await knock(t, server, realm, name, opts);
   await hero.sees(`realm ${realm} after joining`, (v) => v.code === realm && v.you.name === name);
   return hero;
 }
@@ -197,6 +201,14 @@ async function enter(t: TestContext, server: TestServer, realm: string, name: st
 export const found = (t: TestContext, server: TestServer, realm: string, name: string) => enter(t, server, realm, name, { create: true });
 /** Joins a realm that exists. Give the token a hero had before to come back as them. */
 export const join = (t: TestContext, server: TestServer, realm: string, name: string, token?: string) => enter(t, server, realm, name, { create: false, token });
+
+/** Tries to join (or found) a realm and is turned away; says why. */
+export async function refused(t: TestContext, server: TestServer, realm: string, name: string, opts: { create?: boolean; token?: string } = {}) {
+  const hero = await knock(t, server, realm, name, { create: !!opts.create, token: opts.token });
+  await hero.until('a refusal', () => hero.refusals.length + hero.states.length > 0);
+  assert.equal(hero.states.length, 0, `${name} was let into ${realm}`);
+  return hero.refusals[0].why;
+}
 
 /** The Game Master moves the party on, and everyone sees it. */
 export async function moveTo(phase: RoomView['phase'], gm: Hero, ...others: Hero[]) {
