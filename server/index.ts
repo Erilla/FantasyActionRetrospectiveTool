@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  BEER_SIPS, BEER_TIME, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
+  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
   type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
@@ -44,6 +44,11 @@ interface RoomData {
   cards: Card[];
   actions: Action[];
   xp: Record<string, number>;
+  /**
+   * Heroes who ever added a card, and those already paid the card and tribute bonuses. Never sent to clients:
+   * it says who wrote something.
+   */
+  bonuses: { wrote: string[]; card: string[]; tribute: string[] };
   /** Which browsers may play which hero. Never sent to clients. */
   heroes: HeroKey[];
   topicOrder: string[];
@@ -88,7 +93,7 @@ const roomFile = (code: string) => path.join(DATA, `${code}.json`);
 /** A realm that has never been saved. It isn't in `rooms` yet. */
 function newRoom(code: string): Room {
   return {
-    code, phase: 'gather', gm: '', cards: [], actions: [], xp: {}, heroes: [],
+    code, phase: 'gather', gm: '', cards: [], actions: [], xp: {}, bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0,
     lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: {}, felled: {}, stats: {},
     conns: new Map(), lastGong: 0, dirty: false, duel: null, challenges: new Map(),
@@ -126,6 +131,11 @@ function parseRoom(code: string, json: string): Room {
   room.stats ??= {};
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
   room.heroes ??= [];
+  // Realms saved before the flat bonuses paid 10 XP a card as it was added, and for each coin once the adventure began.
+  if (!data.bonuses) {
+    const wrote = [...new Set(room.cards.map((c) => c.author))];
+    room.bonuses = { wrote, card: [...wrote], tribute: room.topicOrder.length ? Object.keys(room.xp) : [] };
+  }
   // Realms saved before mustering existed have no groups; repair any group whose lead has gone.
   for (const card of room.cards) {
     const lead = card.parentId ? room.cards.find((c) => c.id === card.parentId) : undefined;
@@ -287,6 +297,18 @@ function addXp(room: Room, name: string, amount: number) {
 const xpToAllOnline = (room: Room, amount: number) => {
   for (const name of new Set([...room.conns.values()].map((c) => c.name))) addXp(room, name, amount);
 };
+/**
+ * Pays a flat bonus to those of `names` who haven't had it in this realm. In order of name, because the level-ups
+ * are announced in the order they are paid, and must not follow the order of the cards or votes.
+ */
+function payOnce(room: Room, bonus: 'card' | 'tribute', names: string[], amount: number) {
+  const paid = room.bonuses[bonus];
+  for (const name of [...new Set(names)].sort()) {
+    if (paid.includes(name)) continue;
+    paid.push(name);
+    addXp(room, name, amount);
+  }
+}
 
 // ---------- game rules ----------
 
@@ -312,12 +334,10 @@ function slay(room: Room, card: Card) {
 function setPhase(room: Room, phase: Phase) {
   const from = room.phase;
   if (from === phase) return;
+  if (from === 'gather') payOnce(room, 'card', room.bonuses.wrote, CARD_BONUS);
   if (phase === 'adventure' && (from === 'vote' || room.topicOrder.length === 0)) {
-    if (from === 'vote') {
-      for (const card of room.cards) {
-        for (const [name, v] of Object.entries(card.votes)) addXp(room, name, 2 * (v.gold + v.silver + v.copper));
-      }
-    }
+    // The whole party is paid, voters or not: who voted, and with how much, stays secret.
+    if (from === 'vote') payOnce(room, 'tribute', [...room.conns.values()].map((c) => c.name), TRIBUTE_BONUS);
     room.topicOrder = room.cards.filter((c) => !c.parentId)
       .sort((a, b) => scoreOf(b) - scoreOf(a) || a.created - b.created)
       .map((c) => c.id);
@@ -544,7 +564,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       const text = clean(msg.text, MAX_TEXT);
       if (room.phase !== 'gather' || !KINDS.includes(msg.kind) || !text || room.cards.length >= MAX_CARDS) return;
       room.cards.push({ id: uid(), kind: msg.kind, text, author: conn.name, votes: {}, created: Date.now(), cheers: 0 });
-      if (room.cards.filter((c) => c.author === conn.name).length <= 8) addXp(room, conn.name, 10);
+      // Nothing else may change here: this update shows everyone the card, so it would name the author.
+      if (!room.bonuses.wrote.includes(conn.name)) room.bonuses.wrote.push(conn.name);
       fxAll(room, { k: 'card', kind: msg.kind });
       break;
     }

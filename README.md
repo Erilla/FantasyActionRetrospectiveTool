@@ -63,8 +63,17 @@ actions), then the actions with their owners, the party's mood, and the
 **Tavern Tales** awards.
 
 The Chronicle is the end of the retro; a realm holds one retro. Ticking a
-quest off earns its owner 50 XP, and XP is also earned for adding cards,
-voting and fighting.
+quest off earns its owner 50 XP, and XP is also earned for pledging quests,
+fighting and two flat bonuses that keep cards and votes anonymous:
+
+- When the Gather ends, everyone who added a card gets 40 XP, however many they
+  added. Nothing about a hero changes at the moment they add, edit or burn one.
+- When the Tribute ends, the whole party gets 20 XP, whether or not they voted.
+
+Each is paid once per hero in a realm, even if the Game Master steps back and
+forward again. A hero who adds their first card in a later Gather is paid when
+that one ends, so if they are the only one, the party can tell they added
+something.
 
 You can change class at any time from the row of heroes in the bottom-left
 panel; your level and XP stay with you. The class can't change mid-duel.

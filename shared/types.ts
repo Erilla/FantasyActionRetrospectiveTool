@@ -86,6 +86,13 @@ export const MAX_TEXT = 280;
 export const levelOf = (xp: number) => 1 + Math.floor(Math.sqrt(Math.max(0, xp) / 20));
 export const xpForLevel = (level: number) => 20 * (level - 1) ** 2;
 
+/**
+ * Flat XP, each paid once per hero per realm, so that XP never hints at who wrote a card or how anyone voted:
+ * for having added a card, however many (paid when the gather ends), and to the whole party when the tribute ends.
+ */
+export const CARD_BONUS = 40;
+export const TRIBUTE_BONUS = 20;
+
 export interface CardView {
   id: string;
   kind: CardKind;

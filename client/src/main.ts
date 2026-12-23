@@ -78,6 +78,20 @@ function sendJoin() {
 }
 G.send = (msg: ClientMsg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
 
+/** Bonuses can level up the whole party at once: those are announced together, with one fanfare. */
+let risen: { name: string; level: number }[] = [];
+function levelUp(name: string, level: number) {
+  risen.push({ name, level });
+  if (risen.length > 1) return;
+  setTimeout(() => {
+    const all = risen;
+    risen = [];
+    sfx.levelUp();
+    if (all.length > 3) ui.toast(`${all.length} heroes levelled up!`);
+    else for (const r of all) ui.toast(`${r.name} reached level ${r.level}!`);
+  }, 60);
+}
+
 function onMessage(msg: ServerMsg) {
   switch (msg.t) {
     case 'state': {
@@ -121,7 +135,7 @@ function onMessage(msg: ServerMsg) {
       if (fx.k === 'card') sfx.card();
       if (fx.k === 'quest') { sfx.quest(); ui.toast('A quest is pledged!'); }
       if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner || 'the party'}.`); }
-      if (fx.k === 'levelUp') { sfx.levelUp(); ui.toast(`${fx.name} reached level ${fx.level}!`); }
+      if (fx.k === 'levelUp') levelUp(fx.name, fx.level);
       if (fx.k === 'slain') ui.toast('The monster is slain!');
       if (fx.k === 'duelStart') ui.toast(`${fx.names[0]} and ${fx.names[1]} step into the Proving Grounds!`);
       if (fx.k === 'duelEnd') {
