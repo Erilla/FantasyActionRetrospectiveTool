@@ -3,5 +3,6 @@ import type { ClientMsg, RoomView } from '../../shared/types';
 /** Shared client state: the latest view of the realm, and how to talk to the server. */
 export const G = {
   room: null as RoomView | null,
-  send: (_msg: ClientMsg) => {},
+  /** Whether it went: nothing does while the connection is down, so keep what the player typed until it has. */
+  send: (_msg: ClientMsg): boolean => false,
 };

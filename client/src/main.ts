@@ -76,7 +76,16 @@ function sendJoin() {
   G.send({ t: 'join', room: joined.room, name: joined.name, cls: savedClass(), token, create: joined.create });
   joined.create = false;
 }
-G.send = (msg: ClientMsg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
+let toldAt = -Infinity;
+G.send = (msg: ClientMsg) => {
+  if (ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; }
+  // Walking about is not worth a word; anything else was meant to do something.
+  if (started && msg.t !== 'move' && performance.now() - toldAt > 1500) {
+    toldAt = performance.now();
+    ui.toast('Not connected, so that was not sent. Try again in a moment.');
+  }
+  return false;
+};
 
 /** Bonuses can level up the whole party at once: those are announced together, with one fanfare. */
 let risen: { name: string; level: number }[] = [];
