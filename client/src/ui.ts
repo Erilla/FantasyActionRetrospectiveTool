@@ -384,7 +384,7 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
     h('span', { class: 't' }, a.text),
     h('div', { class: 'side' },
       ownerTag(a.owner),
-      h('button', { class: 'mini danger', title: 'Remove', onclick: steady(() => G.send({ t: 'delAction', id: a.id })) }, 'X')));
+      a.removable && h('button', { class: 'mini danger', title: 'Remove this quest', 'aria-label': 'Remove this quest', onclick: steady(() => G.send({ t: 'delAction', id: a.id })) }, 'X')));
 }
 
 /** Every hero's numbers, for the curious. */

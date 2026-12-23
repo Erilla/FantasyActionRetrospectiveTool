@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BEER_SIPS, CLOSED } from '../shared/types.ts';
-import { found, join, moveTo, startServer } from './helpers.ts';
+import { found, join, moveTo, saved, startServer, tempDataDir, type Hero } from './helpers.ts';
 
 test('/healthz says ok', { timeout: 30_000 }, async (t) => {
   const { port } = await startServer(t);
@@ -71,4 +71,57 @@ test('duels are shut in the gather, open from the muster, and one at a time', { 
   await dain.sees('Eira\'s challenge', (v) => v.challenge?.name === 'Eira');
   dain.send({ t: 'answer', yes: true });
   await gm.sees('the second duel', (v) => v.duel?.names.join() === 'Eira,Dain');
+});
+
+test('unticking a quest takes back exactly what ticking it paid, from the same heroes', { timeout: 45_000 }, async (t) => {
+  const dataDir = tempDataDir(t);
+  const first = await startServer(t, dataDir);
+  const gm = await found(t, first, 'TICK', 'Aldric');
+  const brynn = await join(t, first, 'TICK', 'Brynn');
+  await moveTo('adventure', gm, brynn);
+  gm.send({ t: 'addAction', text: 'For everyone', owner: '', cardId: null });
+  gm.send({ t: 'addAction', text: 'For Brynn', owner: 'Brynn', cardId: null });
+  const [shared, hers] = (await gm.sees('both quests', (v) => v.actions.length === 2)).actions.map((a) => a.id);
+  const xp = (hero: Hero) => Object.fromEntries(hero.view.players.map((p) => [p.name, p.xp]));
+  const toggle = async (hero: Hero, id: string, done: boolean) => {
+    hero.send({ t: 'toggleAction', id });
+    await hero.sees(`the quest ${done ? 'ticked' : 'unticked'}`, (v) => v.actions.find((a) => a.id === id)!.done === done);
+  };
+  const before = xp(gm);
+  await toggle(gm, shared, true);
+  await toggle(gm, hers, true);
+  assert.deepEqual(xp(gm), { Aldric: before.Aldric + 15, Brynn: before.Brynn + 65 });
+
+  // Brynn leaves and Cora arrives; a restart comes in between. Still only those who were paid pay it back.
+  brynn.disconnect();
+  await gm.sees('Brynn gone', (v) => v.players.length === 1);
+  await saved(first, 'TICK', (save) => save.actions.every((a: { done: boolean }) => a.done) && save.xp.Brynn === before.Brynn + 65);
+  await first.stop('SIGKILL');
+  const second = await startServer(t, dataDir);
+  const cora = await join(t, second, 'TICK', 'Cora');
+  await toggle(cora, shared, false);
+  await toggle(cora, hers, false);
+  const gmBack = await join(t, second, 'TICK', 'Aldric', gm.token);
+  const brynnBack = await join(t, second, 'TICK', 'Brynn', brynn.token);
+  assert.deepEqual(xp(brynnBack), { Cora: 0, ...before });
+  // Nor does going round again add up to anything.
+  for (const done of [true, false, true, false]) await toggle(gmBack, shared, done);
+  assert.deepEqual(xp(gmBack), { Cora: 0, ...before });
+});
+
+test('a hero is told which quests they may remove, and only those can be', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'STRIKE', 'Aldric');
+  const [brynn, cora, dorn] = [await join(t, server, 'STRIKE', 'Brynn'), await join(t, server, 'STRIKE', 'Cora'), await join(t, server, 'STRIKE', 'Dorn')];
+  await moveTo('adventure', gm, brynn, cora, dorn);
+  brynn.send({ t: 'addAction', text: 'Pledged by Brynn', owner: 'Cora', cardId: null });
+  for (const [hero, can] of [[gm, true], [brynn, true], [cora, true], [dorn, false]] as const) {
+    const { actions } = await hero.sees('the quest', (v) => v.actions.length === 1);
+    assert.equal(actions[0].removable, can, hero.name);
+  }
+  dorn.send({ t: 'delAction', id: dorn.view.actions[0].id });
+  await dorn.settle(gm);
+  assert.equal(gm.view.actions.length, 1);
+  cora.send({ t: 'delAction', id: cora.view.actions[0].id });
+  await gm.sees('no quest', (v) => v.actions.length === 0);
 });

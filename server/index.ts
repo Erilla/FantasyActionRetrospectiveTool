@@ -37,7 +37,11 @@ interface Card {
   accepted?: boolean;
   cheers: number;
 }
-interface Action { id: string; text: string; owner: string; by: string; cardId: string | null; done: boolean }
+interface Action {
+  id: string; text: string; owner: string; by: string; cardId: string | null; done: boolean;
+  /** Who was paid when it was ticked, and how much each: what unticking takes back. */
+  paid?: { names: string[]; xp: number };
+}
 interface RoomData {
   code: string;
   phase: Phase;
@@ -275,7 +279,7 @@ function view(room: Room, conn: Conn): RoomView {
         hp: card.hp, maxHp: card.maxHp, slain: card.slain, accepted: card.accepted, cheers: card.cheers,
       };
     }),
-    actions: room.actions.map(({ by: _by, ...a }) => a),
+    actions: room.actions.map((a) => ({ id: a.id, text: a.text, owner: a.owner, cardId: a.cardId, done: a.done, removable: canRemove(room, conn, a) })),
     topicOrder: room.phase === 'adventure' ? room.topicOrder : [],
     topicId: room.phase === 'adventure' ? room.topicOrder[room.topicIndex] ?? null : null,
     away: conn.name === room.gm ? awayHeroes(room) : [],
@@ -290,6 +294,8 @@ function view(room: Room, conn: Conn): RoomView {
     challenging: outgoing(room, conn),
   };
 }
+
+const canRemove = (room: Room, conn: Conn, a: Action) => a.by === conn.name || a.owner === conn.name || room.gm === conn.name;
 
 /** Heroes who have left and whose names are still held for them: the ones the Game Master can release. */
 const awayHeroes = (room: Room) => {
@@ -756,15 +762,22 @@ function handle(conn: Conn, msg: ClientMsg) {
       const a = room.actions.find((x) => x.id === msg.id);
       if (!a) return;
       a.done = !a.done;
-      const sign = a.done ? 1 : -1;
-      if (a.owner in room.xp) addXp(room, a.owner, 50 * sign);
-      else xpToAllOnline(room, 15 * sign);
+      const owned = a.owner in room.xp;
+      if (a.done) {
+        a.paid = owned ? { names: [a.owner], xp: 50 } : { names: [...new Set([...room.conns.values()].map((c) => c.name))], xp: 15 };
+        for (const name of a.paid.names) addXp(room, name, a.paid.xp);
+      } else {
+        // One ticked before payments were noted down: its owner's is known, but not who else was here.
+        const { names, xp } = a.paid ?? { names: owned ? [a.owner] : [], xp: 50 };
+        for (const name of names) addXp(room, name, -xp);
+        delete a.paid;
+      }
       if (a.done) fxAll(room, { k: 'questDone', owner: a.owner });
       break;
     }
     case 'delAction': {
       const a = room.actions.find((x) => x.id === msg.id);
-      if (!a || (a.by !== conn.name && a.owner !== conn.name && !isGm)) return;
+      if (!a || !canRemove(room, conn, a)) return;
       room.actions = room.actions.filter((x) => x !== a);
       break;
     }

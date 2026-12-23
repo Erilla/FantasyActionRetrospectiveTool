@@ -55,7 +55,7 @@ test('a saved refusal is shown once, and a damaged one is ignored', () => {
 
 const purse = { gold: 0, silver: 0, copper: 0 };
 const card = (id: string, text: string, more: Partial<CardView> = {}): CardView => ({ id, kind: 'monster', text, mine: false, parentId: null, my: purse, coins: purse, score: 0, cheers: 0, ...more });
-const action = (id: string, text: string, owner = '', cardId: string | null = null): ActionView => ({ id, text, owner, cardId, done: false });
+const action = (id: string, text: string, owner = '', cardId: string | null = null): ActionView => ({ id, text, owner, cardId, done: false, removable: false });
 const room = (more: Partial<RoomView>) => ({ code: 'ABC', phase: 'chronicle', cards: [], actions: [], mood: [0, 0, 0, 0, 0], stats: {}, ...more }) as unknown as RoomView;
 /** The export's lines, without the headings and blank lines that are always there. */
 const lines = (r: RoomView) => chronicle(r).split('\n').filter((l) => /^\s*-/.test(l) && !l.includes('(none)'));

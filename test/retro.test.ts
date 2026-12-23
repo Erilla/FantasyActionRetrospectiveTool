@@ -206,7 +206,7 @@ test('a full retro, from the gather to the chronicle', { timeout: 60_000 }, asyn
         // Nor does anything else in the view tie a card to a hero: cards are only referred to by groups, topics and actions.
         const { cards: _c, topicOrder: _o, topicId: _t, actions, ...rest } = view;
         for (const id of Object.keys(authors)) assert.ok(!JSON.stringify(rest).includes(id), `card ${id} is mentioned elsewhere in the ${view.phase} view`);
-        for (const a of actions) assert.deepEqual(Object.keys(a).sort(), ['cardId', 'done', 'id', 'owner', 'text']);
+        for (const a of actions) assert.deepEqual(Object.keys(a).sort(), ['cardId', 'done', 'id', 'owner', 'removable', 'text']);
       }
       // The flourish when a card is added goes to everyone, so it may only say which kind it was.
       const added = hero.fx.filter((f) => f.k === 'card');

@@ -121,6 +121,8 @@ export interface ActionView {
   owner: string;
   cardId: string | null;
   done: boolean;
+  /** Whether the viewing player may remove it: its owner, whoever pledged it, or the Game Master. */
+  removable: boolean;
 }
 
 export interface PlayerView {
