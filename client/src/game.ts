@@ -1,4 +1,5 @@
 import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase } from '../../shared/types';
+import { characters } from '../../shared/text';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, sfx } from './audio';
@@ -26,6 +27,8 @@ interface Floater { x: number; y: number; text: string; colour: string; life: nu
 interface Particle { x: number; y: number; vx: number; vy: number; colour: string; life: number; float?: boolean }
 /** A class attack in flight from (x0, y0) to (tx, ty): at the topic in the arena, or at the training dummy. */
 interface Attack { cls: HeroClass; x0: number; y0: number; tx: number; ty: number; t: number; dur: number; dmg: number; dummy: boolean; on?: number }
+/** A puff of the smoke that hides a hero while the whispers change them. */
+interface Puff { x: number; y: number; vx: number; vy: number; r: number; life: number; colour: string }
 interface Mark { cls: HeroClass; x: number; y: number; life: number; flip: number }
 interface Stone { x0: number; y0: number; x1: number; y1: number; t: number; skips: number }
 interface Ring { x: number; y: number; t: number; colour: string; max: number; flat: number }
@@ -54,6 +57,11 @@ const floaters: Floater[] = [];
 const particles: Particle[] = [];
 const attacks: Attack[] = [];
 const marks: Mark[] = [];
+const smoke: Puff[] = [];
+/** Heroes about to go up in smoke, and when. One who has only just joined needs a moment to appear. */
+const turning = new Map<number, number>();
+/** Whether the player asked their system for less movement. */
+const still = matchMedia('(prefers-reduced-motion: reduce)');
 const keys = new Set<string>();
 let canvas: HTMLCanvasElement;
 let g: CanvasRenderingContext2D;
@@ -429,6 +437,9 @@ export function onFx(fx: Fx) {
       // Moving on to the adventure finishes the arena: its scaffolding comes down and it opens with a flourish.
       if (STAGE[fx.phase] === 3 && arenaStage() < 3) openArena();
       break;
+    case 'cultist':
+      turning.set(fx.by, clock + (heroPos(fx.by) ? 0 : 0.5));
+      break;
     case 'aglow':
       for (let i = 0; i < 9; i++) fireworks.push({ at: clock + i * 0.28, x: 21 * T + Math.random() * 6 * T, y: 17 * T + Math.random() * 3 * T });
       sfx.aglow();
@@ -514,6 +525,16 @@ function poked(by: number, what: string, i: number, v: number) {
   }
 }
 
+/** Purple smoke wells up round a hero and drifts off. */
+function smokeUp(x: number, y: number) {
+  for (let i = 0; i < 34; i++) {
+    const a = Math.random() * Math.PI * 2, v = 8 + Math.random() * 26;
+    smoke.push({ x: x + Math.cos(a) * 5, y: y - Math.random() * 22, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.5 - 14 - Math.random() * 12, r: 3 + Math.random() * 5, life: 0.9 + Math.random() * 0.8, colour: ['#6b3fa0', '#4a2c68', '#8f5fd0', '#2a1540'][i % 4] });
+  }
+  burst(x, y - 14, ['#a6ff4d', '#c58cff'], 14, 50);
+  rings.push({ x, y, t: 0, colour: '#a45ee0', max: 34, flat: 0.45 });
+}
+
 function land(a: Attack) {
   const hit = IMPACT[a.cls];
   const small = a.dummy ? 0.5 : 1;
@@ -590,6 +611,13 @@ function update(dt: number) {
     a.t += dt;
     if (a.t >= a.dur) { land(a); attacks.splice(i, 1); }
   }
+  for (const [id, at] of turning) {
+    const hero = heroPos(id);
+    if (clock >= at && hero) smokeUp(hero.x, hero.y);
+    if (clock >= at && (hero || clock > at + 5)) turning.delete(id);
+  }
+  for (const s of smoke) { s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 1 - dt; s.r += 4 * dt; s.life -= dt; }
+  for (let i = smoke.length - 1; i >= 0; i--) if (smoke[i].life <= 0) smoke.splice(i, 1);
   for (const m of marks) m.life -= dt;
   for (let i = marks.length - 1; i >= 0; i--) if (marks[i].life <= 0) marks.splice(i, 1);
   for (const f of floaters) { f.y -= 18 * dt; f.life -= dt; }
@@ -1165,7 +1193,7 @@ function render() {
 
   const closed = shut();
   const sprites: Sprite[] = [];
-  const labels: { x: number; y: number; text: string; colour: string; level?: number }[] = [];
+  const labels: { x: number; y: number; text: string; colour: string; level?: number; cultist?: boolean }[] = [];
   const bars: { x: number; y: number; hp: number; mine: boolean }[] = [];
   let tip: { x: number; y: number; text: string } | null = null;
   let tipDist = 20;
@@ -1295,14 +1323,14 @@ function render() {
       sprites.push({ y, draw: () => {
         const [mx, my] = mugAt({ x, y: y - hop, dir });
         if (beer && dir === 3) drawMug(mx, my, beer);
-        drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed);
+        drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed, p.cultist);
         if (beer && dir !== 3) drawMug(mx, my - (swing > 0 ? 4 : 0), beer);
       } });
       if (room.duel && (room.duel.a === p.id || room.duel.b === p.id)) {
         const hp = room.duel.hp[room.duel.a === p.id ? 0 : 1];
         bars.push({ x, y: y - 40, hp, mine: p.id === room.you.id });
       }
-      labels.push({ x, y: y - 31, text: p.name, level: p.level, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff' });
+      labels.push({ x, y: y - 31, text: p.name, level: p.level, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff', cultist: p.cultist });
       const em = emotes.get(p.id);
       if (em) labels.push({ x, y: y - 41, text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
     }
@@ -1358,6 +1386,8 @@ function render() {
   drawLighting(g, { scale, ox, oy, w: canvas.width, h: canvas.height }, lightsFor(room, closed), sparks);
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
+  for (const s of smoke) { g.globalAlpha = Math.min(0.75, s.life); disc(g, s.x, s.y, s.r, s.r * 0.85, s.colour); }
+  g.globalAlpha = 1;
   for (const p of particles) { g.fillStyle = p.colour; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
   // duellists' hit points
   for (const b of bars) {
@@ -1387,7 +1417,12 @@ function render() {
     const bw = levelBadgeWidth(l.level), gap = 2 * scale, nw = g.measureText(l.text).width;
     const left = Math.round(l.x * scale + ox - (bw * scale + gap + nw) / 2);
     drawLevelBadge(l.level, left, Math.round(l.y * scale + oy) - (fontPx >> 1));
-    text(l.text, (left + bw * scale + gap + nw / 2 - ox) / scale, l.y, l.colour);
+    const nx = (left + bw * scale + gap + nw / 2 - ox) / scale;
+    // a cultist's name wavers: now and then it dims and slips aside, leaving a purple echo
+    const slip = l.cultist && !still.matches && Math.sin(clock * 2.3 + l.x * 0.01) + Math.sin(clock * 17) > 1.35;
+    if (slip) { g.globalAlpha = 0.6; text(l.text, nx + 0.7, l.y, '#a45ee0'); g.globalAlpha = 0.8; }
+    text(l.text, slip ? nx - 0.4 : nx, l.y, l.colour);
+    g.globalAlpha = 1;
   }
   for (const f of floaters) { g.globalAlpha = Math.min(1, f.life * 2); text(f.text, f.x, f.y, f.colour); }
   g.globalAlpha = 1;
@@ -1494,7 +1529,15 @@ function drawTip(tip: { x: number; y: number; text: string }) {
   const maxW = 280;
   const lines: string[] = [];
   let line = '';
-  for (const word of tip.text.split(' ')) {
+  // a word too long for the box is broken wherever it has to be
+  const words = tip.text.split(' ').flatMap((word) => {
+    const parts = [''];
+    for (const ch of g.measureText(word).width > maxW ? characters(word) : [word]) {
+      if (parts[parts.length - 1] && g.measureText(parts[parts.length - 1] + ch).width > maxW) parts.push(ch); else parts[parts.length - 1] += ch;
+    }
+    return parts;
+  });
+  for (const word of words) {
     const next = line ? `${line} ${word}` : word;
     if (g.measureText(next).width > maxW && line) { lines.push(line); line = word; } else line = next;
   }

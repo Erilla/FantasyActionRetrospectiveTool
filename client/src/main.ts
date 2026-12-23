@@ -1,7 +1,9 @@
 import '@fontsource/press-start-2p';
 import './style.css';
-import { ATTACK_NAME, CLASSES, closedIn, type ClientMsg, type HeroClass, type Phase, type ServerMsg } from '../../shared/types';
+import { ATTACK_NAME, CLASSES, closedIn, type ClientMsg, type Phase, type ServerMsg } from '../../shared/types';
+import { clean, fit, isGlitch } from '../../shared/text';
 import { G } from './state';
+import { local, savedClass, secret, session, takeRefusal, type Refused } from './store';
 import * as game from './game';
 import * as ui from './ui';
 import { sfx } from './audio';
@@ -11,16 +13,20 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const nameInput = $<HTMLInputElement>('name');
 const roomInput = $<HTMLInputElement>('room');
 
-let cls = (localStorage.getItem('rq.cls') as HeroClass) || 'knight';
-if (!CLASSES.includes(cls)) cls = 'knight';
+let cls = savedClass();
 const FIRST = ['Bram', 'Wren', 'Thorn', 'Elda', 'Finn', 'Mira', 'Oswin', 'Tilly', 'Garrick', 'Isolde', 'Pip', 'Rowan', 'Sable', 'Hale', 'Juniper', 'Corin', 'Maeve', 'Dunstan', 'Lark', 'Odette'];
 const EPITHET = ['the Bold', 'the Wise', 'the Swift', 'the Merry', 'the Brave', 'the Sly', 'the Kind', 'the Stout', 'the Bright', 'the Quiet', 'the Lucky', 'the Keen'];
 const pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 /** A random hero name that fits the 16-character limit. */
 const randomName = () => { for (;;) { const n = `${pick(FIRST)} ${pick(EPITHET)}`; if (n.length <= 16) return n; } };
-nameInput.value = localStorage.getItem('rq.name') ?? randomName();
+const MAX_NAME = 16;
+/** A name as it goes to the server: glitch text is sent untrimmed, for the server to notice. */
+const tidyName = (name: string) => (isGlitch(name) ? fit(name, MAX_NAME) : clean(name, MAX_NAME));
+nameInput.value = tidyName(local.get('rq.name') ?? '') || randomName();
+ui.limitBox(nameInput, MAX_NAME);
 $('reroll').addEventListener('click', () => { nameInput.value = randomName(); });
-roomInput.value = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
+// A link's code is shown even when it can't be one, so the player can see what is wrong with it.
+roomInput.value = clean(new URLSearchParams(location.search).get('room'), 24).toUpperCase();
 
 function renderClasses() {
   $('classes').replaceChildren(...CLASSES.map((c) => {
@@ -38,13 +44,7 @@ function renderClasses() {
 }
 renderClasses();
 
-/** This browser's secret, which keeps its heroes its own (see server/heroes.ts). It goes only in the join message. */
-let token = localStorage.getItem('rq.token') ?? '';
-if (!token) {
-  // not crypto.randomUUID, which needs https
-  token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-  localStorage.setItem('rq.token', token);
-}
+const token = secret();
 
 let ws: WebSocket | null = null;
 /**
@@ -73,7 +73,7 @@ function connect() {
 }
 function sendJoin() {
   if (!joined) return;
-  G.send({ t: 'join', room: joined.room, name: joined.name, cls: (localStorage.getItem('rq.cls') as HeroClass) || cls, token, create: joined.create });
+  G.send({ t: 'join', room: joined.room, name: joined.name, cls: savedClass(), token, create: joined.create });
   joined.create = false;
 }
 G.send = (msg: ClientMsg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
@@ -136,6 +136,7 @@ function onMessage(msg: ServerMsg) {
       if (fx.k === 'quest') { sfx.quest(); ui.toast('A quest is pledged!'); }
       if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner || 'the party'}.`); }
       if (fx.k === 'levelUp') levelUp(fx.name, fx.level);
+      if (fx.k === 'cultist') { sfx.whisper(); ui.toast(`${fx.name} has heard the whispers…`); }
       if (fx.k === 'slain') ui.toast('The monster is slain!');
       if (fx.k === 'duelStart') ui.toast(`${fx.names[0]} and ${fx.names[1]} step into the Proving Grounds!`);
       if (fx.k === 'duelEnd') {
@@ -177,7 +178,6 @@ Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: g
 const LETTERS = [...'ABCDEFGHJKLMNPQRSTUVWXYZ'];
 const rollCode = () => Array.from({ length: 5 }, () => pick(LETTERS)).join('');
 
-type Refused = Extract<ServerMsg, { t: 'refused' }>;
 const form = $<HTMLFormElement>('join');
 const refusedBox = $('refused');
 const foundButton = $<HTMLButtonElement>('found');
@@ -198,8 +198,8 @@ function onRefused(msg: Refused) {
   ws?.close();
   if (started) {
     // The realm or the hero's name went while the hero was in it. Reload for a clean join form, which then shows the message.
-    sessionStorage.setItem('rq.refused', JSON.stringify(msg));
-    location.replace(`?room=${msg.room}`);
+    session.set('rq.refused', JSON.stringify(msg));
+    location.replace(`?room=${encodeURIComponent(msg.room)}`);
     return;
   }
   setBusy(false);
@@ -217,9 +217,8 @@ function showRefused(msg: Refused) {
 }
 for (const box of [nameInput, roomInput]) box.addEventListener('input', () => { refusedBox.hidden = true; });
 
-const refusedBefore = sessionStorage.getItem('rq.refused');
-sessionStorage.removeItem('rq.refused');
-if (refusedBefore) showRefused(JSON.parse(refusedBefore) as Refused);
+const refusedBefore = takeRefusal();
+if (refusedBefore) showRefused(refusedBefore);
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -228,12 +227,13 @@ form.addEventListener('submit', (e) => {
 });
 
 async function enter(room: string, how: { create?: boolean; rolled?: boolean } = {}) {
-  const name = nameInput.value.trim();
-  if (!name) return;
+  const name = clean(nameInput.value, MAX_NAME) && tidyName(nameInput.value);
+  // Spaces alone satisfy the form; empty the box so that it says what is missing.
+  if (!name) { nameInput.value = ''; form.reportValidity(); return; }
   setBusy(true);
   refusedBox.hidden = true;
-  localStorage.setItem('rq.name', name);
-  localStorage.setItem('rq.cls', cls);
+  local.set('rq.name', name);
+  local.set('rq.cls', cls);
   joined = { room, name, ...how };
   await document.fonts.load('8px "Press Start 2P"').catch(() => {});
   connect();

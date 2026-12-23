@@ -11,7 +11,8 @@ import {
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
 import { admit, hashToken, type HeroKey } from './heroes.ts';
-import { FELL_HITS, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
+import { clean, isGlitch } from '../shared/text.ts';
+import { FELL_HITS, MH, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,6 +62,8 @@ interface RoomData {
   felled: Record<string, { hits: number; at: number }>;
   /** What each hero got up to in this realm. */
   stats: Stats;
+  /** Heroes who typed glitch text and haven't picked a class since. */
+  cultists: string[];
 }
 /** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
 interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
@@ -77,6 +80,8 @@ interface Conn {
   placed: boolean;
   beer: { sips: number; until: number } | null;
   lastChallenge: number; lastDuelHit: number;
+  /** What is left of its message limits (see LIMITS), and when it was last told it had passed one. */
+  allowance: Record<keyof typeof LIMITS, { left: number; at: number }>; lastWarned: number;
   /** Heroes who turned this one down, and until when they can't be challenged again. */
   snubs: Map<string, number>;
 }
@@ -85,6 +90,11 @@ const rooms = new Map<string, Room>();
 let nextConn = 1;
 const uid = () => Math.random().toString(36).slice(2, 10);
 const zero = (): Purse => ({ gold: 0, silver: 0, copper: 0 });
+/**
+ * A table keyed by hero name. It inherits nothing, so a hero called `__proto__` or `constructor` is a key like any
+ * other. Everything keyed by a name a player typed has to be one of these, including what is read from a save.
+ */
+const byName = <T>(from?: Record<string, T>): Record<string, T> => Object.assign(Object.create(null), from);
 
 // ---------- persistence ----------
 
@@ -93,9 +103,9 @@ const roomFile = (code: string) => path.join(DATA, `${code}.json`);
 /** A realm that has never been saved. It isn't in `rooms` yet. */
 function newRoom(code: string): Room {
   return {
-    code, phase: 'gather', gm: '', cards: [], actions: [], xp: {}, bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
+    code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0,
-    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: {}, felled: {}, stats: {},
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [],
     conns: new Map(), lastGong: 0, dirty: false, duel: null, challenges: new Map(),
   };
 }
@@ -126,9 +136,13 @@ function parseRoom(code: string, json: string): Room {
   const room: Room = { ...newRoom(code), ...data, code };
   // Realms saved before the lamps and the mood well existed have neither.
   room.lamps = Array.from({ length: LAMP_COUNT }, (_, i) => !!room.lamps?.[i]);
-  room.mood ??= {};
   room.felled ??= {};
-  room.stats ??= {};
+  room.xp = byName(room.xp);
+  room.mood = byName(room.mood);
+  room.stats = byName(room.stats);
+  for (const card of room.cards) card.votes = byName(card.votes);
+  // Realms saved before the whispers have no cultists.
+  if (!Array.isArray(room.cultists)) room.cultists = [];
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
   room.heroes ??= [];
   // Realms saved before the flat bonuses paid 10 XP a card as it was added, and for each coin once the adventure began.
@@ -145,7 +159,24 @@ function parseRoom(code: string, json: string): Room {
   return room;
 }
 
-/** Writes a realm to disk now. Synchronous, so a shutdown flush can never race an earlier write. */
+/**
+ * Puts one file in the place of another. On Windows that fails for a moment while something else (a virus scanner,
+ * a backup) has the old one open, so it is tried a few times.
+ */
+function replaceFile(from: string, to: string) {
+  for (let left = 10; ; left--) {
+    try { return fs.renameSync(from, to); } catch (err) {
+      if (!left || !['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+}
+
+/**
+ * Writes a realm to disk now. Synchronous, so a shutdown flush can never race an earlier write. The save is written
+ * beside the old one and then takes its place, so a crash midway leaves the old one whole. No realm code has a dot
+ * in it, so a temporary file left behind is never read as a realm; the next save writes over it.
+ */
 function writeRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = undefined;
@@ -153,8 +184,12 @@ function writeRoom(room: Room) {
   room.dirty = false;
   try {
     fs.mkdirSync(DATA, { recursive: true });
-    fs.writeFileSync(roomFile(room.code), JSON.stringify(data));
+    const file = roomFile(room.code), temp = `${file}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify(data), { flush: true });
+    replaceFile(temp, file);
   } catch (err) {
+    // The next sweep of realms with changes tries again.
+    room.dirty = true;
     console.error(`could not save realm ${room.code}`, err);
   }
 }
@@ -224,7 +259,7 @@ function view(room: Room, conn: Conn): RoomView {
     phase: room.phase,
     gm: room.gm,
     gmOnline: online.some((c) => c.name === room.gm),
-    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c) })),
+    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name) })),
     cards: room.cards.map((card) => {
       const mine = card.author === conn.name;
       return {
@@ -335,7 +370,8 @@ function setPhase(room: Room, phase: Phase) {
   const from = room.phase;
   if (from === phase) return;
   if (from === 'gather') payOnce(room, 'card', room.bonuses.wrote, CARD_BONUS);
-  if (phase === 'adventure' && (from === 'vote' || room.topicOrder.length === 0)) {
+  // Only stepping back from the chronicle returns to the topics as they were.
+  if (phase === 'adventure' && (from !== 'chronicle' || room.topicOrder.length === 0)) {
     // The whole party is paid, voters or not: who voted, and with how much, stays secret.
     if (from === 'vote') payOnce(room, 'tribute', [...room.conns.values()].map((c) => c.name), TRIBUTE_BONUS);
     room.topicOrder = room.cards.filter((c) => !c.parentId)
@@ -387,13 +423,24 @@ function group(room: Room, card: Card, into: Card) {
       const to = (lead.votes[name] ??= zero());
       for (const k of COINS) to[k] += v[k];
     }
-    c.votes = {};
+    c.votes = byName();
     c.parentId = lead.id;
     delete c.title;
   }
   // A grown pack is a different foe: let its strength be measured again.
   if (!lead.slain) { delete lead.maxHp; delete lead.hp; }
 }
+
+// ---------- whispers ----------
+
+/** Glitch text turns whoever typed it into a cultist. Call it once what they typed has been accepted. */
+function whisper(room: Room, conn: Conn, ...typed: unknown[]) {
+  if (room.cultists.includes(conn.name) || !typed.some((s) => typeof s === 'string' && isGlitch(s))) return;
+  room.cultists.push(conn.name);
+  fxAll(room, { k: 'cultist', by: conn.id, name: conn.name });
+}
+/** A hero whose very name is glitch text stays a cultist. */
+const bornCultist = (room: Room, name: string) => isGlitch(name) || !!room.heroes.find((h) => h.name === name)?.glitch;
 
 // ---------- duels ----------
 
@@ -491,8 +538,6 @@ function duelHit(room: Room, conn: Conn) {
   return true;
 }
 
-const clean = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-
 const REFUSALS: Record<Refusal, (code: string) => string> = {
   missing: (code) => `No realm with that code: ${code}`,
   taken: (code) => `There is already a realm with that code: ${code}`,
@@ -508,6 +553,25 @@ const outdated = new Set<Conn>();
 const tellOutdated = (conn: Conn) => tell(conn, 'This page is out of date. Refresh it to join the realm.');
 const refuse = (conn: Conn, why: Refusal, code: string) => send(conn, { t: 'refused', why, room: code, msg: REFUSALS[why](code) });
 
+/** A coordinate from a client, kept on the map. */
+const within = (v: unknown, max: number) => Math.max(0, Math.min(max, Number(v) || 0));
+
+/**
+ * How many messages a hero may send: a burst, then so many a second. Those that make the server send the whole realm
+ * to everyone have a tighter limit. Both are per connection (an office shares one address) and far above what a busy
+ * player does: walking sends ten messages a second, and nobody clicks fifteen times a second for long.
+ */
+const LIMITS = { all: { burst: 200, rate: 60 }, heavy: { burst: 60, rate: 15 } };
+const LIGHT = new Set(['move', 'emote', 'attack', 'poke', 'lamp', 'chop', 'duelHit']);
+function spend(conn: Conn, kind: keyof typeof LIMITS) {
+  const now = Date.now(), { burst, rate } = LIMITS[kind], a = conn.allowance[kind];
+  a.left = Math.min(burst, a.left + ((now - a.at) / 1000) * rate);
+  a.at = now;
+  if (a.left >= 1) { a.left -= 1; return true; }
+  if (now - conn.lastWarned > 2000) { conn.lastWarned = now; tell(conn, 'Slow down! The realm missed some of that.'); }
+  return false;
+}
+
 function handle(conn: Conn, msg: ClientMsg) {
   if (msg.t === 'join') {
     // Everything that can turn a hero away comes first: until `leave`, nothing has changed.
@@ -522,7 +586,8 @@ function handle(conn: Conn, msg: ClientMsg) {
     if (found === 'unreadable') return refuse(conn, found, code);
     if (msg.create ? found !== 'missing' : found === 'missing') return refuse(conn, msg.create ? 'taken' : 'missing', code);
     const room = found === 'missing' ? newRoom(code) : found;
-    const name = admit(room.heroes, new Set([...room.heroes.map((h) => h.name), ...Object.keys(room.xp), room.gm, ...room.cards.map((c) => c.author)]), typed, hash);
+    const known = new Set([...room.heroes.map((h) => h.name), ...Object.keys(room.xp), room.gm, ...room.cards.map((c) => c.author)]);
+    const name = admit(room.heroes, known, typed, hash, isGlitch(msg.name));
     if (!name) return refuse(conn, 'name', code);
     leave(conn);
     for (const other of room.conns.values()) {
@@ -539,7 +604,10 @@ function handle(conn: Conn, msg: ClientMsg) {
       rooms.set(code, room);
       writeRoom(room);
     }
-    return sync(room);
+    sync(room);
+    // Only a new hero's name is news; the party has to know them before it can see them change.
+    if (!known.has(name) && isGlitch(msg.name)) { whisper(room, conn, msg.name); sync(room); }
+    return;
   }
 
   const room = conn.room;
@@ -548,7 +616,7 @@ function handle(conn: Conn, msg: ClientMsg) {
 
   switch (msg.t) {
     case 'move': {
-      const x = Number(msg.x) || 0, y = Number(msg.y) || 0;
+      const x = within(msg.x, MW * T), y = within(msg.y, MH * T);
       // Duellists stay in the ring (a report from before the server placed them there is stale); nobody else steps in.
       if (inDuel(room, conn) !== inRing(x, y)) return;
       // Distance walked; a big jump (the first position, a reconnect) isn't walking.
@@ -556,17 +624,20 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (conn.placed && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); room.dirty = true; }
       conn.placed = true;
       conn.x = x; conn.y = y;
-      conn.dir = Number(msg.dir) | 0; conn.moving = !!msg.moving;
+      conn.dir = [1, 2, 3].includes(msg.dir) ? msg.dir : 0; conn.moving = !!msg.moving;
       return;
     }
 
     case 'addCard': {
       const text = clean(msg.text, MAX_TEXT);
-      if (room.phase !== 'gather' || !KINDS.includes(msg.kind) || !text || room.cards.length >= MAX_CARDS) return;
-      room.cards.push({ id: uid(), kind: msg.kind, text, author: conn.name, votes: {}, created: Date.now(), cheers: 0 });
+      if (!KINDS.includes(msg.kind) || !text) return;
+      if (room.phase !== 'gather') return tell(conn, 'Too late: cards can only be added during the gather.');
+      if (room.cards.length >= MAX_CARDS) return tell(conn, 'The realm is full: it can hold no more cards.');
+      room.cards.push({ id: uid(), kind: msg.kind, text, author: conn.name, votes: byName(), created: Date.now(), cheers: 0 });
       // Nothing else may change here: this update shows everyone the card, so it would name the author.
       if (!room.bonuses.wrote.includes(conn.name)) room.bonuses.wrote.push(conn.name);
       fxAll(room, { k: 'card', kind: msg.kind });
+      whisper(room, conn, msg.text);
       break;
     }
     case 'delCard': {
@@ -583,6 +654,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (!card || card.author !== conn.name || !text) return;
       if (room.phase !== 'gather' && room.phase !== 'muster') return send(conn, { t: 'error', msg: 'Cards can only be edited before the tribute begins.' });
       card.text = text;
+      whisper(room, conn, msg.text);
       break;
     }
     case 'group': {
@@ -602,6 +674,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       const card = room.cards.find((c) => c.id === msg.id);
       if (!card || room.phase !== 'muster' || card.parentId || !membersOf(room, card).length) return;
       const name = clean(msg.name, MAX_GROUP_NAME);
+      // Leaving the name as someone else wrote it isn't typing it.
+      if (name && name !== card.title) whisper(room, conn, msg.name);
       if (name) card.title = name; else delete card.title;
       break;
     }
@@ -655,13 +729,17 @@ function handle(conn: Conn, msg: ClientMsg) {
     case 'addAction': {
       const text = clean(msg.text, MAX_TEXT);
       const owner = clean(msg.owner, 20);
-      if (!text || room.actions.length >= MAX_CARDS) return;
+      if (!text) return;
+      if (room.phase !== 'adventure') return tell(conn, 'Quests can only be pledged during the adventure.');
+      if (room.actions.length >= MAX_CARDS) return tell(conn, 'The quest log is full.');
       const found = room.cards.find((c) => c.id === msg.cardId);
       // A quest pledged against any card of a group belongs to the group's lead.
       const card = found && leadOf(room, found);
       room.actions.push({ id: uid(), text, owner, by: conn.name, cardId: card?.id ?? null, done: false });
       addXp(room, conn.name, 5);
       fxAll(room, { k: 'quest' });
+      // Nor is accepting a topic in its own words, or picking an owner who plays here.
+      whisper(room, conn, card && [card.text, card.title].includes(text) ? '' : msg.text, owner in room.xp ? '' : msg.owner);
       if (card?.kind === 'quest') card.accepted = true;
       if (card?.kind === 'monster' && !card.slain && card.maxHp !== undefined) {
         const before = card.hp ?? card.maxHp;
@@ -691,10 +769,11 @@ function handle(conn: Conn, msg: ClientMsg) {
       break;
     }
     case 'setClass':
-      if (!CLASSES.includes(msg.cls) || msg.cls === conn.cls) return;
+      if (!CLASSES.includes(msg.cls) || (msg.cls === conn.cls && !room.cultists.includes(conn.name))) return;
       // A duel is fought with the class it started with.
       if (inDuel(room, conn)) return tell(conn, 'Finish the duel before changing class.');
       conn.cls = msg.cls;
+      if (!bornCultist(room, conn.name)) room.cultists = room.cultists.filter((n) => n !== conn.name);
       break;
     case 'claimGm':
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
@@ -837,10 +916,12 @@ const MIME: Record<string, string> = {
 };
 
 const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  let urlPath: string;
+  // An address such as /% can't be decoded; thrown from here, that would stop the server.
+  try { urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]); } catch { res.writeHead(400).end(); return; }
   if (urlPath === '/healthz') { res.writeHead(200).end('ok'); return; }
   let file = path.normalize(path.join(DIST, urlPath));
-  if (!file.startsWith(DIST)) { res.writeHead(403).end(); return; }
+  if (file !== DIST && !file.startsWith(DIST + path.sep)) { res.writeHead(403).end(); return; }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404).end('Not built yet: run "npm run build" (or use "npm run dev").'); return; }
@@ -851,12 +932,18 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 wss.on('connection', (ws) => {
-  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, snubs: new Map() };
+  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(),
+    allowance: { all: { left: LIMITS.all.burst, at: 0 }, heavy: { left: LIMITS.heavy.burst, at: 0 } } };
   ws.on('message', (raw) => {
+    if (!spend(conn, 'all')) return;
+    let msg: ClientMsg | null;
+    // What isn't a message at all is not worth a line in the log.
+    try { msg = JSON.parse(String(raw)) as ClientMsg | null; } catch { return; }
+    if (typeof msg?.t !== 'string' || (!LIGHT.has(msg.t) && !spend(conn, 'heavy'))) return;
     try {
-      handle(conn, JSON.parse(String(raw)) as ClientMsg);
+      handle(conn, msg);
     } catch (err) {
       console.error('bad message', err);
     }

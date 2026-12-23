@@ -1,8 +1,10 @@
 import {
   ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
-  type ActionView, type CardKind, type CardView, type Coin, type Phase, type RoomView, type StatKey,
+  type ActionView, type CardKind, type CardView, type Coin, type HeroClass, type Phase, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
+import { clean, fit, size } from '../../shared/text';
+import { local } from './store';
 import { G } from './state';
 import { applyMusic, settings, sfx, toggle } from './audio';
 import type { Spot, Zone } from './world';
@@ -21,7 +23,39 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
   return el;
 }
 const $ = (id: string) => document.getElementById(id)!;
+/**
+ * For buttons that do something hard to undo and then make way for another in the same spot: a double click would
+ * press that one too (skipping a stage, or burning a second card), so a click right after one of these is ignored.
+ */
+let steadyAt = -Infinity;
+const steady = (fn: () => void) => () => {
+  if (performance.now() - steadyAt < 400) return;
+  steadyAt = performance.now();
+  fn();
+};
 const coin = (c: Coin, extra = '') => h('span', { class: `coin ${c} ${extra}`, title: c });
+
+/**
+ * Keeps a text box to its limit. Unlike `maxlength`, it doesn't count the marks piled on glitch text, and it cuts
+ * what was just typed or pasted, never what stood after it.
+ */
+export function limitBox(el: HTMLInputElement | HTMLTextAreaElement, max: number) {
+  el.addEventListener('input', (e) => {
+    // An accent or a word still being composed is left alone until it is done.
+    if ((e as InputEvent).isComposing) return;
+    trim();
+  });
+  el.addEventListener('compositionend', trim);
+  function trim() {
+    if (fit(el.value, max) === el.value) return;
+    const at = el.selectionStart ?? el.value.length;
+    const after = fit(el.value.slice(at), max);
+    // Letters and marks that meet at the caret can count differently together, so the whole is checked too.
+    const before = fit(el.value.slice(0, at), max - size(after));
+    el.value = fit(before + after, max);
+    el.setSelectionRange(before.length, before.length);
+  }
+}
 
 export const KIND: Record<CardKind, { title: string; q: string; add: string; hint: string; one: string }> = {
   treasure: { title: 'Treasure Trove', q: 'What treasures did we find?', add: 'Stash treasure', hint: 'Something that went well…', one: 'Treasure' },
@@ -135,15 +169,17 @@ function fillOwners(list: HTMLDataListElement, room: RoomView) {
 
 let ownerLists = 0;
 function actionForm(cardId: string | null, label: string, prefill = '', after = () => {}): { form: HTMLFormElement; owner: HTMLDataListElement } {
-  const text = h('input', { maxlength: MAX_TEXT, placeholder: 'What will be done?', required: true, 'aria-label': 'Quest' });
+  const text = h('input', { placeholder: 'What will be done?', required: true, 'aria-label': 'Quest' });
   text.value = prefill;
+  limitBox(text, MAX_TEXT);
   const listId = `owners-${++ownerLists}`;
   const owners = h('datalist', { id: listId });
-  const owner = h('input', { maxlength: 20, list: listId, placeholder: 'Owner (optional)', autocomplete: 'off', 'aria-label': 'Quest owner (optional)' });
+  const owner = h('input', { list: listId, placeholder: 'Owner (optional)', autocomplete: 'off', 'aria-label': 'Quest owner (optional)' });
+  limitBox(owner, 20);
   const form = h('form', {
     onsubmit: (e: Event) => {
       e.preventDefault();
-      if (!text.value.trim()) return;
+      if (!clean(text.value, MAX_TEXT)) return;
       G.send({ t: 'addAction', text: text.value, owner: owner.value.trim(), cardId });
       text.value = owner.value = '';
       after();
@@ -154,6 +190,20 @@ function actionForm(cardId: string | null, label: string, prefill = '', after = 
 
 const ownerTag = (owner: string) => owner ? h('span', { class: 'tag' }, owner) : '';
 const ownerSuffix = (owner: string) => owner ? ` — ${owner}` : '';
+
+/**
+ * A player's text as one line of Markdown that reads as they typed it: whatever would format it, or turn its line
+ * into a heading or a list, is escaped. Web addresses are left whole, so they still work as links.
+ */
+const md = (text: string) => text.replace(/\s+/g, ' ').trim()
+  .split(/(\bhttps?:\/\/[\w\-.~:/?#@!$&'+,;=%]+)/)
+  .map((part, i) => i % 2 ? part : part
+    .replace(/[\\`*[\]<>|~]|&(?=#|\w+;)/g, '\\$&')
+    // an underscore inside a word is only an underscore
+    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\_'))
+  .join('')
+  .replace(/^(?=[#=+-])/, '\\')
+  .replace(/^(\d+)(?=[.)])/, '$1\\');
 
 /** The Chronicle summary is the Game Master's to peek at; everyone else first sees it when the party reaches the end. */
 const canSeeChronicle = (room: RoomView) => room.gm === room.you.name || room.phase === 'chronicle';
@@ -187,9 +237,10 @@ export function openPanel(id: PanelId, focus = true) {
   );
   cardForm = null;
   if (id !== 'chronicle' && id !== 'log' && id !== 'well') {
-    const area = h('textarea', { maxlength: MAX_TEXT, placeholder: KIND[id].hint, 'aria-label': KIND[id].q });
+    const area = h('textarea', { placeholder: KIND[id].hint, 'aria-label': KIND[id].q });
+    limitBox(area, MAX_TEXT);
     const submit = () => {
-      if (!area.value.trim()) return;
+      if (!clean(area.value, MAX_TEXT)) return;
       G.send({ t: 'addCard', kind: id, text: area.value });
       area.value = '';
       area.focus();
@@ -210,12 +261,13 @@ let editing: { id: string; box: HTMLTextAreaElement } | null = null;
 const canEdit = (room: RoomView, card: CardView) => card.mine && (room.phase === 'gather' || room.phase === 'muster');
 
 function startEdit(card: CardView) {
-  const box = h('textarea', { class: 'edit', maxlength: MAX_TEXT, rows: 2, 'aria-label': 'Edit card' }) as HTMLTextAreaElement;
+  const box = h('textarea', { class: 'edit', rows: 2, 'aria-label': 'Edit card' }) as HTMLTextAreaElement;
   box.value = card.text ?? '';
+  limitBox(box, MAX_TEXT);
   editing = { id: card.id, box };
   const save = () => {
-    const text = box.value.trim();
-    if (text && text !== card.text) G.send({ t: 'editCard', id: card.id, text });
+    const text = clean(box.value, MAX_TEXT);
+    if (text && text !== card.text) G.send({ t: 'editCard', id: card.id, text: fit(box.value, MAX_TEXT) });
     stopEdit();
   };
   box.addEventListener('keydown', (e) => {
@@ -277,7 +329,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const side = h('div', { class: 'side' });
   const grouped = group.members.length > 0;
   if (room.phase === 'gather') {
-    if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: () => G.send({ t: 'delCard', id: card.id }) }, 'Burn')].filter((k): k is HTMLElement => !!k));
+    if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: steady(() => G.send({ t: 'delCard', id: card.id })) }, 'Burn')].filter((k): k is HTMLElement => !!k));
     else side.append(h('span', { class: 'tag veiled', title: 'Someone else\'s card: shown in full at the muster' }, 'Not yet revealed'));
   } else if (room.phase === 'muster') {
     const edit = !grouped && card.mine && editButton(card);
@@ -287,7 +339,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
         class: 'mini', title: `Give this ${GROUP_NAME[card.kind]} a name`,
         onclick: () => {
           const name = prompt(`Name this ${GROUP_NAME[card.kind]} (leave empty to use its first card)`, card.title ?? '');
-          if (name !== null) G.send({ t: 'nameGroup', id: card.id, name: name.slice(0, MAX_GROUP_NAME) });
+          if (name !== null) G.send({ t: 'nameGroup', id: card.id, name: fit(name, MAX_GROUP_NAME) });
         },
       }, 'Name'));
       if (!card.title) side.append(h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: card.id }) }, 'Split'));
@@ -332,7 +384,7 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
     h('span', { class: 't' }, a.text),
     h('div', { class: 'side' },
       ownerTag(a.owner),
-      h('button', { class: 'mini danger', title: 'Remove', onclick: () => G.send({ t: 'delAction', id: a.id }) }, 'X')));
+      h('button', { class: 'mini danger', title: 'Remove', onclick: steady(() => G.send({ t: 'delAction', id: a.id })) }, 'X')));
 }
 
 /** Every hero's numbers, for the curious. */
@@ -467,7 +519,6 @@ export function awards(room: RoomView) {
  * the party's mood and the Tavern Tales.
  */
 export function chronicle(room: RoomView): string {
-  const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
   const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
   const out = [`# Retrospective: realm ${room.code}`, '', `Exported ${new Date().toISOString().slice(0, 10)}.`];
   if (!showVotes) out.push('', '_Voting is not over yet, so points are not shown._');
@@ -479,20 +530,20 @@ export function chronicle(room: RoomView): string {
     for (const g of groups) {
       const score = g.lead.score ?? 0;
       const pts = showVotes ? ` (${score} ${score === 1 ? 'point' : 'points'})` : '';
-      out.push(`- ${g.members.length ? `**${oneLine(g.title)}**` : oneLine(g.lead.text ?? '')}${pts}`);
-      if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${oneLine(t)}`);
-      for (const a of room.actions.filter((x) => x.cardId === g.lead.id)) out.push(`  - Action: ${oneLine(a.text)}${ownerSuffix(a.owner)}${a.done ? ' (done)' : ''}`);
+      out.push(`- ${g.members.length ? `**${md(g.title)}**` : md(g.lead.text ?? '')}${pts}`);
+      if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${md(t)}`);
+      for (const a of room.actions.filter((x) => x.cardId === g.lead.id)) out.push(`  - Action: ${md(a.text)}${ownerSuffix(md(a.owner))}${a.done ? ' (done)' : ''}`);
     }
   }
   out.push('', '## Actions', '');
   if (!room.actions.length) out.push('- (none)');
-  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${oneLine(a.text)}${ownerSuffix(a.owner)}`);
+  for (const a of room.actions) out.push(`- [${a.done ? 'x' : ' '}] ${md(a.text)}${ownerSuffix(md(a.owner))}`);
   const stones = room.mood.reduce((a, b) => a + b, 0);
   if (stones) out.push('', '## Mood', '', MOODS.map((m, i) => `${m.name}: ${room.mood[i]}`).join(' · '));
   const won = awards(room);
   if (won.length) {
     out.push('', '## Tavern Tales', '');
-    for (const a of won) out.push(`- **${a.title}:** ${a.who}, ${a.text}`);
+    for (const a of won) out.push(`- **${a.title}:** ${md(a.who)}, ${a.text}`);
   }
   return out.join('\n') + '\n';
 }
@@ -531,10 +582,17 @@ function awayList(room: RoomView) {
     h('small', { class: 'dim' }, 'Away'),
     h('ul', { class: 'party away' }, ...room.away.map((name) => h('li', {}, h('span', { class: 'dim' }, name),
       h('button', {
-        class: `mini duel ${releasing === name ? 'danger' : ''}`, onclick: () => ask(name),
+        class: `mini duel ${releasing === name ? 'danger' : ''}`, onclick: steady(() => ask(name)),
         title: `If ${name} can't rejoin from a new device or browser, release the name. The next to join as ${name} plays that hero, with their cards and XP.`,
       }, releasing === name ? 'Sure?' : 'Release')))),
   ];
+}
+
+/** A cultist's hooded head, for the party list. */
+function hoodIcon(cls: HeroClass) {
+  const pic = h('canvas', { width: 16, height: 14, class: 'hood', title: 'Has heard the whispers' });
+  pic.getContext('2d')!.drawImage(heroSprite(cls, 0, 0, false, 0, true), -3, -2);
+  return pic;
 }
 
 function renderParty(room: RoomView) {
@@ -547,7 +605,7 @@ function renderParty(room: RoomView) {
   $('hud-tr').replaceChildren(
     h('ul', { class: 'party' }, ...room.players.map((p) =>
       h('li', { class: p.id === room.you.id ? 'me' : '' },
-        h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.name, p.name === room.gm && h('small', {}, ' (GM)')),
+        h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.cultist && hoodIcon(p.cls), p.cultist ? h('span', { class: 'whispered' }, p.name) : p.name, p.name === room.gm && h('small', {}, ' (GM)')),
         h('span', { class: 'row' },
           h('small', {}, p.cls),
           p.id !== room.you.id && h('button', { class: 'mini duel', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
@@ -574,11 +632,11 @@ function renderPurse(room: RoomView) {
     purse,
     h('div', { class: 'classes' }, ...CLASSES.map((c) => {
       const pic = h('canvas', { width: 22, height: 30 });
-      pic.getContext('2d')!.drawImage(heroSprite(c, 0, 0, false, hash(room.you.name)), 0, 0);
+      pic.getContext('2d')!.drawImage(heroSprite(c, 0, 0, false, hash(room.you.name), !!me?.cultist && c === me.cls), 0, 0);
       return h('button', {
         class: c === me?.cls ? 'on' : '', disabled: fighting, 'aria-label': `Play as ${c}`, 'aria-pressed': String(c === me?.cls),
         title: fighting ? 'Finish the duel before changing class' : `${c}: ${ATTACK_NAME[c]}`,
-        onclick: () => { localStorage.setItem('rq.cls', c); G.send({ t: 'setClass', cls: c }); },
+        onclick: () => { local.set('rq.cls', c); G.send({ t: 'setClass', cls: c }); },
       }, pic);
     })),
     h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, 'Click a hero to change class. Move: WASD, arrows or click. Emote: 1–4.'));
@@ -647,14 +705,14 @@ function renderGm(room: RoomView) {
   el.hidden = false;
   const at = PHASES.indexOf(room.phase);
   const kids: Kid[] = [h('span', { class: 'pix dim', style: 'font-size:7px' }, 'Game Master')];
-  if (at > 0) kids.push(h('button', { onclick: () => G.send({ t: 'phase', phase: PHASES[at - 1] }) }, `< ${PHASE[PHASES[at - 1]].name}`));
+  if (at > 0) kids.push(h('button', { onclick: steady(() => G.send({ t: 'phase', phase: PHASES[at - 1] })) }, `< ${PHASE[PHASES[at - 1]].name}`));
   if (room.phase === 'adventure' && room.topicOrder.length) {
     const i = room.topicOrder.indexOf(room.topicId ?? '');
-    kids.push(h('button', { disabled: i <= 0, onclick: () => G.send({ t: 'topic', d: -1 }) }, '< Topic'));
-    kids.push(h('button', { class: 'primary', disabled: i >= room.topicOrder.length - 1, onclick: () => G.send({ t: 'topic', d: 1 }) }, 'Next topic >'));
+    kids.push(h('button', { disabled: i <= 0, onclick: steady(() => G.send({ t: 'topic', d: -1 })) }, '< Topic'));
+    kids.push(h('button', { class: 'primary', disabled: i >= room.topicOrder.length - 1, onclick: steady(() => G.send({ t: 'topic', d: 1 })) }, 'Next topic >'));
   }
   if (at < PHASES.length - 1) {
-    kids.push(h('button', { class: room.phase === 'adventure' ? '' : 'primary', onclick: () => G.send({ t: 'phase', phase: PHASES[at + 1] }) }, `${PHASE[PHASES[at + 1]].name} >`));
+    kids.push(h('button', { class: room.phase === 'adventure' ? '' : 'primary', onclick: steady(() => G.send({ t: 'phase', phase: PHASES[at + 1] })) }, `${PHASE[PHASES[at + 1]].name} >`));
   }
   el.replaceChildren(...kids.filter((k): k is Node | string => !!k));
 }

@@ -1,9 +1,11 @@
 // All sound is synthesised with the Web Audio API, so the game ships no audio files.
 
+import { local } from './store';
+
 let ctx: AudioContext | null = null;
 export const settings = {
-  sfx: localStorage.getItem('rq.sfx') !== '0',
-  music: localStorage.getItem('rq.music') === '1',
+  sfx: local.get('rq.sfx') !== '0',
+  music: local.get('rq.music') === '1',
 };
 
 function audio() {
@@ -122,6 +124,7 @@ export const sfx = {
   quest: play(() => arp([523, 659, 784], 0.07, 0.14, 'triangle')),
   questDone: play(() => arp([523, 659, 784, 1047, 1319], 0.08, 0.2)),
   levelUp: play(() => arp([440, 554, 659, 880, 1109, 1319], 0.06, 0.18)),
+  whisper: play(() => { for (let i = 0; i < 6; i++) hiss(i * 0.17, 0.22, 0.05, 1800 + (i % 3) * 900, 'bandpass'); tone(70, 0, 1.3, 'sine', 0.08, 48); tone(74, 0.1, 1.2, 'sine', 0.06, 50); }),
   emote: play(() => tone(700, 0, 0.05, 'triangle', 0.05)),
   /** A challenge arrives; the bell for a bout; a bout won. */
   challenge: play(() => { tone(660, 0, 0.12, 'square', 0.04); tone(880, 0.14, 0.18, 'square', 0.04); }),
@@ -157,6 +160,6 @@ export function applyMusic() {
 
 export function toggle(which: 'sfx' | 'music') {
   settings[which] = !settings[which];
-  localStorage.setItem(`rq.${which}`, settings[which] ? '1' : '0');
+  local.set(`rq.${which}`, settings[which] ? '1' : '0');
   if (which === 'music') applyMusic();
 }

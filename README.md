@@ -105,6 +105,9 @@ and hears what you do.
 - **Campfire**: toss on a log. **Pond**: skip a stone (and mind the duck).
   **Farm**: pick a ripe vegetable.
 - Mushrooms, reeds and crops rustle as you pass, and fireflies scatter.
+- Some writing was never meant for this realm. Heroes who set it down, in any
+  box, hear whispers, and are not quite themselves afterwards. It changes only
+  how they look, and choosing a class again usually brings them back.
 
 The Chronicle ends with **Tavern Tales**: playful awards for how the party
 played (Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with
@@ -143,7 +146,8 @@ npm test
 
 Needs Node.js 22 (the app itself runs on 20). The tests in `test/` start the real server on
 a free port with a temporary save folder, and play through it over WebSocket: one
-full retro, the rules for the bar and duels, who may join, and saving and restarting. They take a
+full retro, the rules for the bar and duels, who may join, saving and restarting, and every kind of
+odd, broken or hostile input. They take a
 few seconds and leave nothing behind. The clean-shutdown test is skipped on Windows,
 which can't send Node a SIGTERM.
 
@@ -159,6 +163,9 @@ answers `/healthz` and stops cleanly.
 - `server/index.ts`: a small Node server that serves the built client and
   relays the game over one WebSocket (`/ws`).
 - `shared/types.ts`: the message protocol and game constants (coin limits and values).
+- `shared/text.ts`: tidies what players type, the same way in the browser and on
+  the server: one line, nothing invisible or text-reversing, and never cut
+  through the middle of an emoji. It also recognises glitch text.
 - `shared/map.ts`: the realm's map, generated the same way in the browser and on
   the server, so the server can check what a hero is chopping.
 
@@ -179,7 +186,11 @@ working. If the Game Master is the one away, anyone can take the GM staff first.
 Realms saved before names were protected still load; each of their heroes
 belongs to the first browser to join with that name.
 
-A realm is saved the moment it is founded. If a realm's save file can't be read,
+Each connection may send only so many messages a second, far more than anyone
+playing does, so that one runaway browser can't slow the realm for everybody.
+
+A realm is saved the moment it is founded, and each save replaces the last only
+once it is whole, so a crash can't damage it. If a realm's save file can't be read,
 the server refuses joins to it, logs the error and leaves the file as it is, so
 it can be repaired or restored. If a realm no longer exists when a dropped
 player reconnects, they go back to the join form instead of founding it again.

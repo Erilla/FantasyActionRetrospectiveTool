@@ -69,7 +69,7 @@ button.x { padding: 4px 7px; }
 /* HUD */
 #hud > * { position: fixed; z-index: 2; }
 #hud-tl { top: 10px; left: 10px; width: 272px; }
-#hud-right { top: 10px; right: 10px; width: 214px; display: grid; gap: 6px; pointer-events: none; }
+#hud-right { top: 10px; right: 10px; width: 214px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; pointer-events: none; }
 #hud-right > * { pointer-events: auto; }
 #hud-top { top: 10px; left: 292px; right: 234px; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
 #hud-top > * { pointer-events: auto; width: min(560px, 100%); }
@@ -231,3 +231,15 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .classes button { padding: 2px 0 0; background: var(--panel-2); box-shadow: 0 2px 0 var(--ink); display: grid; place-items: center; }
 .classes button.on { background: #fff2c0; box-shadow: inset 0 0 0 2px #e8892b, 0 2px 0 var(--ink); }
 .classes canvas { width: 33px; height: 45px; image-rendering: pixelated; }
+
+/* what players typed: each piece finds its own direction (Arabic, Hebrew), and long words break and stay inside */
+.cards .t, #topic .text, #topic li, #ask .text, .awards li span, .stats td, pre.chronicle, .party li > span:first-child, #duel .who, .tag, input, textarea { unicode-bidi: plaintext; }
+.toast, #prompt, #topic li, #ask, .awards li, #challenge, #duel-far, #gm { overflow-wrap: anywhere; }
+.awards li > * { min-width: 0; }
+.cards .side .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* a hero who has heard the whispers */
+.party .hood { width: 16px; height: 14px; margin-right: 4px; vertical-align: -3px; image-rendering: pixelated; }
+.whispered { animation: whispers 5s steps(1) infinite; }
+@keyframes whispers { 0%, 61%, 66%, 100% { opacity: 1; text-shadow: none; } 60%, 64%, 82% { opacity: .65; text-shadow: 1px 0 0 #a45ee0; } 84% { opacity: 1; text-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .whispered { animation: none; } }

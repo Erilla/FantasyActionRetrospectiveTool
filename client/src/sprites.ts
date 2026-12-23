@@ -111,8 +111,6 @@ const GARB: Record<HeroClass, { top: string; shade: string; legs: string; long: 
 function paintHero(g: Ctx, cls: HeroClass, dir: number, frame: number, atk: boolean, skin: string, hair: string) {
   g.translate(0, 2);
   const r = (c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
-  /** Mirrors weapon-hand details for the views where that hand is on the other side. */
-  const mr = (c: string, x: number, y: number, w: number, h: number) => r(c, dir === 0 ? x : 20 - x - w, y, w, h);
   const garb = GARB[cls];
   const side = dir === 1;
   const bob = frame % 2;
@@ -200,7 +198,14 @@ function paintHero(g: Ctx, cls: HeroClass, dir: number, frame: number, atk: bool
     if (dir === 3) r('#b23a48', 9, hy + 9, 2, 3);
   }
 
-  // weapons
+  paintWeapon(g, cls, dir, by, atk);
+}
+
+/** What a hero carries, on the canvas `paintHero` and `paintCultist` share. */
+function paintWeapon(g: Ctx, cls: HeroClass, dir: number, by: number, atk: boolean) {
+  const r = (c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  /** Mirrors weapon-hand details for the views where that hand is on the other side. */
+  const mr = (c: string, x: number, y: number, w: number, h: number) => r(c, dir === 0 ? x : 20 - x - w, y, w, h);
   const ay = atk ? -3 : 0;
   switch (cls) {
     case 'knight':
@@ -224,13 +229,52 @@ function paintHero(g: Ctx, cls: HeroClass, dir: number, frame: number, atk: bool
   }
 }
 
-export function heroSprite(cls: HeroClass, dir: number, frame: number, atk: boolean, seed: number): HTMLCanvasElement {
+/** Paints a hero who has heard the whispers: a hooded robe with nothing in it but two eyes. They keep their weapon. */
+function paintCultist(g: Ctx, cls: HeroClass, dir: number, frame: number, atk: boolean) {
+  g.translate(0, 2);
+  const r = (c: string, x: number, y: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const robe = '#4a2c68', shade = '#331c4c', fold = '#6b4392', gloom = '#0f0716', eye = '#a6ff4d', bright = '#f2ffd6', cord = '#c79a4a';
+  const bob = frame % 2, hy = 3 + bob, by = 12 + bob;
+  /** The hem swings from side to side with each step. */
+  const sway = frame === 1 ? -1 : frame === 3 ? 1 : 0;
+
+  if (dir === 1) {
+    r(robe, 7, by, 6, 23 - by); r(robe, 6, 17, 8, 6); r(robe, 5 + sway, 21, 10, 2);
+    r(shade, 11, by, 2, 23 - by); r(shade, 12, 18, 2, 5); r(fold, 7, 18, 1, 5);
+    r(cord, 7, by + 5, 6, 1);
+    // one wide sleeve
+    r(fold, 8, by + 1, 3, 1); r(shade, 8, by + 2, 3, 4); r(shade, 7, by + 5, 4, 2); r(gloom, 7, by + 7, 3, 1);
+    // the hood droops behind and gapes in front
+    r(robe, 6, hy - 1, 7, 1); r(robe, 5, hy, 9, 9); r(robe, 11, hy - 2, 3, 2); r(robe, 13, hy - 1, 2, 3); r(shade, 12, hy + 2, 2, 7); r(fold, 6, hy, 5, 1);
+    r(gloom, 5, hy + 2, 5, 6); r(gloom, 6, hy + 1, 3, 1); r(fold, 10, hy + 2, 1, 6);
+    r(eye, 5, hy + 4, 3, 1); r(bright, 6, hy + 4, 1, 1);
+    r(shade, 6, hy + 8, 8, 1);
+  } else {
+    r(robe, 6, by, 8, 23 - by); r(robe, 5, 17, 10, 6); r(robe, 4 + sway, 21, 12, 2);
+    r(shade, 12, by, 2, 23 - by); r(shade, 13, 18, 2, 5); r(fold, 6, 18, 1, 5); r(shade, 9, 18, 1, 5);
+    r(cord, 6, by + 5, 8, 1);
+    for (const x of [3, 14]) { r(fold, x, by + 1, 3, 1); r(shade, x, by + 2, 3, 5); r(gloom, x, by + 7, 3, 1); }
+    r(robe, 7, hy - 2, 6, 1); r(robe, 9, hy - 3, 3, 1); r(robe, 6, hy - 1, 8, 1); r(robe, 5, hy, 10, 9); r(robe, 4, hy + 3, 12, 5);
+    r(shade, 14, hy + 2, 2, 6); r(fold, 7, hy - 1, 5, 1);
+    if (dir === 0) {
+      r(cord, 11, by + 6, 1, 3); r(eye, 9, by + 2, 2, 1);
+      r(gloom, 6, hy + 2, 8, 6); r(gloom, 7, hy + 1, 6, 1); r(fold, 5, hy + 2, 1, 6); r(fold, 6, hy + 1, 1, 1);
+      r(eye, 7, hy + 4, 2, 1); r(eye, 11, hy + 4, 2, 1); r(eye, 7, hy + 5, 1, 1); r(eye, 12, hy + 5, 1, 1); r(bright, 8, hy + 4, 1, 1); r(bright, 11, hy + 4, 1, 1);
+    } else {
+      r(shade, 9, hy, 1, 9); r(fold, 6, hy + 1, 1, 6);
+    }
+    r(shade, 6, hy + 8, 8, 1);
+  }
+  paintWeapon(g, cls, dir, by, atk);
+}
+
+export function heroSprite(cls: HeroClass, dir: number, frame: number, atk: boolean, seed: number, cultist = false): HTMLCanvasElement {
   const skin = seed % SKINS.length, hair = (seed >>> 3) % HAIRS.length;
-  const key = `h|${cls}|${dir}|${frame}|${atk ? 1 : 0}|${skin}|${hair}`;
+  const key = `h|${cls}|${dir}|${frame}|${atk ? 1 : 0}|${cultist ? 'cultist' : `${skin}|${hair}`}`;
   if (dir === 2) {
     let c = cache.get(key);
     if (!c) {
-      const src = heroSprite(cls, 1, frame, atk, seed);
+      const src = heroSprite(cls, 1, frame, atk, seed, cultist);
       const [flip, fg] = mk(src.width, src.height);
       fg.translate(src.width, 0);
       fg.scale(-1, 1);
@@ -239,14 +283,14 @@ export function heroSprite(cls: HeroClass, dir: number, frame: number, atk: bool
     }
     return c;
   }
-  return sprite(key, 20, 28, (g) => paintHero(g, cls, dir, frame, atk, SKINS[skin], HAIRS[hair]));
+  return sprite(key, 20, 28, (g) => (cultist ? paintCultist(g, cls, dir, frame, atk) : paintHero(g, cls, dir, frame, atk, SKINS[skin], HAIRS[hair])));
 }
 
 /** Draws a hero with their feet centred on (x, y). dir: 0 down, 1 left, 2 right, 3 up. */
-export function drawHero(g: Ctx, x: number, y: number, cls: HeroClass, dir: number, moving: boolean, t: number, atk: boolean, seed: number) {
+export function drawHero(g: Ctx, x: number, y: number, cls: HeroClass, dir: number, moving: boolean, t: number, atk: boolean, seed: number, cultist = false) {
   const frame = moving ? Math.floor(t * 8) % 4 : 0;
   shadow(g, x, y, 6);
-  g.drawImage(heroSprite(cls, dir, frame, atk, seed), Math.round(x) - 11, Math.round(y) - 27);
+  g.drawImage(heroSprite(cls, dir, frame, atk, seed, cultist), Math.round(x) - 11, Math.round(y) - 27);
 }
 
 // ---------- monsters, chests, scrolls ----------
