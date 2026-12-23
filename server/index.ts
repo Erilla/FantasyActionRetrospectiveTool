@@ -8,7 +8,7 @@ import {
   BEER_SIPS, BEER_TIME, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
   type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
-  type DuelEnd, type RoomView, type ServerMsg,
+  type DuelEnd, type Refusal, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
 import { admit, hashToken, type HeroKey } from './heroes.ts';
 import { FELL_HITS, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
@@ -85,21 +85,42 @@ const zero = (): Purse => ({ gold: 0, silver: 0, copper: 0 });
 
 const roomFile = (code: string) => path.join(DATA, `${code}.json`);
 
-function loadRoom(code: string): Room {
-  let room = rooms.get(code);
-  if (room) return room;
-  let data: RoomData = {
+/** A realm that has never been saved. It isn't in `rooms` yet. */
+function newRoom(code: string): Room {
+  return {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: {}, heroes: [],
     topicOrder: [], topicIndex: 0,
-    lamps: [], mood: {}, felled: {}, stats: {},
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: {}, felled: {}, stats: {},
+    conns: new Map(), lastGong: 0, dirty: false, duel: null, challenges: new Map(),
   };
+}
+
+/**
+ * Finds a realm in memory or on disk; never makes one. Only a save that isn't there counts as `missing`:
+ * one that can't be read or understood is `unreadable`, and must be left alone rather than started afresh.
+ */
+function loadRoom(code: string): Room | 'missing' | 'unreadable' {
+  const open = rooms.get(code);
+  if (open) return open;
   try {
-    // Realms saved when new sprints existed may carry `sprint` and `archive`; they are ignored.
-    data = { ...data, ...JSON.parse(fs.readFileSync(roomFile(code), 'utf8')) };
-  } catch { /* a new realm */ }
-  room = { ...data, conns: new Map(), lastGong: 0, dirty: false, duel: null, challenges: new Map() };
+    const room = parseRoom(code, fs.readFileSync(roomFile(code), 'utf8'));
+    rooms.set(code, room);
+    return room;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'missing';
+    console.error(`could not read the save of realm ${code} (left untouched)`, err);
+    return 'unreadable';
+  }
+}
+
+/** Reads a saved realm, bringing older saves up to date. Throws if it isn't one. */
+function parseRoom(code: string, json: string): Room {
+  const data = JSON.parse(json) as RoomData | null;
+  if (!Array.isArray(data?.cards) || !Array.isArray(data.actions) || !data.xp || typeof data.xp !== 'object' || (data.heroes && !Array.isArray(data.heroes))) throw new Error('not a saved realm');
+  // Realms saved when new sprints existed may carry `sprint` and `archive`; they are ignored.
+  const room: Room = { ...newRoom(code), ...data, code };
   // Realms saved before the lamps and the mood well existed have neither.
-  room.lamps = Array.from({ length: LAMP_COUNT }, (_, i) => !!room!.lamps?.[i]);
+  room.lamps = Array.from({ length: LAMP_COUNT }, (_, i) => !!room.lamps?.[i]);
   room.mood ??= {};
   room.felled ??= {};
   room.stats ??= {};
@@ -111,7 +132,6 @@ function loadRoom(code: string): Room {
     if (!lead || lead.parentId || lead.kind !== card.kind) delete card.parentId;
   }
   for (const card of room.cards) if (card.title && (card.parentId || !room.cards.some((c) => c.parentId === card.id))) delete card.title;
-  rooms.set(code, room);
   return room;
 }
 
@@ -453,17 +473,37 @@ function duelHit(room: Room, conn: Conn) {
 
 const clean = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
+const REFUSALS: Record<Refusal, (code: string) => string> = {
+  missing: (code) => `No realm with that code: ${code}`,
+  taken: (code) => `There is already a realm with that code: ${code}`,
+  unreadable: (code) => `Realm ${code} exists, but its saved retro could not be read. Nothing has been changed. Ask whoever runs this server to look at it.`,
+  name: () => 'That hero name is taken in this realm. Pick another.',
+  invalid: () => 'A realm code (3–8 letters or digits) and a hero name are needed.',
+};
+/**
+ * Pages from before heroes had secrets, which can't join until they are refreshed. They show an error for only a
+ * few seconds and then look like a live realm, so they are told over and over.
+ */
+const outdated = new Set<Conn>();
+const tellOutdated = (conn: Conn) => tell(conn, 'This page is out of date. Refresh it to join the realm.');
+const refuse = (conn: Conn, why: Refusal, code: string) => send(conn, { t: 'refused', why, room: code, msg: REFUSALS[why](code) });
+
 function handle(conn: Conn, msg: ClientMsg) {
   if (msg.t === 'join') {
-    const code = clean(msg.room, 8).toUpperCase();
+    // Everything that can turn a hero away comes first: until `leave`, nothing has changed.
+    // The code is not cut to 8, so that a longer one is turned away and not taken for another realm's.
+    const code = clean(msg.room, 24).toUpperCase();
     const typed = clean(msg.name, 16);
-    if (!/^[A-Z0-9]{3,8}$/.test(code) || !typed) return send(conn, { t: 'error', msg: 'A realm code (3–8 letters or digits) and a hero name are needed.' });
+    if (!/^[A-Z0-9]{3,8}$/.test(code) || !typed) return refuse(conn, 'invalid', code);
     const hash = hashToken(code, msg.token);
-    // Only a page from before heroes had secrets sends none; it knows how to show an error, but not a refusal.
-    if (!hash) return tell(conn, 'This page is out of date. Refresh it to join the realm.');
-    const room = loadRoom(code);
+    // Only an outdated page sends none; it knows how to show an error, but not a refusal.
+    if (!hash) { outdated.add(conn); return tellOutdated(conn); }
+    const found = loadRoom(code);
+    if (found === 'unreadable') return refuse(conn, found, code);
+    if (msg.create ? found !== 'missing' : found === 'missing') return refuse(conn, msg.create ? 'taken' : 'missing', code);
+    const room = found === 'missing' ? newRoom(code) : found;
     const name = admit(room.heroes, new Set([...room.heroes.map((h) => h.name), ...Object.keys(room.xp), room.gm, ...room.cards.map((c) => c.author)]), typed, hash);
-    if (!name) return send(conn, { t: 'refused', msg: 'That hero name is taken in this realm. Pick another.' });
+    if (!name) return refuse(conn, 'name', code);
     leave(conn);
     for (const other of room.conns.values()) {
       if (other.name === name) { dropOut(room, other); other.room = null; room.conns.delete(other.id); other.ws.close(4000, 'Joined from elsewhere'); }
@@ -474,6 +514,11 @@ function handle(conn: Conn, msg: ClientMsg) {
     room.conns.set(conn.id, conn);
     if (!room.gm) room.gm = name;
     room.xp[name] ??= 0;
+    if (found === 'missing') {
+      // Others can join from this moment, and saving without the usual delay means a crash can't lose the realm.
+      rooms.set(code, room);
+      writeRoom(room);
+    }
     return sync(room);
   }
 
@@ -795,7 +840,7 @@ wss.on('connection', (ws) => {
       console.error('bad message', err);
     }
   });
-  ws.on('close', () => leave(conn));
+  ws.on('close', () => { outdated.delete(conn); leave(conn); });
   ws.on('error', () => leave(conn));
 });
 
@@ -803,6 +848,7 @@ wss.on('connection', (ws) => {
 // Every few seconds tankards go flat, and tallies from walking, emotes and other pokes are sent and saved.
 setInterval(() => {
   const now = Date.now();
+  for (const conn of outdated) tellOutdated(conn);
   for (const room of rooms.values()) {
     let flat = false;
     for (const c of room.conns.values()) if (c.beer && c.beer.until <= now) { c.beer = null; flat = true; }

@@ -46,40 +46,35 @@ if (!token) {
   localStorage.setItem('rq.token', token);
 }
 
-/** Says why a join was turned down, on the join form. */
-function showJoinError(msg: string) {
-  $('join-error').textContent = msg;
-  $('join-error').hidden = !msg;
-  if (msg) nameInput.select();
-}
-showJoinError(sessionStorage.getItem('rq.refused') ?? '');
-sessionStorage.removeItem('rq.refused');
-
-function refused(msg: string) {
-  // Stop here: closing must not start the reconnect loop.
-  joined = null;
-  if (ws) { ws.onclose = null; ws.close(); }
-  if (!started) return showJoinError(msg);
-  // Turned away while reconnecting to a game in progress: start again from a clean join form.
-  sessionStorage.setItem('rq.refused', msg);
-  location.reload();
-}
-
 let ws: WebSocket | null = null;
-let joined: { room: string; name: string } | null = null;
+/**
+ * The realm to be in, and return to when the connection drops. `create` founds it: it is sent once and then
+ * cleared, so that reconnecting never makes a realm. `rolled` marks a code picked here and not by the player.
+ */
+let joined: { room: string; name: string; create?: boolean; rolled?: boolean } | null = null;
+let retry: ReturnType<typeof setTimeout> | undefined;
 let started = false;
 let lastPhase: Phase | null = null;
 
 function connect() {
+  clearTimeout(retry);
   if (!joined) return;
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { G.send({ t: 'join', room: joined!.room, name: joined!.name, cls: (localStorage.getItem('rq.cls') as HeroClass) || cls, token }); game.resendPosition(); };
-  ws.onmessage = (e) => onMessage(JSON.parse(e.data) as ServerMsg);
+  ws?.close();
+  const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { if (sock === ws) { sendJoin(); game.resendPosition(); } };
+  ws.onmessage = (e) => { if (sock === ws) onMessage(JSON.parse(e.data) as ServerMsg); };
   ws.onclose = (e) => {
+    if (sock !== ws || !joined) return;
+    setBusy(false);
     if (e.code === 4000) { ui.toast('This hero joined from another window.'); return; }
     if (started) ui.toast('Connection lost. Reconnecting…');
-    setTimeout(connect, 1500);
+    retry = setTimeout(connect, 1500);
   };
+}
+function sendJoin() {
+  if (!joined) return;
+  G.send({ t: 'join', room: joined.room, name: joined.name, cls: (localStorage.getItem('rq.cls') as HeroClass) || cls, token, create: joined.create });
+  joined.create = false;
 }
 G.send = (msg: ClientMsg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
 
@@ -90,6 +85,7 @@ function onMessage(msg: ServerMsg) {
       G.room = msg.s;
       if (first && !started) {
         started = true;
+        history.replaceState(null, '', `?room=${msg.s.code}`);
         $('title').hidden = true;
         $('hud').hidden = false;
         game.start($<HTMLCanvasElement>('game'));
@@ -113,7 +109,7 @@ function onMessage(msg: ServerMsg) {
       ui.toast(msg.msg);
       break;
     case 'refused':
-      refused(msg.msg);
+      onRefused(msg);
       break;
     case 'place':
       game.place(msg.x, msg.y);
@@ -164,17 +160,67 @@ $('prompt').addEventListener('click', () => game.interact());
 ui.init();
 Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: game.myPos, room: () => G.room, arena: game.arenaStage } });
 
-$<HTMLFormElement>('join').addEventListener('submit', async (e) => {
+const LETTERS = [...'ABCDEFGHJKLMNPQRSTUVWXYZ'];
+const rollCode = () => Array.from({ length: 5 }, () => pick(LETTERS)).join('');
+
+type Refused = Extract<ServerMsg, { t: 'refused' }>;
+const form = $<HTMLFormElement>('join');
+const refusedBox = $('refused');
+const foundButton = $<HTMLButtonElement>('found');
+
+/** While an attempt to join is under way, a second one must not start (it could found two realms). */
+function setBusy(busy: boolean) {
+  form.querySelector<HTMLButtonElement>('button.primary')!.disabled = foundButton.disabled = busy;
+}
+
+function onRefused(msg: Refused) {
+  // A code rolled here that turns out to be someone's realm: roll another.
+  if (msg.why === 'taken' && joined?.rolled) {
+    joined.room = rollCode();
+    joined.create = true;
+    return sendJoin();
+  }
+  joined = null;
+  ws?.close();
+  if (started) {
+    // The realm or the hero's name went while the hero was in it. Reload for a clean join form, which then shows the message.
+    sessionStorage.setItem('rq.refused', JSON.stringify(msg));
+    location.replace(`?room=${msg.room}`);
+    return;
+  }
+  setBusy(false);
+  showRefused(msg);
+}
+
+function showRefused(msg: Refused) {
+  roomInput.value = msg.room;
+  refusedBox.querySelector('p')!.textContent = msg.msg;
+  foundButton.hidden = msg.why !== 'missing';
+  foundButton.textContent = `Start a new realm: ${msg.room}`;
+  foundButton.onclick = () => { if (form.reportValidity()) void enter(msg.room, { create: true }); };
+  refusedBox.hidden = false;
+  (msg.why === 'name' ? nameInput : roomInput).select();
+}
+for (const box of [nameInput, roomInput]) box.addEventListener('input', () => { refusedBox.hidden = true; });
+
+const refusedBefore = sessionStorage.getItem('rq.refused');
+sessionStorage.removeItem('rq.refused');
+if (refusedBefore) showRefused(JSON.parse(refusedBefore) as Refused);
+
+form.addEventListener('submit', (e) => {
   e.preventDefault();
+  const code = roomInput.value.trim().toUpperCase();
+  void (code ? enter(code) : enter(rollCode(), { create: true, rolled: true }));
+});
+
+async function enter(room: string, how: { create?: boolean; rolled?: boolean } = {}) {
   const name = nameInput.value.trim();
   if (!name) return;
-  showJoinError('');
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const room = roomInput.value.trim().toUpperCase() || Array.from({ length: 5 }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
+  setBusy(true);
+  refusedBox.hidden = true;
   localStorage.setItem('rq.name', name);
   localStorage.setItem('rq.cls', cls);
-  history.replaceState(null, '', `?room=${room}`);
-  joined = { room, name };
+  joined = { room, name, ...how };
   await document.fonts.load('8px "Press Start 2P"').catch(() => {});
   connect();
-});
+}
