@@ -1,4 +1,5 @@
 import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase } from '../../shared/types';
+import { characters } from '../../shared/text';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, sfx } from './audio';
@@ -1494,7 +1495,15 @@ function drawTip(tip: { x: number; y: number; text: string }) {
   const maxW = 280;
   const lines: string[] = [];
   let line = '';
-  for (const word of tip.text.split(' ')) {
+  // a word too long for the box is broken wherever it has to be
+  const words = tip.text.split(' ').flatMap((word) => {
+    const parts = [''];
+    for (const ch of g.measureText(word).width > maxW ? characters(word) : [word]) {
+      if (parts[parts.length - 1] && g.measureText(parts[parts.length - 1] + ch).width > maxW) parts.push(ch); else parts[parts.length - 1] += ch;
+    }
+    return parts;
+  });
+  for (const word of words) {
     const next = line ? `${line} ${word}` : word;
     if (g.measureText(next).width > maxW && line) { lines.push(line); line = word; } else line = next;
   }

@@ -11,7 +11,8 @@ import {
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
 import { admit, hashToken, type HeroKey } from './heroes.ts';
-import { FELL_HITS, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
+import { clean } from '../shared/text.ts';
+import { FELL_HITS, MH, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -72,6 +73,8 @@ interface Conn {
   placed: boolean;
   beer: { sips: number; until: number } | null;
   lastChallenge: number; lastDuelHit: number;
+  /** What is left of its message limits (see LIMITS), and when it was last told it had passed one. */
+  allowance: Record<keyof typeof LIMITS, { left: number; at: number }>; lastWarned: number;
   /** Heroes who turned this one down, and until when they can't be challenged again. */
   snubs: Map<string, number>;
 }
@@ -340,7 +343,8 @@ function slay(room: Room, card: Card) {
 function setPhase(room: Room, phase: Phase) {
   const from = room.phase;
   if (from === phase) return;
-  if (phase === 'adventure' && (from === 'vote' || room.topicOrder.length === 0)) {
+  // Only stepping back from the chronicle returns to the topics as they were.
+  if (phase === 'adventure' && (from !== 'chronicle' || room.topicOrder.length === 0)) {
     if (from === 'vote') {
       for (const card of room.cards) {
         for (const [name, v] of Object.entries(card.votes)) addXp(room, name, 2 * (v.gold + v.silver + v.copper));
@@ -499,8 +503,6 @@ function duelHit(room: Room, conn: Conn) {
   return true;
 }
 
-const clean = (s: unknown, max: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-
 const REFUSALS: Record<Refusal, (code: string) => string> = {
   missing: (code) => `No realm with that code: ${code}`,
   taken: (code) => `There is already a realm with that code: ${code}`,
@@ -515,6 +517,25 @@ const REFUSALS: Record<Refusal, (code: string) => string> = {
 const outdated = new Set<Conn>();
 const tellOutdated = (conn: Conn) => tell(conn, 'This page is out of date. Refresh it to join the realm.');
 const refuse = (conn: Conn, why: Refusal, code: string) => send(conn, { t: 'refused', why, room: code, msg: REFUSALS[why](code) });
+
+/** A coordinate from a client, kept on the map. */
+const within = (v: unknown, max: number) => Math.max(0, Math.min(max, Number(v) || 0));
+
+/**
+ * How many messages a hero may send: a burst, then so many a second. Those that make the server send the whole realm
+ * to everyone have a tighter limit. Both are per connection (an office shares one address) and far above what a busy
+ * player does: walking sends ten messages a second, and nobody clicks fifteen times a second for long.
+ */
+const LIMITS = { all: { burst: 200, rate: 60 }, heavy: { burst: 60, rate: 15 } };
+const LIGHT = new Set(['move', 'emote', 'attack', 'poke', 'lamp', 'chop', 'duelHit']);
+function spend(conn: Conn, kind: keyof typeof LIMITS) {
+  const now = Date.now(), { burst, rate } = LIMITS[kind], a = conn.allowance[kind];
+  a.left = Math.min(burst, a.left + ((now - a.at) / 1000) * rate);
+  a.at = now;
+  if (a.left >= 1) { a.left -= 1; return true; }
+  if (now - conn.lastWarned > 2000) { conn.lastWarned = now; tell(conn, 'Slow down! The realm missed some of that.'); }
+  return false;
+}
 
 function handle(conn: Conn, msg: ClientMsg) {
   if (msg.t === 'join') {
@@ -556,7 +577,7 @@ function handle(conn: Conn, msg: ClientMsg) {
 
   switch (msg.t) {
     case 'move': {
-      const x = Number(msg.x) || 0, y = Number(msg.y) || 0;
+      const x = within(msg.x, MW * T), y = within(msg.y, MH * T);
       // Duellists stay in the ring (a report from before the server placed them there is stale); nobody else steps in.
       if (inDuel(room, conn) !== inRing(x, y)) return;
       // Distance walked; a big jump (the first position, a reconnect) isn't walking.
@@ -564,13 +585,15 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (conn.placed && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); room.dirty = true; }
       conn.placed = true;
       conn.x = x; conn.y = y;
-      conn.dir = Number(msg.dir) | 0; conn.moving = !!msg.moving;
+      conn.dir = [1, 2, 3].includes(msg.dir) ? msg.dir : 0; conn.moving = !!msg.moving;
       return;
     }
 
     case 'addCard': {
       const text = clean(msg.text, MAX_TEXT);
-      if (room.phase !== 'gather' || !KINDS.includes(msg.kind) || !text || room.cards.length >= MAX_CARDS) return;
+      if (!KINDS.includes(msg.kind) || !text) return;
+      if (room.phase !== 'gather') return tell(conn, 'Too late: cards can only be added during the gather.');
+      if (room.cards.length >= MAX_CARDS) return tell(conn, 'The realm is full: it can hold no more cards.');
       room.cards.push({ id: uid(), kind: msg.kind, text, author: conn.name, votes: byName(), created: Date.now(), cheers: 0 });
       if (room.cards.filter((c) => c.author === conn.name).length <= 8) addXp(room, conn.name, 10);
       fxAll(room, { k: 'card', kind: msg.kind });
@@ -662,7 +685,9 @@ function handle(conn: Conn, msg: ClientMsg) {
     case 'addAction': {
       const text = clean(msg.text, MAX_TEXT);
       const owner = clean(msg.owner, 20);
-      if (!text || room.actions.length >= MAX_CARDS) return;
+      if (!text) return;
+      if (room.phase !== 'adventure') return tell(conn, 'Quests can only be pledged during the adventure.');
+      if (room.actions.length >= MAX_CARDS) return tell(conn, 'The quest log is full.');
       const found = room.cards.find((c) => c.id === msg.cardId);
       // A quest pledged against any card of a group belongs to the group's lead.
       const card = found && leadOf(room, found);
@@ -844,10 +869,12 @@ const MIME: Record<string, string> = {
 };
 
 const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  let urlPath: string;
+  // An address such as /% can't be decoded; thrown from here, that would stop the server.
+  try { urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]); } catch { res.writeHead(400).end(); return; }
   if (urlPath === '/healthz') { res.writeHead(200).end('ok'); return; }
   let file = path.normalize(path.join(DIST, urlPath));
-  if (!file.startsWith(DIST)) { res.writeHead(403).end(); return; }
+  if (file !== DIST && !file.startsWith(DIST + path.sep)) { res.writeHead(403).end(); return; }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404).end('Not built yet: run "npm run build" (or use "npm run dev").'); return; }
@@ -860,10 +887,16 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
 wss.on('connection', (ws) => {
-  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, snubs: new Map() };
+  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(),
+    allowance: { all: { left: LIMITS.all.burst, at: 0 }, heavy: { left: LIMITS.heavy.burst, at: 0 } } };
   ws.on('message', (raw) => {
+    if (!spend(conn, 'all')) return;
+    let msg: ClientMsg | null;
+    // What isn't a message at all is not worth a line in the log.
+    try { msg = JSON.parse(String(raw)) as ClientMsg | null; } catch { return; }
+    if (typeof msg?.t !== 'string' || (!LIGHT.has(msg.t) && !spend(conn, 'heavy'))) return;
     try {
-      handle(conn, JSON.parse(String(raw)) as ClientMsg);
+      handle(conn, msg);
     } catch (err) {
       console.error('bad message', err);
     }

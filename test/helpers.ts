@@ -131,6 +131,8 @@ export class Hero {
   }
 
   send(msg: ClientMsg) { this.ws.send(JSON.stringify(msg)); }
+  /** Sends anything at all, as a broken or hostile client might. */
+  sendRaw(data: string | Uint8Array) { this.ws.send(data); }
 
   /** Waits until `ok` holds, checking now and after every message. */
   async until(what: string, ok: () => boolean) {
@@ -201,6 +203,15 @@ async function enter(t: TestContext, server: TestServer, realm: string, name: st
 export const found = (t: TestContext, server: TestServer, realm: string, name: string) => enter(t, server, realm, name, { create: true });
 /** Joins a realm that exists. Give the token a hero had before to come back as them. */
 export const join = (t: TestContext, server: TestServer, realm: string, name: string, token?: string) => enter(t, server, realm, name, { create: false, token });
+
+/** A connection that has not joined any realm. */
+export async function connect(t: TestContext, server: TestServer) {
+  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+  cleanUp(t, () => ws.terminate());
+  const hero = new Hero('(nobody)', randomUUID(), ws);
+  await within(new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); }), 'a connection');
+  return hero;
+}
 
 /** Tries to join (or found) a realm and is turned away; says why. */
 export async function refused(t: TestContext, server: TestServer, realm: string, name: string, opts: { create?: boolean; token?: string } = {}) {

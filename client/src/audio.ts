@@ -1,9 +1,11 @@
 // All sound is synthesised with the Web Audio API, so the game ships no audio files.
 
+import { local } from './store';
+
 let ctx: AudioContext | null = null;
 export const settings = {
-  sfx: localStorage.getItem('rq.sfx') !== '0',
-  music: localStorage.getItem('rq.music') === '1',
+  sfx: local.get('rq.sfx') !== '0',
+  music: local.get('rq.music') === '1',
 };
 
 function audio() {
@@ -157,6 +159,6 @@ export function applyMusic() {
 
 export function toggle(which: 'sfx' | 'music') {
   settings[which] = !settings[which];
-  localStorage.setItem(`rq.${which}`, settings[which] ? '1' : '0');
+  local.set(`rq.${which}`, settings[which] ? '1' : '0');
   if (which === 'music') applyMusic();
 }
