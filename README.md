@@ -96,6 +96,9 @@ and hears what you do.
 - **Campfire**: toss on a log. **Pond**: skip a stone (and mind the duck).
   **Farm**: pick a ripe vegetable.
 - Mushrooms, reeds and crops rustle as you pass, and fireflies scatter.
+- Some writing was never meant for this realm. Heroes who set it down, in any
+  box, hear whispers, and are not quite themselves afterwards. It changes only
+  how they look, and choosing a class again usually brings them back.
 
 The Chronicle ends with **Tavern Tales**: playful awards for how the party
 played (Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with
@@ -153,7 +156,7 @@ answers `/healthz` and stops cleanly.
 - `shared/types.ts`: the message protocol and game constants (coin limits and values).
 - `shared/text.ts`: tidies what players type, the same way in the browser and on
   the server: one line, nothing invisible or text-reversing, and never cut
-  through the middle of an emoji.
+  through the middle of an emoji. It also recognises glitch text.
 - `shared/map.ts`: the realm's map, generated the same way in the browser and on
   the server, so the server can check what a hero is chopping.
 

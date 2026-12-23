@@ -1,7 +1,7 @@
 import '@fontsource/press-start-2p';
 import './style.css';
 import { ATTACK_NAME, CLASSES, closedIn, type ClientMsg, type Phase, type ServerMsg } from '../../shared/types';
-import { clean } from '../../shared/text';
+import { clean, fit, isGlitch } from '../../shared/text';
 import { G } from './state';
 import { local, savedClass, secret, session, takeRefusal, type Refused } from './store';
 import * as game from './game';
@@ -19,7 +19,11 @@ const EPITHET = ['the Bold', 'the Wise', 'the Swift', 'the Merry', 'the Brave', 
 const pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 /** A random hero name that fits the 16-character limit. */
 const randomName = () => { for (;;) { const n = `${pick(FIRST)} ${pick(EPITHET)}`; if (n.length <= 16) return n; } };
-nameInput.value = clean(local.get('rq.name'), 16) || randomName();
+const MAX_NAME = 16;
+/** A name as it goes to the server: glitch text is sent untrimmed, for the server to notice. */
+const tidyName = (name: string) => (isGlitch(name) ? fit(name, MAX_NAME) : clean(name, MAX_NAME));
+nameInput.value = tidyName(local.get('rq.name') ?? '') || randomName();
+ui.limitBox(nameInput, MAX_NAME);
 $('reroll').addEventListener('click', () => { nameInput.value = randomName(); });
 // A link's code is shown even when it can't be one, so the player can see what is wrong with it.
 roomInput.value = clean(new URLSearchParams(location.search).get('room'), 24).toUpperCase();
@@ -118,6 +122,7 @@ function onMessage(msg: ServerMsg) {
       if (fx.k === 'quest') { sfx.quest(); ui.toast('A quest is pledged!'); }
       if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner || 'the party'}.`); }
       if (fx.k === 'levelUp') { sfx.levelUp(); ui.toast(`${fx.name} reached level ${fx.level}!`); }
+      if (fx.k === 'cultist') { sfx.whisper(); ui.toast(`${fx.name} has heard the whispers…`); }
       if (fx.k === 'slain') ui.toast('The monster is slain!');
       if (fx.k === 'duelStart') ui.toast(`${fx.names[0]} and ${fx.names[1]} step into the Proving Grounds!`);
       if (fx.k === 'duelEnd') {
@@ -208,7 +213,7 @@ form.addEventListener('submit', (e) => {
 });
 
 async function enter(room: string, how: { create?: boolean; rolled?: boolean } = {}) {
-  const name = clean(nameInput.value, 16);
+  const name = clean(nameInput.value, MAX_NAME) && tidyName(nameInput.value);
   // Spaces alone satisfy the form; empty the box so that it says what is missing.
   if (!name) { nameInput.value = ''; form.reportValidity(); return; }
   setBusy(true);

@@ -237,3 +237,9 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .toast, #prompt, #topic li, #ask, .awards li, #challenge, #duel-far, #gm { overflow-wrap: anywhere; }
 .awards li > * { min-width: 0; }
 .cards .side .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* a hero who has heard the whispers */
+.party .hood { width: 16px; height: 14px; margin-right: 4px; vertical-align: -3px; image-rendering: pixelated; }
+.whispered { animation: whispers 5s steps(1) infinite; }
+@keyframes whispers { 0%, 61%, 66%, 100% { opacity: 1; text-shadow: none; } 60%, 64%, 82% { opacity: .65; text-shadow: 1px 0 0 #a45ee0; } 84% { opacity: 1; text-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .whispered { animation: none; } }

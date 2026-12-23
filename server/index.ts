@@ -11,7 +11,7 @@ import {
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
 import { admit, hashToken, type HeroKey } from './heroes.ts';
-import { clean } from '../shared/text.ts';
+import { clean, isGlitch } from '../shared/text.ts';
 import { FELL_HITS, MH, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -57,6 +57,8 @@ interface RoomData {
   felled: Record<string, { hits: number; at: number }>;
   /** What each hero got up to in this realm. */
   stats: Stats;
+  /** Heroes who typed glitch text and haven't picked a class since. */
+  cultists: string[];
 }
 /** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
 interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
@@ -98,7 +100,7 @@ function newRoom(code: string): Room {
   return {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), heroes: [],
     topicOrder: [], topicIndex: 0,
-    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(),
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [],
     conns: new Map(), lastGong: 0, dirty: false, duel: null, challenges: new Map(),
   };
 }
@@ -134,6 +136,8 @@ function parseRoom(code: string, json: string): Room {
   room.mood = byName(room.mood);
   room.stats = byName(room.stats);
   for (const card of room.cards) card.votes = byName(card.votes);
+  // Realms saved before the whispers have no cultists.
+  if (!Array.isArray(room.cultists)) room.cultists = [];
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
   room.heroes ??= [];
   // Realms saved before mustering existed have no groups; repair any group whose lead has gone.
@@ -245,7 +249,7 @@ function view(room: Room, conn: Conn): RoomView {
     phase: room.phase,
     gm: room.gm,
     gmOnline: online.some((c) => c.name === room.gm),
-    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c) })),
+    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name) })),
     cards: room.cards.map((card) => {
       const mine = card.author === conn.name;
       return {
@@ -407,6 +411,17 @@ function group(room: Room, card: Card, into: Card) {
   if (!lead.slain) { delete lead.maxHp; delete lead.hp; }
 }
 
+// ---------- whispers ----------
+
+/** Glitch text turns whoever typed it into a cultist. Call it once what they typed has been accepted. */
+function whisper(room: Room, conn: Conn, ...typed: unknown[]) {
+  if (room.cultists.includes(conn.name) || !typed.some((s) => typeof s === 'string' && isGlitch(s))) return;
+  room.cultists.push(conn.name);
+  fxAll(room, { k: 'cultist', by: conn.id, name: conn.name });
+}
+/** A hero whose very name is glitch text stays a cultist. */
+const bornCultist = (room: Room, name: string) => isGlitch(name) || !!room.heroes.find((h) => h.name === name)?.glitch;
+
 // ---------- duels ----------
 
 const tell = (conn: Conn | undefined, msg: string) => { if (conn) send(conn, { t: 'error', msg }); };
@@ -551,7 +566,8 @@ function handle(conn: Conn, msg: ClientMsg) {
     if (found === 'unreadable') return refuse(conn, found, code);
     if (msg.create ? found !== 'missing' : found === 'missing') return refuse(conn, msg.create ? 'taken' : 'missing', code);
     const room = found === 'missing' ? newRoom(code) : found;
-    const name = admit(room.heroes, new Set([...room.heroes.map((h) => h.name), ...Object.keys(room.xp), room.gm, ...room.cards.map((c) => c.author)]), typed, hash);
+    const known = new Set([...room.heroes.map((h) => h.name), ...Object.keys(room.xp), room.gm, ...room.cards.map((c) => c.author)]);
+    const name = admit(room.heroes, known, typed, hash, isGlitch(msg.name));
     if (!name) return refuse(conn, 'name', code);
     leave(conn);
     for (const other of room.conns.values()) {
@@ -568,7 +584,10 @@ function handle(conn: Conn, msg: ClientMsg) {
       rooms.set(code, room);
       writeRoom(room);
     }
-    return sync(room);
+    sync(room);
+    // Only a new hero's name is news; the party has to know them before it can see them change.
+    if (!known.has(name) && isGlitch(msg.name)) { whisper(room, conn, msg.name); sync(room); }
+    return;
   }
 
   const room = conn.room;
@@ -597,6 +616,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       room.cards.push({ id: uid(), kind: msg.kind, text, author: conn.name, votes: byName(), created: Date.now(), cheers: 0 });
       if (room.cards.filter((c) => c.author === conn.name).length <= 8) addXp(room, conn.name, 10);
       fxAll(room, { k: 'card', kind: msg.kind });
+      whisper(room, conn, msg.text);
       break;
     }
     case 'delCard': {
@@ -613,6 +633,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (!card || card.author !== conn.name || !text) return;
       if (room.phase !== 'gather' && room.phase !== 'muster') return send(conn, { t: 'error', msg: 'Cards can only be edited before the tribute begins.' });
       card.text = text;
+      whisper(room, conn, msg.text);
       break;
     }
     case 'group': {
@@ -632,6 +653,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       const card = room.cards.find((c) => c.id === msg.id);
       if (!card || room.phase !== 'muster' || card.parentId || !membersOf(room, card).length) return;
       const name = clean(msg.name, MAX_GROUP_NAME);
+      // Leaving the name as someone else wrote it isn't typing it.
+      if (name && name !== card.title) whisper(room, conn, msg.name);
       if (name) card.title = name; else delete card.title;
       break;
     }
@@ -694,6 +717,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       room.actions.push({ id: uid(), text, owner, by: conn.name, cardId: card?.id ?? null, done: false });
       addXp(room, conn.name, 5);
       fxAll(room, { k: 'quest' });
+      // Nor is accepting a topic in its own words, or picking an owner who plays here.
+      whisper(room, conn, card && [card.text, card.title].includes(text) ? '' : msg.text, owner in room.xp ? '' : msg.owner);
       if (card?.kind === 'quest') card.accepted = true;
       if (card?.kind === 'monster' && !card.slain && card.maxHp !== undefined) {
         const before = card.hp ?? card.maxHp;
@@ -723,10 +748,11 @@ function handle(conn: Conn, msg: ClientMsg) {
       break;
     }
     case 'setClass':
-      if (!CLASSES.includes(msg.cls) || msg.cls === conn.cls) return;
+      if (!CLASSES.includes(msg.cls) || (msg.cls === conn.cls && !room.cultists.includes(conn.name))) return;
       // A duel is fought with the class it started with.
       if (inDuel(room, conn)) return tell(conn, 'Finish the duel before changing class.');
       conn.cls = msg.cls;
+      if (!bornCultist(room, conn.name)) room.cultists = room.cultists.filter((n) => n !== conn.name);
       break;
     case 'claimGm':
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
@@ -885,7 +911,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 wss.on('connection', (ws) => {
   const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(),
     allowance: { all: { left: LIMITS.all.burst, at: 0 }, heavy: { left: LIMITS.heavy.burst, at: 0 } } };

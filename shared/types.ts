@@ -124,6 +124,8 @@ export interface PlayerView {
   level: number;
   /** Sips left in the tankard this hero holds, or 0. */
   beer: number;
+  /** Typed glitch text, and looks the part until they pick a class. Nothing else about them changes. */
+  cultist: boolean;
 }
 
 export interface RoomView {
@@ -167,6 +169,8 @@ export type Fx =
   | { k: 'quest' }
   | { k: 'questDone'; owner: string }
   | { k: 'levelUp'; name: string; level: number }
+  /** Hero `by` has just become a cultist. It says nothing about what they typed, or where. */
+  | { k: 'cultist'; by: number; name: string }
   /** A hero poked something in the world; `i` picks which one (a crop), `v` is the dummy's damage. */
   | { k: 'poke'; by: number; what: Poke; i?: number; v?: number }
   /** Every lamp in the square is lit. */
