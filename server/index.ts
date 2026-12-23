@@ -80,6 +80,11 @@ const rooms = new Map<string, Room>();
 let nextConn = 1;
 const uid = () => Math.random().toString(36).slice(2, 10);
 const zero = (): Purse => ({ gold: 0, silver: 0, copper: 0 });
+/**
+ * A table keyed by hero name. It inherits nothing, so a hero called `__proto__` or `constructor` is a key like any
+ * other. Everything keyed by a name a player typed has to be one of these, including what is read from a save.
+ */
+const byName = <T>(from?: Record<string, T>): Record<string, T> => Object.assign(Object.create(null), from);
 
 // ---------- persistence ----------
 
@@ -88,9 +93,9 @@ const roomFile = (code: string) => path.join(DATA, `${code}.json`);
 /** A realm that has never been saved. It isn't in `rooms` yet. */
 function newRoom(code: string): Room {
   return {
-    code, phase: 'gather', gm: '', cards: [], actions: [], xp: {}, heroes: [],
+    code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), heroes: [],
     topicOrder: [], topicIndex: 0,
-    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: {}, felled: {}, stats: {},
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(),
     conns: new Map(), lastGong: 0, dirty: false, duel: null, challenges: new Map(),
   };
 }
@@ -121,9 +126,11 @@ function parseRoom(code: string, json: string): Room {
   const room: Room = { ...newRoom(code), ...data, code };
   // Realms saved before the lamps and the mood well existed have neither.
   room.lamps = Array.from({ length: LAMP_COUNT }, (_, i) => !!room.lamps?.[i]);
-  room.mood ??= {};
   room.felled ??= {};
-  room.stats ??= {};
+  room.xp = byName(room.xp);
+  room.mood = byName(room.mood);
+  room.stats = byName(room.stats);
+  for (const card of room.cards) card.votes = byName(card.votes);
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
   room.heroes ??= [];
   // Realms saved before mustering existed have no groups; repair any group whose lead has gone.
@@ -135,7 +142,24 @@ function parseRoom(code: string, json: string): Room {
   return room;
 }
 
-/** Writes a realm to disk now. Synchronous, so a shutdown flush can never race an earlier write. */
+/**
+ * Puts one file in the place of another. On Windows that fails for a moment while something else (a virus scanner,
+ * a backup) has the old one open, so it is tried a few times.
+ */
+function replaceFile(from: string, to: string) {
+  for (let left = 10; ; left--) {
+    try { return fs.renameSync(from, to); } catch (err) {
+      if (!left || !['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+}
+
+/**
+ * Writes a realm to disk now. Synchronous, so a shutdown flush can never race an earlier write. The save is written
+ * beside the old one and then takes its place, so a crash midway leaves the old one whole. No realm code has a dot
+ * in it, so a temporary file left behind is never read as a realm; the next save writes over it.
+ */
 function writeRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = undefined;
@@ -143,8 +167,12 @@ function writeRoom(room: Room) {
   room.dirty = false;
   try {
     fs.mkdirSync(DATA, { recursive: true });
-    fs.writeFileSync(roomFile(room.code), JSON.stringify(data));
+    const file = roomFile(room.code), temp = `${file}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify(data), { flush: true });
+    replaceFile(temp, file);
   } catch (err) {
+    // The next sweep of realms with changes tries again.
+    room.dirty = true;
     console.error(`could not save realm ${room.code}`, err);
   }
 }
@@ -367,7 +395,7 @@ function group(room: Room, card: Card, into: Card) {
       const to = (lead.votes[name] ??= zero());
       for (const k of COINS) to[k] += v[k];
     }
-    c.votes = {};
+    c.votes = byName();
     c.parentId = lead.id;
     delete c.title;
   }
@@ -543,7 +571,7 @@ function handle(conn: Conn, msg: ClientMsg) {
     case 'addCard': {
       const text = clean(msg.text, MAX_TEXT);
       if (room.phase !== 'gather' || !KINDS.includes(msg.kind) || !text || room.cards.length >= MAX_CARDS) return;
-      room.cards.push({ id: uid(), kind: msg.kind, text, author: conn.name, votes: {}, created: Date.now(), cheers: 0 });
+      room.cards.push({ id: uid(), kind: msg.kind, text, author: conn.name, votes: byName(), created: Date.now(), cheers: 0 });
       if (room.cards.filter((c) => c.author === conn.name).length <= 8) addXp(room, conn.name, 10);
       fxAll(room, { k: 'card', kind: msg.kind });
       break;
