@@ -187,3 +187,9 @@ test('fifteen named heroes round the boss can all be read, whoever is looking', 
     at.forEach((p, i) => at.slice(0, i).forEach((q) => assert.ok(Math.abs(p.x - q.x) >= (p.w + q.w) / 2 || Math.abs(p.y - q.y) >= p.h, `${names[me]} sees ${p.n} over ${q.n}`)));
   }
 });
+
+test('an action stays with its card when that card is grouped under another afterwards', () => {
+  // Pledged against "slow" in the arena; then the party stepped back and grouped it under "flaky".
+  const out = lines(room({ cards: [card('a', 'flaky'), card('b', 'slow', { parentId: 'a' })], actions: [action('1', 'buy a build server', 'Dev', 'b')] }));
+  assert.deepEqual(out, ['- **flaky** (0 points)', '  - slow', '  - Action: buy a build server — Dev', '- [ ] buy a build server — Dev']);
+});
