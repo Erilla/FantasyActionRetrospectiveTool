@@ -19,6 +19,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const DATA = process.env.DATA_DIR ?? path.join(ROOT, 'data');
 const MAX_CARDS = 300;
+/** Paid to whoever pledges a quest, and taken back if it is removed. */
+const PLEDGE_XP = 5;
 
 interface Card {
   id: string;
@@ -204,10 +206,13 @@ function writeRoom(room: Room) {
 
 let stopping = false;
 
+/**
+ * Saves a realm within a second. A save already on its way takes this change with it and is never put off, or a
+ * realm that is never still would not be saved at all.
+ */
 function saveRoom(room: Room) {
-  if (stopping) return;
-  clearTimeout(room.saveTimer);
-  room.saveTimer = setTimeout(() => writeRoom(room), 500);
+  if (stopping || room.saveTimer) return;
+  room.saveTimer = setTimeout(() => writeRoom(room), 1000);
 }
 
 // ---------- views ----------
@@ -360,6 +365,13 @@ function addXp(room: Room, name: string, amount: number) {
   const after = levelOf(room.xp[name]);
   if (after > before) fxAll(room, { k: 'levelUp', name, level: after });
 }
+/** Takes back what ticking a quest paid. */
+function unpay(room: Room, a: Action) {
+  // One ticked before payments were noted down: its owner's is known, but not who else was here.
+  const { names, xp } = a.paid ?? { names: a.owner in room.xp ? [a.owner] : [], xp: 50 };
+  for (const name of names) addXp(room, name, -xp);
+  delete a.paid;
+}
 const xpToAllOnline = (room: Room, amount: number) => {
   for (const name of new Set([...room.conns.values()].map((c) => c.name))) addXp(room, name, amount);
 };
@@ -412,6 +424,8 @@ function setPhase(room: Room, phase: Phase) {
       .sort((a, b) => scoreOf(b) - scoreOf(a) || a.created - b.created)
       .map((c) => c.id);
     room.topicIndex = 0;
+    // The coins may have changed too: let the strength of every living monster be measured again.
+    for (const c of room.cards) if (!c.slain) { delete c.maxHp; delete c.hp; }
   }
   room.phase = phase;
   if (phase === 'adventure') prepareTopic(room);
@@ -785,7 +799,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       }
       if (room.actions.length >= MAX_CARDS) return tell(conn, 'The quest log is full.');
       room.actions.push({ id: uid(), text, owner, by: conn.name, cardId: card?.id ?? null, done: false });
-      addXp(room, conn.name, 5);
+      addXp(room, conn.name, PLEDGE_XP);
       fxAll(room, { k: 'quest' });
       // Nor is accepting a topic in its own words, or picking an owner who plays here.
       whisper(room, conn, card && [card.text, card.title].includes(text) ? '' : msg.text, owner in room.xp ? '' : msg.owner);
@@ -805,16 +819,10 @@ function handle(conn: Conn, msg: ClientMsg) {
       const a = room.actions.find((x) => x.id === msg.id);
       if (!a) return;
       a.done = !a.done;
-      const owned = a.owner in room.xp;
       if (a.done) {
-        a.paid = owned ? { names: [a.owner], xp: 50 } : { names: [...new Set([...room.conns.values()].map((c) => c.name))], xp: 15 };
+        a.paid = a.owner in room.xp ? { names: [a.owner], xp: 50 } : { names: [...new Set([...room.conns.values()].map((c) => c.name))], xp: 15 };
         for (const name of a.paid.names) addXp(room, name, a.paid.xp);
-      } else {
-        // One ticked before payments were noted down: its owner's is known, but not who else was here.
-        const { names, xp } = a.paid ?? { names: owned ? [a.owner] : [], xp: 50 };
-        for (const name of names) addXp(room, name, -xp);
-        delete a.paid;
-      }
+      } else unpay(room, a);
       if (a.done) fxAll(room, { k: 'questDone', owner: a.owner });
       break;
     }
@@ -822,6 +830,9 @@ function handle(conn: Conn, msg: ClientMsg) {
       const a = room.actions.find((x) => x.id === msg.id);
       if (!a || !canRemove(room, conn, a)) return;
       room.actions = room.actions.filter((x) => x !== a);
+      // It takes with it all the XP it brought, or pledging and removing quests would be a way to earn it.
+      if (a.by in room.xp) addXp(room, a.by, -PLEDGE_XP);
+      if (a.done) unpay(room, a);
       // A proposal whose quest is gone again is no longer accepted.
       const card = room.cards.find((c) => c.id === a.cardId);
       if (card?.accepted && !room.actions.some((x) => x.cardId === card.id)) delete card.accepted;
