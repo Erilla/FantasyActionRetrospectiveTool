@@ -788,6 +788,9 @@ function handle(conn: Conn, msg: ClientMsg) {
       const a = room.actions.find((x) => x.id === msg.id);
       if (!a || !canRemove(room, conn, a)) return;
       room.actions = room.actions.filter((x) => x !== a);
+      // A proposal whose quest is gone again is no longer accepted.
+      const card = room.cards.find((c) => c.id === a.cardId);
+      if (card?.accepted && !room.actions.some((x) => x.cardId === card.id)) delete card.accepted;
       break;
     }
     case 'setClass':
