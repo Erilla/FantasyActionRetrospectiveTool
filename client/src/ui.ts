@@ -222,21 +222,22 @@ function trimmed(address: string, before: string): string {
 
 /**
  * A player's text as one line of Markdown that reads as they typed it: whatever would format it, or turn its line
- * into a heading or a list, is escaped. Web addresses go in angle brackets instead. GitHub links a bare address with
- * any backslash in it, and other readers format a bare one, but between angle brackets all of them take it as it is.
+ * into a heading or a list, is escaped. A web address that needs that goes in angle brackets instead. GitHub links a bare
+ * address with any backslash in it, and other readers format a bare one, but between angle brackets all take it as it is.
  */
 function md(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim();
   let out = '', before = '', at = 0;
   for (const m of line.matchAll(ADDRESS)) {
-    const bare = /^www/i.test(m[0]);
-    // Without its http:// it cannot go in angle brackets, so it only gets one where an escape would end up in the link.
-    if (bare && escaped(m[0]) === m[0] && !/\S/.test(line[m.index + m[0].length] ?? '')) continue;
-    const address = trimmed(m[0], before + line.slice(at, m.index));
     const plain = line.slice(at, m.index);
+    const address = trimmed(m[0], before + plain);
+    // Most addresses are easier to read without the brackets. GitHub links everything up to the next space, but leaves
+    // out punctuation like this at the end.
+    const run = /^\S+/.exec(line.slice(m.index))![0];
+    if (escaped(run) === run && /^[.,:;!?'")]*$/.test(run.slice(address.length))) continue;
     before += plain;
     // Some readers turn &copy; into a sign even here, and a backslash would not stop them.
-    out += `${escaped(plain)}<${bare ? 'http://' : ''}${address.replace(/&(#?\w+);/g, '&$1%3B')}>`;
+    out += `${escaped(plain)}<${/^www/i.test(address) ? 'http://' : ''}${address.replace(/&(#?\w+);/g, '&$1%3B')}>`;
     at = m.index + address.length;
   }
   return (out + escaped(line.slice(at)))
