@@ -90,6 +90,15 @@ test('group names and award winners cannot break the export either', () => {
   assert.deepEqual(out.split('\n').filter((l) => l.startsWith('#')).length, 6, out);
 });
 
+test('heroes who tie for an award share it', () => {
+  const out = chronicle(room({ stats: {
+    Cy: { beers: 2, trees: 1, distance: 1604 }, Ada: { beers: 2, trees: 1, distance: 1600 }, Bo: { beers: 1, trees: 1, gongs: 3 },
+  } }));
+  for (const line of ['**Thirstiest Hero:** Ada and Cy, 2 beers each', '**Lumberjack:** Ada, Bo and Cy, 1 tree each', '**Bell Ringer:** Bo, 3 gongs', '**Wanderer:** Ada and Cy, 100 m each']) {
+    assert.ok(out.includes(`\n- ${line}\n`), `${line} in:\n${out}`);
+  }
+});
+
 test('a hero sent to a spot gets there, however slowly the page draws', () => {
   // From the square to the Treasure Trove. The game never counts a frame as longer than a twentieth of a second.
   for (const fps of [20, 25, 30, 45, 60, 144, 240]) {

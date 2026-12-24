@@ -462,7 +462,7 @@ function renderPanel(room: RoomView) {
         h('button', { onclick: download }, 'Download .md'),
         h('span', { class: 'dim' }, 'A plain retrospective: cards, votes, actions, mood and Tavern Tales.')),
       won.length ? h('div', { class: 'awards' }, h('h3', {}, 'Tavern Tales'),
-        h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, a.who), h('span', { class: 'dim' }, a.text))))) : '',
+        h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, listed(a.who)), h('span', { class: 'dim' }, a.text))))) : '',
       statTable(room, numbers),
       h('pre', { class: 'chronicle' }, md));
     const table = listEl.querySelector('.stats table');
@@ -527,14 +527,18 @@ const AWARDS: { key: StatKey; title: string; unit: (n: number) => string }[] = [
 /** A tile of the map is a metre. */
 const metres = (px: number) => (px >= 16_000 ? `${(px / 16_000).toFixed(1)} km` : `${Math.round(px / 16)} m`);
 
-/** The hero with the highest number for each award (ties go to the first alphabetically). */
+/** "Ada", "Ada and Bo", "Ada, Bo and Cy". */
+const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+
+/** Who has the highest number for each award. Heroes whose numbers read the same share it. */
 export function awards(room: RoomView) {
   const heroes = Object.keys(room.stats).sort();
   return AWARDS.flatMap((a) => {
-    let who = '', n = 0;
-    for (const h of heroes) { const v = room.stats[h][a.key] ?? 0; if (v > n) { who = h; n = v; } }
-    if (a.key === 'distance' && n < 16) return [];
-    return n > 0 ? [{ title: a.title, who, text: a.unit(Math.round(n)) }] : [];
+    const n = Math.max(0, ...heroes.map((h) => room.stats[h][a.key] ?? 0));
+    if (n <= 0 || (a.key === 'distance' && n < 16)) return [];
+    const text = a.unit(Math.round(n));
+    const who = heroes.filter((h) => a.unit(Math.round(room.stats[h][a.key] ?? 0)) === text);
+    return [{ title: a.title, who, text: who.length > 1 ? `${text} each` : text }];
   });
 }
 
@@ -568,7 +572,7 @@ export function chronicle(room: RoomView): string {
   const won = awards(room);
   if (won.length) {
     out.push('', '## Tavern Tales', '');
-    for (const a of won) out.push(`- **${a.title}:** ${md(a.who)}, ${a.text}`);
+    for (const a of won) out.push(`- **${a.title}:** ${listed(a.who.map(md))}, ${a.text}`);
   }
   return out.join('\n') + '\n';
 }
