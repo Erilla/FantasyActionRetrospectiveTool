@@ -120,14 +120,13 @@ test('the Game Master can hand the staff to a hero who is here; nobody else can'
   const gm = await found(t, server, 'HAND', 'Aldric');
   const brynn = await join(t, server, 'HAND', 'Brynn');
   const cora = await join(t, server, 'HAND', 'Cora');
-  const id = (name: string) => gm.view.players.find((p) => p.name === name)!.id;
   // A stand-in takes over while the Game Master is away, then gives the staff back.
   await leaves(gm, brynn);
   brynn.send({ t: 'claimGm' });
   await brynn.sees('the staff', (v) => v.gm === 'Brynn');
   const back = await join(t, server, 'HAND', 'Aldric', gm.token);
   const aldric = back.view.you.id;
-  cora.send({ t: 'giveGm', to: id('Cora') });
+  cora.send({ t: 'giveGm', to: cora.view.you.id });
   back.send({ t: 'giveGm', to: aldric });
   brynn.send({ t: 'giveGm', to: 9999 });
   await brynn.settle(back, cora);
