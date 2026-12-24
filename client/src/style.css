@@ -75,6 +75,11 @@ button.x { padding: 4px 7px; }
 #hud-top > * { pointer-events: auto; width: min(560px, 100%); }
 #hud-bl { bottom: 10px; left: 10px; width: 236px; }
 #gm { bottom: 10px; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 380px; align-items: center; }
+#gm .label { font-size: 7px; }
+#gm.rows { display: grid; gap: 0; }
+#gm.rows .label { width: 38px; }
+#gm.rows .row { gap: 6px; }
+#gm.rows .row + .row { margin-top: 9px; border-top: 2px dashed #d9b877; padding-top: 9px; }
 #prompt { bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 9px; padding: 11px 15px; background: var(--panel); }
 #prompt:active { transform: translateX(-50%) translateY(2px); }
 

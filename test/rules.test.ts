@@ -193,6 +193,38 @@ test('a pack that loses a monster is measured again', { timeout: 30_000 }, async
   assert.equal(gm.card('flaky tests').maxHp, 40);
 });
 
+test('only the Game Master can slay a monster at once, only the one in front, and it earns nobody an award', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'SLAY', 'Aldric');
+  const brynn = await join(t, server, 'SLAY', 'Brynn');
+  await gm.addCard('monster', 'front');
+  await gm.addCard('monster', 'behind');
+  await gm.addCard('quest', 'a quest');
+  const [front, behind, quest] = ['front', 'behind', 'a quest'].map((text) => gm.card(text).id);
+  await moveTo('vote', gm, brynn);
+  gm.send({ t: 'slay', id: front });
+  await gm.settle(brynn);
+  assert.ok(!gm.card('front').slain, 'not before the adventure');
+  await moveTo('adventure', gm, brynn);
+  brynn.send({ t: 'slay', id: front });
+  gm.send({ t: 'slay', id: behind });
+  await gm.settle(brynn);
+  assert.ok(!gm.card('front').slain && !gm.card('behind').slain);
+  const xp = brynn.view.players.map((p) => p.xp);
+  gm.send({ t: 'slay', id: front });
+  gm.send({ t: 'slay', id: front });
+  await brynn.sees('it slain', (v) => v.cards.some((c) => c.id === front && c.slain && c.hp === 0));
+  await gm.settle(brynn);
+  assert.deepEqual(brynn.view.players.map((p) => p.xp), xp.map((n) => n + 20), 'everyone is paid once, as for any monster');
+  for (const s of Object.values(gm.view.stats)) assert.ok(!s.kills && !s.monsterDmg && !s.bigHit);
+  gm.send({ t: 'topic', d: 1 });
+  gm.send({ t: 'topic', d: 1 });
+  await gm.sees('the quest', (v) => v.topicId === quest);
+  gm.send({ t: 'slay', id: quest });
+  await gm.settle();
+  assert.ok(!gm.card('a quest').slain);
+});
+
 test('a living monster brings a slain one back, whichever is dragged; slain ones alone stay down', { timeout: 30_000 }, async (t) => {
   const server = await startServer(t);
   const gm = await found(t, server, 'REVIVE', 'Aldric');

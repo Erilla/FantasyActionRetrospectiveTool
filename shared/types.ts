@@ -218,6 +218,8 @@ export type ClientMsg =
   | { t: 'phase'; phase: Phase }
   | { t: 'topic'; d: 1 | -1 }
   | { t: 'attack' }
+  /** The Game Master slays monster `id`, the topic in front, at once to move on. */
+  | { t: 'slay'; id: string }
   | { t: 'addAction'; text: string; owner: string; cardId: string | null }
   | { t: 'toggleAction'; id: string }
   | { t: 'delAction'; id: string }

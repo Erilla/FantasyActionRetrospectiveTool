@@ -741,6 +741,13 @@ function handle(conn: Conn, msg: ClientMsg) {
       room.topicIndex = Math.max(0, Math.min(room.topicOrder.length - 1, room.topicIndex + (msg.d === 1 ? 1 : -1)));
       prepareTopic(room);
       break;
+    case 'slay': {
+      const card = topicCard(room);
+      if (!isGm || room.phase !== 'adventure' || card?.id !== msg.id || card.kind !== 'monster' || card.slain) return;
+      // Nobody struck it, so it counts towards no award.
+      slay(room, card);
+      break;
+    }
     case 'attack': {
       const card = topicCard(room);
       const now = Date.now();
