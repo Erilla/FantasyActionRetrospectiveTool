@@ -351,7 +351,6 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const naming = grouped && editing?.id === card.id && editing.naming ? editing : null;
   if (room.phase === 'gather') {
     if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: steady(() => G.send({ t: 'delCard', id: card.id })) }, 'Burn')].filter((k): k is HTMLElement => !!k));
-    else side.append(h('span', { class: 'tag veiled', title: 'Someone else\'s card: shown in full at the muster' }, 'Not yet revealed'));
   } else if (room.phase === 'muster') {
     const edit = !grouped && card.mine && editButton(card);
     if (edit) side.append(edit);
