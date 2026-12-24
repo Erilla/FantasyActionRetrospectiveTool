@@ -111,6 +111,7 @@ test('controls used at the wrong time, by the wrong hero or on the wrong thing d
   await gm.addCard('treasure', 'Gold');
   await brynn.addCard('monster', 'Gone');
   await brynn.addCard('monster', 'Hers');
+  await gm.sees('all five cards', (v) => v.cards.length === 5);
   const id = (text: string) => gm.card(text).id;
   const gone = id('Gone');
   /** Sends messages that must change nothing about the retro. */
@@ -196,6 +197,8 @@ test('no message, however broken, stops the server, harms the save or reaches an
   const calm = await found(t, server, 'CALM', 'Cora');
   await calm.addCard('monster', 'Undisturbed');
   await calm.settle();
+  // That emote is tallied, and the tally is told up to three seconds later: let it come before counting.
+  await calm.sees('the emote counted', (v) => v.stats.Cora?.emotes === 1);
   const heard = calm.states.length;
   await gm.addCard('monster', 'Real');
 
@@ -239,6 +242,7 @@ test('an oversized message costs only its sender the connection', { timeout: 30_
   const server = await startServer(t);
   const gm = await found(t, server, 'HUGE', 'Aldric');
   const brynn = await join(t, server, 'HUGE', 'Brynn');
+  await gm.sees('Brynn', (v) => v.players.length === 2);
   raw(brynn, { t: 'addCard', kind: 'monster', text: 'x'.repeat(200_000) });
   assert.equal(await brynn.closed, 1009);
   await gm.sees('Brynn gone', (v) => v.players.length === 1);

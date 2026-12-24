@@ -240,6 +240,7 @@ test('only the Game Master can slay a monster at once, only the one in front, an
   await moveTo('adventure', gm, brynn);
   brynn.send({ t: 'slay', id: front });
   gm.send({ t: 'slay', id: behind });
+  await brynn.settle(gm);
   await gm.settle(brynn);
   assert.ok(!gm.card('front').slain && !gm.card('behind').slain);
   const xp = brynn.view.players.map((p) => p.xp);

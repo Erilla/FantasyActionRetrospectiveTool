@@ -49,6 +49,7 @@ test('glitch text in any box makes whoever typed it a cultist, for everyone, onc
   await moveTo('muster', gm, brynn);
   await stays('text that comes too late', { t: 'addCard', kind: 'monster', text: glitch('Late') });
   gm.send({ t: 'group', id: two, into: one });
+  await edda.sees('the pack', (v) => v.cards.some((c) => c.id === two && c.parentId === one));
   await turns('a group name', edda, { t: 'nameGroup', id: one, name: glitch('Builds') });
   const title = gm.view.cards.find((c) => c.id === one)!.title!;
   await stays('leaving a glitched group name as it was', { t: 'nameGroup', id: one, name: title });
@@ -68,6 +69,7 @@ test('a cultist stays one, whatever class they ask for, and it is news only once
   const gm = await found(t, first, 'LOOKS', 'Aldric');
   const brynn = await join(t, first, 'LOOKS', 'Brynn');
   await brynn.addCard('monster', 'Plain');
+  await gm.sees('Brynn', (v) => v.players.some((p) => p.name === 'Brynn'));
   const before = gm.view.players.find((p) => p.name === 'Brynn')!;
   brynn.send({ t: 'editCard', id: brynn.card('Plain').id, text: glitch('Odd') });
   await gm.sees('the cultist', () => isCultist(gm, 'Brynn') === true);
@@ -99,6 +101,7 @@ test('a glitched name makes a cultist who stays one, and cannot be used to pass 
   const first = await startServer(t, dataDir);
   const gm = await found(t, first, 'NAMED', 'Aldric');
   assert.equal(await refused(t, first, 'NAMED', glitch('Aldric')), 'name');
+  await gm.settle();
   assert.equal(whispers(gm).length, 0, 'a name that was refused does nothing');
 
   const typed = glitch('Morwen the Quiet');
