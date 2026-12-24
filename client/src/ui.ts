@@ -919,9 +919,10 @@ export function init() {
     if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); } else closePanel();
   });
   addEventListener('pointerdown', applyMusic, { once: true });
-  $('hud').addEventListener('pointerdown', () => { holding.press = true; }, true);
+  // Only the main button: the right one opens a menu, and its release may never be heard of.
+  $('hud').addEventListener('pointerdown', (e) => { if (e.button === 0) holding.press = true; }, true);
   $('hud').addEventListener('dragstart', () => { holding.drag = true; }, true);
-  for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => letGo('press'));
+  for (const e of ['pointerup', 'pointercancel', 'contextmenu', 'blur']) addEventListener(e, () => letGo('press'));
   for (const e of ['dragend', 'blur']) addEventListener(e, () => letGo('drag'));
   setInterval(tickDuel, 250);
 }
