@@ -63,7 +63,7 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; hin
   quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
 const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Walk to each place and add cards: what went well at the Treasure Trove (north-west), what went badly at the Monster Lair (north-east), what to start doing at the Quest Board (south). Cards are anonymous, and others\' are dimmed until the muster. The bar and the Proving Grounds open after the gather, the arena for the adventure.' },
+  gather: { name: 'Gather', hint: 'Walk to each place and add cards: what went well at the Treasure Trove (north-west), what went badly at the Monster Lair (north-east), what to start doing at the Quest Board (south). Cards are anonymous; others\' are dimmed until the muster. The bar and the Proving Grounds open then, the arena for the adventure.' },
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies. The arena is half built: it opens for the adventure.' },
   vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold (worth 5), 3 silver (2 each), 5 copper (1 each). Click a coin you spent to take it back. Nobody sees who spent what. The arena opens for the adventure.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
