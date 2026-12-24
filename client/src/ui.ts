@@ -88,6 +88,8 @@ export function groupsOf(cards: CardView[]): Group[] {
 export const groupOf = (room: RoomView, lead: CardView) => groupsOf(room.cards).find((g) => g.lead.id === lead.id)!;
 /** Every card's text in a group; the lead's own text is left out when it already stands as the title. */
 export const memberTexts = (g: Group) => [...(g.lead.title ? [g.lead] : []), ...g.members].map((c) => c.text ?? '');
+/** The quests pledged at a topic, wherever in its group they were pledged: cards can be grouped after stepping back. */
+const pledgedAt = (room: RoomView, g: Group) => room.actions.filter((a) => a.cardId === g.lead.id || g.members.some((m) => m.id === a.cardId));
 const groupLabel = (g: Group) => `${GROUP_NAME[g.lead.kind]} of ${g.members.length + 1}`;
 
 type PanelId = CardKind | 'chronicle' | 'log' | 'well';
@@ -551,7 +553,7 @@ export function chronicle(room: RoomView): string {
       const pts = showVotes ? ` (${score} ${score === 1 ? 'point' : 'points'})` : '';
       out.push(`- ${g.members.length ? `**${md(g.title)}**` : md(g.lead.text ?? '')}${pts}`);
       if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${md(t)}`);
-      for (const a of room.actions.filter((x) => x.cardId === g.lead.id)) out.push(`  - Action: ${md(a.text)}${ownerSuffix(md(a.owner))}${a.done ? ' (done)' : ''}`);
+      for (const a of pledgedAt(room, g)) out.push(`  - Action: ${md(a.text)}${ownerSuffix(md(a.owner))}${a.done ? ' (done)' : ''}`);
     }
   }
   out.push('', '## Actions', '');
@@ -734,7 +736,7 @@ function renderTopic(room: RoomView) {
     topicDyn = { bar, status, linked, owner, form };
   }
   const d = topicDyn;
-  const pledged = room.actions.filter((a) => a.cardId === card.id);
+  const pledged = pledgedAt(room, group);
   if (card.kind === 'monster') {
     d.bar!.style.width = `${card.maxHp ? Math.round(((card.hp ?? 0) / card.maxHp) * 100) : 0}%`;
     d.status.textContent = card.slain ? 'Slain! The party earned 20 XP each.' : group.members.length ? 'A whole pack! Talk them through and strike it down (SPACE).' : 'Talk it through and strike it down (SPACE).';
