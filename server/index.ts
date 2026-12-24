@@ -381,6 +381,8 @@ function setPhase(room: Room, phase: Phase) {
   const from = room.phase;
   if (from === phase) return;
   if (from === 'gather') payOnce(room, 'card', room.bonuses.wrote, CARD_BONUS);
+  // Before the adventure the cards can still change, so the topics are drawn up again when it next begins.
+  if (PHASES.indexOf(phase) < PHASES.indexOf('adventure')) { room.topicOrder = []; room.topicIndex = 0; }
   // Only stepping back from the chronicle returns to the topics as they were.
   if (phase === 'adventure' && (from !== 'chronicle' || room.topicOrder.length === 0)) {
     // The whole party is paid, voters or not: who voted, and with how much, stays secret.

@@ -172,3 +172,17 @@ test('a pack that loses a monster is measured again', { timeout: 30_000 }, async
   await moveTo('adventure', gm);
   assert.equal(gm.card('flaky tests').maxHp, 40);
 });
+
+test('cards changed after stepping back are faced as they now are, even if the chronicle comes before the adventure', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'TOPICS', 'Aldric');
+  await gm.addCard('monster', 'old');
+  for (const phase of ['adventure', 'chronicle', 'gather'] as const) await moveTo(phase, gm);
+  gm.send({ t: 'delCard', id: gm.card('old').id });
+  await gm.addCard('monster', 'new');
+  // Straight past the adventure, and then back into it.
+  await moveTo('chronicle', gm);
+  await moveTo('adventure', gm);
+  assert.deepEqual(gm.view.topicOrder, [gm.card('new').id]);
+  assert.equal(gm.view.topicId, gm.card('new').id);
+});
