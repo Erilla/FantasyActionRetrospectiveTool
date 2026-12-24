@@ -4,7 +4,7 @@ import {
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
 import { clean, fit, size } from '../../shared/text';
-import { drafts } from './drafts';
+import { draftKey, drafts } from './drafts';
 import { local } from './store';
 import { G } from './state';
 import { applyMusic, settings, sfx, toggle } from './audio';
@@ -100,12 +100,18 @@ let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
 let topicDyn: { card: string; bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement; toggle: HTMLElement; accepting: boolean } | null = null;
 
-export function toast(msg: string) {
+export function toast(msg: string, seconds = 3.2) {
   // Said again while it still shows, it starts over and doesn't pile up.
   for (const old of $('toasts').children) if (old.textContent === msg) old.remove();
-  const el = h('div', { class: 'toast' }, msg);
+  const el = h('div', { class: 'toast', style: `animation-duration:${seconds}s` }, msg);
   $('toasts').append(el);
-  setTimeout(() => el.remove(), 3300);
+  setTimeout(() => el.remove(), seconds * 1000 + 100);
+}
+
+/** Copies text and says so. Over plain http a browser offers no clipboard at all, which counts as a failed copy. */
+async function copy(text: string, done: string, failed: string) {
+  try { await navigator.clipboard.writeText(text); } catch { return toast(failed); }
+  toast(done);
 }
 
 type Foe = { id: number; name: string } | null;
@@ -159,8 +165,9 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
 
 // ---------- panels ----------
 
+/** Whatever is half written in the panel has been kept as it was typed, and is there again when its board is. */
 export function closePanel() {
-  editing = null;
+  editing.clear();
   open = null;
   listEl = cardForm = null;
   $('panel').hidden = true;
@@ -263,6 +270,7 @@ export function followZone(zone: Zone | null) {
 export function openPanel(id: PanelId, focus = true) {
   const room = G.room;
   if (!room) return;
+  drafts.tidy(room);
   open = id;
   const panel = $('panel');
   const head = id === 'chronicle' ? { title: 'The Chronicle', q: `Realm ${room.code}` }
@@ -280,10 +288,14 @@ export function openPanel(id: PanelId, focus = true) {
   if (id !== 'chronicle' && id !== 'log' && id !== 'well') {
     const area = h('textarea', { placeholder: KIND[id].hint, 'aria-label': KIND[id].q });
     limitBox(area, MAX_TEXT);
+    const key = draftKey.card(id);
+    area.value = drafts.get(key)?.text ?? '';
+    keepTyped(area, key, () => !!area.value.trim());
     const submit = () => {
       if (!clean(area.value, MAX_TEXT)) return;
       if (!G.send({ t: 'addCard', kind: id, text: area.value })) return;
       area.value = '';
+      drafts.set(key, null);
       area.focus();
     };
     area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
@@ -298,57 +310,73 @@ export function openPanel(id: PanelId, focus = true) {
   if (focus && cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
 }
 
-/** Your own card being reworded in the open panel, or the group it leads being named. The box is kept across re-renders so typing survives others' updates. */
-let editing: { id: string; naming: boolean; box: (HTMLTextAreaElement | HTMLInputElement) & { save?: () => void } } | null = null;
+/** Keeps what is typed in a box as a draft for as long as `worth` says it is worth keeping. */
+function keepTyped(box: HTMLInputElement | HTMLTextAreaElement, key: string, worth: () => boolean) {
+  const keep = () => drafts.set(key, worth() ? { text: box.value, owner: '' } : null);
+  box.addEventListener('input', keep);
+  box.addEventListener('compositionend', keep);
+}
+
+/** A box open in the panel: your own card being reworded, or the group a card leads being named. */
+interface Editing { id: string; naming: boolean; box: HTMLTextAreaElement | HTMLInputElement; save: () => void; stop: () => void }
+/** The boxes open now, under the key of their draft. They are kept across re-renders so typing survives others' updates. */
+const editing = new Map<string, Editing>();
+const editKey = (id: string, naming: boolean) => (naming ? draftKey.name : draftKey.text)(id);
+const isEdited = (id: string) => editing.has(editKey(id, false)) || editing.has(editKey(id, true));
 const canEdit = (room: RoomView, card: CardView) => card.mine && (room.phase === 'gather' || room.phase === 'muster');
 
-function startEdit(card: CardView) {
-  const box = h('textarea', { class: 'edit', rows: 2, 'aria-label': 'Edit card' });
-  box.value = card.text ?? '';
-  limitBox(box, MAX_TEXT);
-  edit({ id: card.id, naming: false, box }, () => {
-    const text = clean(box.value, MAX_TEXT);
-    return !text || text === card.text || G.send({ t: 'editCard', id: card.id, text: fit(box.value, MAX_TEXT) });
-  });
-}
-/** Asks for a group's name in place of its title. An empty one goes back to the first card's text. */
-function startNaming(card: CardView) {
-  const box = h('input', { class: 'edit', placeholder: `Name this ${GROUP_NAME[card.kind]}, or leave empty to use its first card`, 'aria-label': `Name of this ${GROUP_NAME[card.kind]}` });
-  box.value = card.title ?? '';
-  limitBox(box, MAX_GROUP_NAME);
-  edit({ id: card.id, naming: true, box }, () => box.value === (card.title ?? '') || G.send({ t: 'nameGroup', id: card.id, name: fit(box.value, MAX_GROUP_NAME) }));
-}
-/** Opens an edit box. `send` says whether what it holds went; if not, the box stays open with it. */
-function edit(what: NonNullable<typeof editing>, send: () => boolean) {
-  editing = what;
-  const box = what.box;
-  const save = () => { if (send()) stopEdit(); };
+/** Makes the box, with what was left unsaved in it if anything was. Rendering the panel puts it in its place. */
+function openEdit(card: CardView, naming: boolean): Editing {
+  const key = editKey(card.id, naming);
+  const was = (naming ? card.title : card.text) ?? '';
+  const max = naming ? MAX_GROUP_NAME : MAX_TEXT;
+  // An empty group name goes back to the first card's text.
+  const box = naming
+    ? h('input', { class: 'edit', placeholder: `Name this ${GROUP_NAME[card.kind]}, or leave empty to use its first card`, 'aria-label': `Name of this ${GROUP_NAME[card.kind]}` })
+    : h('textarea', { class: 'edit', rows: 2, 'aria-label': 'Edit card' });
+  box.value = drafts.get(key)?.text ?? was;
+  limitBox(box, max);
+  const changed = () => (naming ? box.value !== was : !!clean(box.value, max) && clean(box.value, max) !== was);
+  keepTyped(box, key, changed);
+  const stop = () => {
+    drafts.set(key, null);
+    editing.delete(key);
+    if (G.room) renderPanel(G.room);
+  };
+  /** If it could not be sent, the box stays open with it. */
+  const save = () => {
+    const text = fit(box.value, max);
+    if (!changed() || G.send(naming ? { t: 'nameGroup', id: card.id, name: text } : { t: 'editCard', id: card.id, text })) stop();
+  };
   (box as HTMLElement).addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); }
     // Escape cancels the edit only; it must not reach the window handler that closes the panel.
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopEdit(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(); }
   });
-  box.save = save;
+  const made = { id: card.id, naming, box, save, stop };
+  editing.set(key, made);
+  return made;
+}
+function startEdit(card: CardView, naming: boolean) {
+  // Another box left as it was makes way; one with something unsaved stays open.
+  for (const key of editing.keys()) if (!drafts.get(key)) editing.delete(key);
+  const { box } = openEdit(card, naming);
   if (G.room) renderPanel(G.room);
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
 }
-function stopEdit() {
-  editing = null;
-  if (G.room) renderPanel(G.room);
-}
 /** A card's text, or the edit box with Save and Cancel when it is being reworded. */
 function cardText(card: CardView, content: Node | string | null) {
-  if (editing?.id !== card.id || editing.naming) return h('span', { class: 't' }, content);
-  return editBox(editing.box);
+  const open = editing.get(draftKey.text(card.id));
+  return open ? editBox(open) : h('span', { class: 't' }, content);
 }
-const editBox = (box: NonNullable<typeof editing>['box']) =>
-  h('span', { class: 't editing' }, box,
+const editBox = (e: Editing) =>
+  h('span', { class: 't editing' }, e.box,
     h('span', { class: 'row' },
-      h('button', { class: 'mini primary', onclick: () => box.save?.() }, 'Save'),
-      h('button', { class: 'mini', onclick: () => stopEdit() }, 'Cancel')));
+      h('button', { class: 'mini primary', onclick: () => e.save() }, 'Save'),
+      h('button', { class: 'mini', onclick: () => e.stop() }, 'Cancel')));
 /** The Edit button for one of your own cards (none while it is already being edited). */
-const editButton = (card: CardView): Kid => editing?.id !== card.id && h('button', { class: 'mini', title: 'Reword your card', onclick: () => startEdit(card) }, 'Edit');
+const editButton = (card: CardView): Kid => !isEdited(card.id) && h('button', { class: 'mini', title: 'Reword your card', onclick: () => startEdit(card, false) }, 'Edit');
 
 /** The card being dragged (or picked by a click) to muster it into another. */
 let moving: string | null = null;
@@ -382,7 +410,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const card = group.lead;
   const side = h('div', { class: 'side' });
   const grouped = group.members.length > 0;
-  const naming = grouped && editing?.id === card.id && editing.naming ? editing : null;
+  const naming = grouped && editing.get(draftKey.name(card.id));
   if (room.phase === 'gather') {
     if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: steady(() => G.send({ t: 'delCard', id: card.id })) }, 'Burn')].filter((k): k is HTMLElement => !!k));
   } else if (room.phase === 'muster') {
@@ -391,7 +419,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     if (grouped) {
       if (!naming) side.append(h('button', {
         class: 'mini', title: `Give this ${GROUP_NAME[card.kind]} a name`,
-        onclick: () => startNaming(card),
+        onclick: () => startEdit(card, true),
       }, 'Name'));
       if (!card.title && !naming) side.append(h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: card.id }) }, 'Split'));
     }
@@ -411,7 +439,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     if (card.accepted) side.append(h('span', { class: 'tag good' }, 'Accepted'));
   }
   const li = h('li', { class: `${card.kind} ${unrevealed(room, card) ? 'veiled' : ''} ${grouped ? 'group' : ''}` },
-    naming ? editBox(naming.box) : grouped ? h('span', { class: 't' }, h('span', { class: 'tag kin' }, groupLabel(group)), h('b', {}, group.title)) : cardText(card, card.text),
+    naming ? editBox(naming) : grouped ? h('span', { class: 't' }, h('span', { class: 'tag kin' }, groupLabel(group)), h('b', {}, group.title)) : cardText(card, card.text),
     side);
   if (grouped) {
     // While the title makes way for the box that names the group, the first card's own words have to stand somewhere.
@@ -420,11 +448,11 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
       const row = h('li', {}, cardText(m, m.text ?? ''),
         canEdit(room, m) && editButton(m),
         room.phase === 'muster' && h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: m.id }) }, 'Split'));
-      if (room.phase === 'muster' && editing?.id !== m.id) musterTarget(row, m);
+      if (room.phase === 'muster' && !isEdited(m.id)) musterTarget(row, m);
       return row;
     })));
   }
-  if (room.phase === 'muster' && editing?.id !== card.id) musterTarget(li, card);
+  if (room.phase === 'muster' && !isEdited(card.id)) musterTarget(li, card);
   return li;
 }
 
@@ -492,7 +520,7 @@ function renderPanel(room: RoomView) {
     };
     listEl.replaceChildren(
       h('div', { class: 'row', style: 'margin-bottom:10px' },
-        h('button', { class: 'primary', onclick: () => navigator.clipboard.writeText(md).then(() => toast('Copied as Markdown'), () => toast('Could not copy; select the text instead')) }, 'Copy as Markdown'),
+        h('button', { class: 'primary', onclick: () => copy(md, 'Copied as Markdown', 'Could not copy; select the text instead') }, 'Copy as Markdown'),
         h('button', { onclick: download }, 'Download .md'),
         h('span', { class: 'dim' }, 'A plain retrospective: cards, votes, actions, mood and Tavern Tales.')),
       won.length ? h('div', { class: 'awards' }, h('h3', {}, 'Tavern Tales'),
@@ -514,15 +542,22 @@ function renderPanel(room: RoomView) {
   const kind = open;
   const groups = sorted(groupsOf(room.cards.filter((c) => c.kind === kind)));
   if (moving && !room.cards.some((c) => c.id === moving && c.kind === kind)) moving = null;
-  const edited = editing && room.cards.find((c) => c.id === editing!.id);
-  if (editing && (!edited || edited.kind !== kind || !(editing.naming ? room.phase === 'muster' && groups.some((g) => g.lead.id === edited.id && g.members.length) : canEdit(room, edited)))) editing = null;
+  // Close the boxes that no longer belong here, and open again the ones left with something unsaved.
+  const fits = (id: string, naming: boolean) => {
+    const card = room.cards.find((c) => c.id === id);
+    return card?.kind === kind && (naming ? room.phase === 'muster' && groups.some((g) => g.lead.id === id && g.members.length) : canEdit(room, card));
+  };
+  for (const [key, e] of editing) if (!fits(e.id, e.naming)) editing.delete(key);
+  for (const card of room.cards) for (const naming of [false, true]) {
+    const key = editKey(card.id, naming);
+    if (drafts.get(key) && !editing.has(key) && fits(card.id, naming)) openEdit(card, naming);
+  }
   // Re-rendering moves the edit box, which drops its focus: put the caret back where it was.
-  const box = editing?.box;
-  const focused = !!box && document.activeElement === box;
+  const box = [...editing.values()].find((e) => e.box === document.activeElement)?.box;
   const [from, to] = box ? [box.selectionStart, box.selectionEnd] : [0, 0];
   const list = groups.length ? h('ul', { class: 'cards' }, ...groups.map((g) => cardRow(g, room))) : h('div', { class: 'empty' }, 'Nothing here yet.');
   listEl.replaceChildren(list);
-  if (box && focused && box.isConnected) { box.focus(); box.setSelectionRange(from, to); }
+  if (box?.isConnected) { box.focus(); box.setSelectionRange(from, to); }
   if (room.phase === 'muster' && groups.length) {
     listEl.prepend(h('div', { class: 'dim muster-hint' },
       `Drag a ${KIND[kind].one.toLowerCase()} onto another (or click one, then the other) to muster them into a ${GROUP_NAME[kind]}. Split a card to set it free again.`));
@@ -534,6 +569,17 @@ function renderPanel(room: RoomView) {
     listEl.append(h('h3', {}, 'Quest log: what the party has pledged to do'), questLog(room));
   }
   if (cardForm) cardForm.hidden = room.phase !== 'gather';
+}
+
+/**
+ * Tells the player that the gather ended before they added a card they had begun. `was` is the stage this window last
+ * saw, or null for the first view after a refresh, when it may have ended meanwhile.
+ */
+export function tellUnfinished(was: Phase | null, room: RoomView) {
+  if (room.phase === 'gather' || (was && was !== 'gather')) return;
+  drafts.tidy(room);
+  const at = KINDS.filter((kind) => drafts.get(draftKey.card(kind))).map((kind) => `the ${KIND[kind].title}`);
+  if (at.length) toast(`The gather is over, and what you were writing at ${listed(at)} was not added. Only you can see it, and it will be back in its box if the Game Master returns to the gather.`, 10);
 }
 
 /** Playful awards for what heroes got up to; an award nobody earned is left out. */
@@ -625,7 +671,7 @@ function renderTopLeft(room: RoomView) {
     h('div', { class: 'row between' },
       h('div', {}, h('div', { class: 'pix code' }, room.code)),
       h('div', { class: 'row' },
-        h('button', { class: 'mini', onclick: () => navigator.clipboard.writeText(location.href).then(() => toast('Invite link copied'), () => toast(location.href)) }, 'Invite'),
+        h('button', { class: 'mini', onclick: () => copy(location.href, 'Invite link copied', location.href) }, 'Invite'),
         canSeeChronicle(room) && h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Chronicle'))),
     h('div', { class: 'steps' }, ...PHASES.map((p, i) => h('span', { class: i === at ? 'on' : i < at ? 'done' : '' }, PHASE[p].name))));
 }

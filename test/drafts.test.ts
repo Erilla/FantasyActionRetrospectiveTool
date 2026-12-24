@@ -1,40 +1,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { CardView, ClientMsg, RoomView } from '../shared/types.ts';
+import { page, saved } from './page.ts';
 
-/** Just enough of a page to draw the topic card on and type into. */
-class El {
-  kids: (El | string)[] = [];
-  parent: El | null = null;
-  value = '';
-  hidden = false;
-  className = '';
-  style = {};
-  selectionStart = null;
-  heard: Record<string, ((e: object) => void)[]> = {};
-  constructor(readonly tag: string) {}
-  get children() { return this.kids.filter((k): k is El => typeof k !== 'string'); }
-  get options() { return this.querySelectorAll('option'); }
-  get textContent(): string { return this.kids.map((k) => typeof k === 'string' ? k : k.textContent).join(''); }
-  set textContent(s: string) { this.kids = [s]; }
-  append(...kids: (El | string)[]) { for (const k of kids) { if (typeof k !== 'string') k.parent = this; this.kids.push(k); } }
-  replaceChildren(...kids: (El | string)[]) { this.kids = []; this.append(...kids); }
-  remove() { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); }
-  setAttribute(name: string, value: string) { if (name === 'value') this.value = value; }
-  addEventListener(name: string, fn: (e: object) => void) { (this.heard[name] ??= []).push(fn); }
-  querySelectorAll(tag: string): El[] { return this.children.flatMap((k) => [...(k.tag === tag ? [k] : []), ...k.querySelectorAll(tag)]); }
-  querySelector(tag: string) { return this.querySelectorAll(tag)[0] ?? null; }
-  focus() {}
-  setSelectionRange() {}
-  /** Events bubble, as they do in a browser. */
-  fire(name: string) { for (let el: El | null = this; el; el = el.parent) for (const fn of el.heard[name] ?? []) fn({ preventDefault() {} }); }
-}
-const page: Record<string, El> = { topic: new El('div'), toasts: new El('div') };
-const saved = new Map<string, string>();
-Object.assign(globalThis, { document: { createElement: (tag: string) => new El(tag), getElementById: (id: string) => page[id] } });
-for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(globalThis, name, { configurable: true, value: {
-  getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => { saved.set(k, v); }, removeItem: (k: string) => { saved.delete(k); },
-} });
 const { giveBack, renderTopic } = await import('../client/src/ui.ts');
 const { G } = await import('../client/src/state.ts');
 
