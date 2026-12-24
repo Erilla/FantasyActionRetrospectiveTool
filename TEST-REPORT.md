@@ -228,7 +228,7 @@ that was fixed (`7f2d7e8`) before these two.
 
 ## 5. Still open
 
-1. **A pack led by a slain monster stays slain.** Slay a monster, step back, and group a living one under it: the pack counts as slain. Rare, and what should happen is a rule for the owner.
+1. **A pack led by a slain monster stays slain.** Slay a monster in the Adventure, step back to the Muster, and group a living one under it: the pack counts as slain and the living one is never fought. The other way round, the whole pack is fought. Rare, and what should happen is a rule for the owner.
 2. **A half-written quest is lost when the GM changes topic.** The form belongs to the topic that has gone.
 3. **Two people accepting the same proposal at the same instant** can add it twice. Either can be removed.
 4. **The server lets a GM burn someone else's card in the Gather**, though no button offers it. It takes developer tools.
@@ -240,12 +240,15 @@ that was fixed (`7f2d7e8`) before these two.
 
 None of these were built.
 
-- Award ties go to the name that comes first in the alphabet, and nothing says so. Share the award?
 - Show the quest form's text again on the next topic, or warn the GM that someone is still writing.
-- Say "Someone else's" in place of "Not yet revealed" on dimmed cards, since they can be read.
 - The Gather's banner is five lines at 1366x768. It could fold away once a player has added a card.
 - The export is dated in UTC, so a retro late in the evening can carry another day's date.
-- If phones matter: a layout of their own, and buttons for striking and emotes.
+
+Decided by the owner since, and done after the two retros above (89 tests pass):
+
+- Heroes who tie for an award share it (`491253b`).
+- Other heroes' cards no longer say "Not yet revealed" (`22e648b`).
+- Phones are not worth building for.
 
 ## 7. Not tested
 
