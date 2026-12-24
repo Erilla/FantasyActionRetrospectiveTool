@@ -574,6 +574,12 @@ export function awards(room: RoomView) {
   });
 }
 
+/** Today as YYYY-MM-DD on this device's own clock. `toISOString` would give the day in UTC. */
+function today() {
+  const d = new Date();
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+
 /**
  * The retro as plain Markdown, without the game's wording: what went well, what went badly and what
  * to start doing (richest first, with points, grouped cards and linked actions), then the actions,
@@ -581,7 +587,7 @@ export function awards(room: RoomView) {
  */
 export function chronicle(room: RoomView): string {
   const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
-  const out = [`# Retrospective: realm ${room.code}`, '', `Exported ${new Date().toISOString().slice(0, 10)}.`];
+  const out = [`# Retrospective: realm ${room.code}`, '', `Exported ${today()}.`];
   if (!showVotes) out.push('', '_Voting is not over yet, so points are not shown._');
   const heads: Record<CardKind, string> = { treasure: 'What went well', monster: 'What went badly', quest: 'What we should start doing' };
   for (const kind of KINDS) {

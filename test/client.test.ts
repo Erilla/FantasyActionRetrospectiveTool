@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
+import { afterEach, mock, test } from 'node:test';
 import { SPAWN, T, blocked, findPath, follow } from '../shared/map.ts';
 import type { ActionView, CardView, RoomView } from '../shared/types.ts';
 
@@ -230,4 +230,26 @@ test('an action stays with its card when that card is grouped under another afte
   // Pledged against "slow" in the arena; then the party stepped back and grouped it under "flaky".
   const out = lines(room({ cards: [card('a', 'flaky'), card('b', 'slow', { parentId: 'a' })], actions: [action('1', 'buy a build server', 'Dev', 'b')] }));
   assert.deepEqual(out, ['- **flaky** (0 points)', '  - slow', '  - Action: buy a build server — Dev', '- [ ] buy a build server — Dev']);
+});
+
+test('the export carries the day on the clock of whoever exports it', () => {
+  // By name: deleting TZ again would leave the last zone in force.
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const cases: [zone: string, now: string, day: string][] = [
+    ['Asia/Tokyo', '2026-01-05T14:59:00Z', '2026-01-05'], // 23:59
+    ['Asia/Tokyo', '2026-01-05T15:01:00Z', '2026-01-06'], // 00:01, still the 5th in UTC
+    ['America/New_York', '2026-01-01T04:59:00Z', '2025-12-31'], // 23:59, already next year in UTC
+    ['America/New_York', '2026-01-01T05:01:00Z', '2026-01-01'], // 00:01
+  ];
+  try {
+    for (const [zone, now, day] of cases) {
+      process.env.TZ = zone;
+      mock.timers.enable({ apis: ['Date'], now: new Date(now) });
+      assert.equal(chronicle(room({})).split('\n')[2], `Exported ${day}.`, `${now} in ${zone}`);
+      mock.timers.reset();
+    }
+  } finally {
+    mock.timers.reset();
+    process.env.TZ = own;
+  }
 });

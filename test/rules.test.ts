@@ -163,6 +163,38 @@ test('nothing done in the Chronicle changes the awards; after stepping back it c
   await gm.sees('the next emote counted', () => emotes() === 2);
 });
 
+test('only its author can burn a card, Game Master or not, and a refusal says nothing', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'BURN', 'Aldric');
+  const brynn = await join(t, server, 'BURN', 'Brynn');
+  const cora = await join(t, server, 'BURN', 'Cora');
+  const party = [gm, brynn, cora];
+  await gm.addCard('monster', 'By the Game Master');
+  await brynn.addCard('monster', 'By Brynn');
+  await cora.addCard('quest', 'By Cora');
+  for (const hero of party) await hero.sees('all three cards', (v) => v.cards.length === 3);
+
+  const texts = (hero: Hero) => hero.view.cards.map((c) => c.text);
+  const all = texts(gm);
+  for (const [hero, text] of [[gm, 'By Brynn'], [gm, 'By Cora'], [brynn, 'By Cora'], [brynn, 'By the Game Master']] as const) {
+    hero.send({ t: 'delCard', id: hero.card(text).id });
+    await hero.settle(...party);
+    for (const each of party) {
+      assert.deepEqual(texts(each), all, `${hero.name} burning "${text}"`);
+      assert.deepEqual(each.errors, []);
+    }
+  }
+
+  // Authors still can, the Game Master included.
+  for (const [hero, text, left] of [[gm, 'By the Game Master', ['By Brynn', 'By Cora']], [brynn, 'By Brynn', ['By Cora']]] as const) {
+    hero.send({ t: 'delCard', id: hero.card(text).id });
+    for (const each of party) {
+      await each.sees(`"${text}" burned`, (v) => !v.cards.some((c) => c.text === text));
+      assert.deepEqual(texts(each), left);
+    }
+  }
+});
+
 test('a card dragged from one group to another leaves the first one tidy', { timeout: 30_000 }, async (t) => {
   const server = await startServer(t);
   const gm = await found(t, server, 'GROUPS', 'Aldric');
