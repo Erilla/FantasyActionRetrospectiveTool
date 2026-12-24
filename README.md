@@ -16,8 +16,8 @@ runs the retro there.
 The hero who founds the realm is the Game Master (GM) and moves the party through five phases.
 
 1. **Gather.** Walk to each place and add cards. Cards are anonymous. Everyone can
-   read everyone's cards, but other heroes' cards are drawn greyed out and
-   marked "Not yet revealed" until the next phase. You can edit or burn your
+   read everyone's cards, but other heroes' cards are drawn greyed out until
+   the next phase. You can edit or burn your
    own cards; edits are allowed until the Tribute begins. To keep the party
    on its cards, the tavern bar and the Proving Grounds are closed until the
    Muster (the bar's shutters are barred and no duels can be fought). Stepping
