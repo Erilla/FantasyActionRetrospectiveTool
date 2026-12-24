@@ -16,6 +16,7 @@ storage('localStorage', {});
 storage('sessionStorage', {});
 const { chronicle } = await import('../client/src/ui.ts');
 const { spread } = await import('../client/src/labels.ts');
+const { outbox } = await import('../client/src/outbox.ts');
 const { local, secret, session, takeRefusal } = await import('../client/src/store.ts');
 afterEach(() => { storage('localStorage', {}); storage('sessionStorage', {}); });
 
@@ -122,4 +123,56 @@ test('name labels in a crowd make room for each other, and leave a hero on their
   assert.deepEqual(shifts[0], [0, 0], 'the first to choose stays put');
   assert.deepEqual(spread(crowd, shifts), shifts, 'nobody moves while nothing changes');
   assert.deepEqual(spread([crowd[0], { ...crowd[1], x: 700 }]), [[0, 0], [0, 0]]);
+});
+
+test('text that a dying connection swallowed is sent again, once, and never twice over', () => {
+  const at = (more: Partial<RoomView>) => room({ phase: 'gather', ...more });
+  const add = { t: 'addCard', kind: 'monster', text: '  Staging  was down ' } as const;
+  const mine = (id: string) => card(id, 'Staging was down', { mine: true });
+  const empty = at({});
+
+  let box = outbox();
+  box.sent(add, empty, 0);
+  assert.deepEqual(box.back(empty, 100), { again: [add], late: [] }, 'it never arrived: send it again');
+  assert.deepEqual(box.back(at({ cards: [mine('a')] }), 200), { again: [], late: [] }, 'now it has');
+  box.sent(add, empty, 0);
+  assert.deepEqual(box.back(at({ cards: [mine('a')] }), 100).again, [], 'it arrived just before the connection went');
+  box.sent(add, empty, 0);
+  assert.deepEqual(box.back(at({ cards: [card('b', 'Staging was down')] }), 100).again, [add], "someone else's card in the same words isn't yours");
+
+  // The same words twice are two cards.
+  box = outbox();
+  box.sent(add, at({ cards: [mine('a')] }), 0);
+  box.sent(add, at({ cards: [mine('a')] }), 1);
+  assert.deepEqual(box.back(at({ cards: [mine('a'), mine('b')] }), 100).again, [add]);
+
+  // Seen while still connected: done with, even if the card is reworded or burned later.
+  box = outbox();
+  box.sent(add, empty, 0);
+  box.seen(at({ cards: [mine('a')] }), 50);
+  assert.deepEqual(box.back(empty, 100).again, []);
+  // Turned down by the realm (it goes on without it): not brought up again later.
+  box.sent(add, empty, 0);
+  box.seen(empty, 60_000);
+  assert.deepEqual(box.back(empty, 60_100).again, []);
+
+  // Rewording a card, and pledging a quest.
+  box = outbox();
+  const edit = { t: 'editCard', id: 'a', text: 'Down for two days' } as const;
+  box.sent(edit, at({ cards: [mine('a')] }), 0);
+  assert.deepEqual(box.back(at({ cards: [mine('a')] }), 100).again, [edit]);
+  assert.deepEqual(box.back(at({ cards: [card('a', 'Down for two days', { mine: true })] }), 200).again, []);
+  const pledge = { t: 'addAction', text: 'Fix it', owner: 'Bob', cardId: 'a' } as const;
+  box.sent(pledge, at({ phase: 'adventure' }), 0);
+  assert.deepEqual(box.back(at({ phase: 'adventure' }), 100).again, [pledge]);
+  assert.deepEqual(box.back(at({ phase: 'adventure', actions: [action('1', 'Fix it', 'Bob', 'a')] }), 200).again, []);
+
+  // The party moved on meanwhile: the player is told what was lost, once.
+  box = outbox();
+  box.sent(add, empty, 0);
+  assert.deepEqual(box.back(at({ phase: 'muster' }), 100), { again: [], late: ['Staging was down'] });
+  assert.deepEqual(box.back(at({ phase: 'muster' }), 200), { again: [], late: [] });
+  // Walking, votes and the like are not text, and are let go.
+  box.sent({ t: 'vote', id: 'a', coin: 'gold', d: 1 }, empty, 0);
+  assert.deepEqual(box.back(empty, 100), { again: [], late: [] });
 });

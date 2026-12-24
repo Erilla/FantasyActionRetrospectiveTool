@@ -3,6 +3,7 @@ import './style.css';
 import { ATTACK_NAME, CLASSES, closedIn, type ClientMsg, type Phase, type ServerMsg } from '../../shared/types';
 import { clean, fit, isGlitch } from '../../shared/text';
 import { G } from './state';
+import { outbox } from './outbox';
 import { local, savedClass, secret, session, takeRefusal, type Refused } from './store';
 import * as game from './game';
 import * as ui from './ui';
@@ -55,11 +56,15 @@ let joined: { room: string; name: string; create?: boolean; rolled?: boolean } |
 let retry: ReturnType<typeof setTimeout> | undefined;
 let started = false;
 let lastPhase: Phase | null = null;
+/** What was typed and sent but not yet seen in the realm, and whether this connection has shown the realm yet. */
+const typed = outbox();
+let greeted = false;
 
 function connect() {
   clearTimeout(retry);
   if (!joined) return;
   ws?.close();
+  greeted = false;
   const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => { if (sock === ws) { sendJoin(); game.resendPosition(); } };
   ws.onmessage = (e) => { if (sock === ws) onMessage(JSON.parse(e.data) as ServerMsg); };
@@ -78,7 +83,11 @@ function sendJoin() {
 }
 let toldAt = -Infinity;
 G.send = (msg: ClientMsg) => {
-  if (ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; }
+  if (ws?.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+    if (G.room) typed.sent(msg, G.room, performance.now());
+    return true;
+  }
   // Walking about is not worth a word; anything else was meant to do something.
   if (started && msg.t !== 'move' && performance.now() - toldAt > 1500) {
     toldAt = performance.now();
@@ -106,6 +115,13 @@ function onMessage(msg: ServerMsg) {
     case 'state': {
       const first = !G.room;
       G.room = msg.s;
+      if (greeted) typed.seen(msg.s, performance.now());
+      else {
+        greeted = true;
+        const { again, late } = typed.back(msg.s, performance.now());
+        for (const m of again) ws?.send(JSON.stringify(m));
+        for (const text of late) ui.toast(`The connection dropped before this arrived, and it is too late to add it now: ${text}`);
+      }
       if (first && !started) {
         started = true;
         history.replaceState(null, '', `?room=${msg.s.code}`);
