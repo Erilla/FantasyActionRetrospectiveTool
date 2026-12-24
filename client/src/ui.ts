@@ -356,7 +356,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
         class: 'mini', title: `Give this ${GROUP_NAME[card.kind]} a name`,
         onclick: () => startNaming(card),
       }, 'Name'));
-      if (!card.title) side.append(h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: card.id }) }, 'Split'));
+      if (!card.title && !naming) side.append(h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: card.id }) }, 'Split'));
     }
   } else if (room.phase === 'vote') {
     for (const c of COINS) {
@@ -377,7 +377,8 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     naming ? editBox(naming.box) : grouped ? h('span', { class: 't' }, h('span', { class: 'tag kin' }, groupLabel(group)), h('b', {}, group.title)) : cardText(card, card.text),
     side);
   if (grouped) {
-    const shown = [...(card.title ? [card] : []), ...group.members];
+    // While the title makes way for the box that names the group, the first card's own words have to stand somewhere.
+    const shown = [...(card.title || naming ? [card] : []), ...group.members];
     li.append(h('ul', { class: 'members' }, ...shown.map((m) => {
       const row = h('li', {}, cardText(m, m.text ?? ''),
         canEdit(room, m) && editButton(m),
