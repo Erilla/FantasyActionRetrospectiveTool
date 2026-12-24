@@ -101,7 +101,7 @@ button.x { padding: 4px 7px; }
 .party li { align-items: center; }
 .party li > span { white-space: nowrap; }
 .party li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.party-head { margin-bottom: 6px; font-size: 8px; color: var(--dim); }
+.party-head { margin-bottom: 6px; font-size: 8px; line-height: 1.6; color: var(--dim); }
 button.tiny { padding: 2px 4px; font-size: 6px; }
 .party li { position: relative; }
 .party .badge { width: 20px; height: 20px; flex: none; image-rendering: pixelated; }
@@ -202,7 +202,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #topic { z-index: 3; width: min(430px, calc(100vw - 16px)); transform: translate(-50%, -100%); margin-top: -12px; padding: 10px 13px; }
 #topic::after { content: ''; position: absolute; left: 50%; bottom: -13px; margin-left: -10px; border: 10px solid transparent; border-bottom: 0; border-top: 12px solid var(--ink); }
 #topic.adrift::after { display: none; }
-#topic .kind { font: 8px var(--pixel); color: var(--dim); }
+#topic .kind { font: 8px/1.6 var(--pixel); color: var(--dim); }
 #topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: 9em; overflow-y: auto; }
 #topic form { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; align-items: end; }
 #topic form input, #topic form select { margin: 0; }
