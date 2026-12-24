@@ -222,6 +222,8 @@ export type ClientMsg =
   | { t: 'toggleAction'; id: string }
   | { t: 'delAction'; id: string }
   | { t: 'claimGm' }
+  /** The Game Master hands the role to hero `to`, who must be here. */
+  | { t: 'giveGm'; to: number }
   /** The Game Master lets the next browser to join as absent hero `name` play them (a lost secret). */
   | { t: 'release'; name: string }
   | { t: 'setClass'; cls: HeroClass }

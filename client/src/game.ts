@@ -98,7 +98,7 @@ const DUMMY_TARGET = { x: DUMMY.x, y: DUMMY.y - 18 };
 const duck = { x: POND.x + 10, y: POND.y + 4, vx: 6, vy: 0, dir: 1, quacked: 0 };
 /** Fireflies hover near the glowing mushrooms and the forest's edge, and scatter when a hero comes close. */
 const flies = GLOWS.flatMap((g, k) => Array.from({ length: 5 }, (_, i) => ({ hx: g.x, hy: g.y, seed: k * 7 + i, ox: 0, oy: 0 })));
-let shake = 0, flash = 0, lastAttack = 0, lastSent = '';
+let shake = 0, jolt = 0, flash = 0, lastAttack = 0, lastSent = '';
 let clock = 0;
 /** Where the mouse is over the game, in screen pixels. */
 let mouse: { x: number; y: number } | null = null;
@@ -550,7 +550,8 @@ function land(a: Attack) {
   } else if (a.dummy) {
     dummyAt = clock;
   } else {
-    shake = Math.max(shake, a.cls === 'mage' ? 0.22 : 0.12);
+    // The monster jolts and the screen holds still: with a whole party striking, it would never stop shaking.
+    jolt = Math.max(jolt, a.cls === 'mage' ? 0.22 : 0.12);
     flash = 0.08;
   }
   sfx.hit();
@@ -623,6 +624,7 @@ function update(dt: number) {
   for (let i = particles.length - 1; i >= 0; i--) if (particles[i].life <= 0) particles.splice(i, 1);
   for (const [id, e] of emotes) { e.life -= dt; if (e.life <= 0) emotes.delete(id); }
   shake = Math.max(0, shake - dt);
+  jolt = Math.max(0, jolt - dt);
   flash = Math.max(0, flash - dt);
 
   for (const st of stones) {
@@ -1320,7 +1322,7 @@ function render() {
         draw: () => {
           if (card.kind === 'monster') {
             if (card.slain) drawGrave(g, BOSS.x, BOSS.y, 3);
-            else drawMonster(g, card.id, BOSS.x, BOSS.y - bob * 2, bossSize(topicMembers), flash > 0 ? 'flash' : 'normal');
+            else drawMonster(g, card.id, BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), BOSS.y - bob * 2, bossSize(topicMembers), flash > 0 ? 'flash' : 'normal');
           } else if (card.kind === 'treasure') {
             drawChest(g, BOSS.x, BOSS.y, true, 3);
             if (Math.random() < 0.15) particles.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 26, vx: 0, vy: -40, colour: '#fff2a0', life: 0.6, float: true });
@@ -1548,9 +1550,11 @@ const BUTTERFLIES = [[250, 330, '#ffd54a'], [130, 250, '#ffffff'], [470, 400, '#
 function placeTopicCard(topic: CardView | undefined) {
   if (!topicEl || !topic || topicEl.hidden) return;
   const w = topicEl.offsetWidth, h = topicEl.offsetHeight;
-  const x = BOSS.x * scale + ox, y = (BOSS.y - topicHeight(topic.kind)) * scale + oy;
+  // Placed by the camera alone, so that it can be read while the screen shakes.
+  const x = (BOSS.x - camX) * scale, y = (BOSS.y - topicHeight(topic.kind) - camY) * scale;
   const left = Math.max(w / 2 + 8, Math.min(innerWidth - w / 2 - 8, x));
-  const top = Math.max(h + 8, Math.min(innerHeight - 8, y));
+  // The style sheet lifts the card 12 pixels more, off whatever it points at.
+  const top = Math.max(h + 20, Math.min(innerHeight - 8, y));
   topicEl.style.left = `${Math.round(left)}px`;
   topicEl.style.top = `${Math.round(top)}px`;
   topicEl.classList.toggle('adrift', Math.abs(left - x) > 4 || Math.abs(top - y) > 4);

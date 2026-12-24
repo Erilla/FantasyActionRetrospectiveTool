@@ -185,7 +185,7 @@ const ODD: unknown[] = [null, true, 0, -1, 1.5, 1e300, -1e300, '', 'x', '__proto
 const FIELDS: Record<string, string[]> = {
   join: ['room', 'name', 'cls', 'token', 'create'], move: ['x', 'y', 'dir', 'moving'], addCard: ['kind', 'text'], delCard: ['id'], editCard: ['id', 'text'],
   vote: ['id', 'coin', 'd'], group: ['id', 'into'], ungroup: ['id'], nameGroup: ['id', 'name'], phase: ['phase'], topic: ['d'], attack: [],
-  addAction: ['text', 'owner', 'cardId'], toggleAction: ['id'], delAction: ['id'], claimGm: [], release: ['name'], setClass: ['cls'], emote: ['e'],
+  addAction: ['text', 'owner', 'cardId'], toggleAction: ['id'], delAction: ['id'], claimGm: [], giveGm: ['to'], release: ['name'], setClass: ['cls'], emote: ['e'],
   poke: ['what', 'i'], lamp: ['i'], chop: ['i'], mood: ['v'], challenge: ['to'], answer: ['yes'], duelHit: [], forfeit: [], nonsense: ['x'], constructor: [], __proto__: [],
 };
 

@@ -54,7 +54,7 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
      log so it can be ticked off.
 5. **Chronicle.** A summary of the retro, with each group's cards listed
    beneath it. It opens for everyone on arrival; until then only the Game
-   Master can peek at it with **Log**.
+   Master can peek at it with **Chronicle**.
 
 The Chronicle can be copied or downloaded as Markdown. It is written as a plain
 retrospective, without the game's wording: what went well, what went badly and
@@ -182,6 +182,11 @@ their hero has left, the Game Master can press **Release** beside the name under
 hero, cards and XP included. The whole party is told, because that next browser
 could be anyone's, the Game Master's too. The hero's earlier browser goes on
 working. If the Game Master is the one away, anyone can take the GM staff first.
+
+The Game Master can hand the role to anyone who is here, such as the original
+Game Master once they are back: hover over them in the party list and press
+**Make GM**. The same list has the **Duel** buttons, and folds away with
+**Hide**.
 
 Realms saved before names were protected still load; each of their heroes
 belongs to the first browser to join with that name.

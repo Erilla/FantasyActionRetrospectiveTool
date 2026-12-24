@@ -797,6 +797,13 @@ function handle(conn: Conn, msg: ClientMsg) {
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
       room.gm = conn.name;
       break;
+    case 'giveGm': {
+      const heir = room.conns.get(Number(msg.to));
+      if (!isGm || !heir || heir === conn) return;
+      room.gm = heir.name;
+      for (const c of room.conns.values()) tell(c, `${conn.name} hands the GM staff to ${heir.name}.`);
+      break;
+    }
     case 'release': {
       const hero = room.heroes.find((h) => h.name === msg.name);
       if (!isGm || !hero || hero.open) return;

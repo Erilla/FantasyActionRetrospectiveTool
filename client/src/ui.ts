@@ -98,6 +98,8 @@ let topicKey = '';
 let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement } | null = null;
 
 export function toast(msg: string) {
+  // Said again while it still shows, it starts over and doesn't pile up.
+  for (const old of $('toasts').children) if (old.textContent === msg) old.remove();
   const el = h('div', { class: 'toast' }, msg);
   $('toasts').append(el);
   setTimeout(() => el.remove(), 3300);
@@ -256,26 +258,37 @@ export function openPanel(id: PanelId, focus = true) {
   if (focus && cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
 }
 
-/** Your own card being reworded in the open panel. The box is kept across re-renders so typing survives others' updates. */
-let editing: { id: string; box: HTMLTextAreaElement } | null = null;
+/** Your own card being reworded in the open panel, or the group it leads being named. The box is kept across re-renders so typing survives others' updates. */
+let editing: { id: string; naming: boolean; box: (HTMLTextAreaElement | HTMLInputElement) & { save?: () => void } } | null = null;
 const canEdit = (room: RoomView, card: CardView) => card.mine && (room.phase === 'gather' || room.phase === 'muster');
 
 function startEdit(card: CardView) {
-  const box = h('textarea', { class: 'edit', rows: 2, 'aria-label': 'Edit card' }) as HTMLTextAreaElement;
+  const box = h('textarea', { class: 'edit', rows: 2, 'aria-label': 'Edit card' });
   box.value = card.text ?? '';
   limitBox(box, MAX_TEXT);
-  editing = { id: card.id, box };
-  const save = () => {
+  edit({ id: card.id, naming: false, box }, () => {
     const text = clean(box.value, MAX_TEXT);
-    if (text && text !== card.text && !G.send({ t: 'editCard', id: card.id, text: fit(box.value, MAX_TEXT) })) return;
-    stopEdit();
-  };
-  box.addEventListener('keydown', (e) => {
+    return !text || text === card.text || G.send({ t: 'editCard', id: card.id, text: fit(box.value, MAX_TEXT) });
+  });
+}
+/** Asks for a group's name in place of its title. An empty one goes back to the first card's text. */
+function startNaming(card: CardView) {
+  const box = h('input', { class: 'edit', placeholder: `Name this ${GROUP_NAME[card.kind]}, or leave empty to use its first card`, 'aria-label': `Name of this ${GROUP_NAME[card.kind]}` });
+  box.value = card.title ?? '';
+  limitBox(box, MAX_GROUP_NAME);
+  edit({ id: card.id, naming: true, box }, () => box.value === (card.title ?? '') || G.send({ t: 'nameGroup', id: card.id, name: fit(box.value, MAX_GROUP_NAME) }));
+}
+/** Opens an edit box. `send` says whether what it holds went; if not, the box stays open with it. */
+function edit(what: NonNullable<typeof editing>, send: () => boolean) {
+  editing = what;
+  const box = what.box;
+  const save = () => { if (send()) stopEdit(); };
+  (box as HTMLElement).addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); }
     // Escape cancels the edit only; it must not reach the window handler that closes the panel.
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopEdit(); }
   });
-  (box as HTMLTextAreaElement & { save?: () => void }).save = save;
+  box.save = save;
   if (G.room) renderPanel(G.room);
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
@@ -286,13 +299,14 @@ function stopEdit() {
 }
 /** A card's text, or the edit box with Save and Cancel when it is being reworded. */
 function cardText(card: CardView, content: Node | string | null) {
-  if (editing?.id !== card.id) return h('span', { class: 't' }, content);
-  const box = editing.box as HTMLTextAreaElement & { save?: () => void };
-  return h('span', { class: 't editing' }, box,
+  if (editing?.id !== card.id || editing.naming) return h('span', { class: 't' }, content);
+  return editBox(editing.box);
+}
+const editBox = (box: NonNullable<typeof editing>['box']) =>
+  h('span', { class: 't editing' }, box,
     h('span', { class: 'row' },
       h('button', { class: 'mini primary', onclick: () => box.save?.() }, 'Save'),
       h('button', { class: 'mini', onclick: () => stopEdit() }, 'Cancel')));
-}
 /** The Edit button for one of your own cards (none while it is already being edited). */
 const editButton = (card: CardView): Kid => editing?.id !== card.id && h('button', { class: 'mini', title: 'Reword your card', onclick: () => startEdit(card) }, 'Edit');
 
@@ -328,6 +342,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const card = group.lead;
   const side = h('div', { class: 'side' });
   const grouped = group.members.length > 0;
+  const naming = grouped && editing?.id === card.id && editing.naming ? editing : null;
   if (room.phase === 'gather') {
     if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: steady(() => G.send({ t: 'delCard', id: card.id })) }, 'Burn')].filter((k): k is HTMLElement => !!k));
     else side.append(h('span', { class: 'tag veiled', title: 'Someone else\'s card: shown in full at the muster' }, 'Not yet revealed'));
@@ -335,12 +350,9 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     const edit = !grouped && card.mine && editButton(card);
     if (edit) side.append(edit);
     if (grouped) {
-      side.append(h('button', {
+      if (!naming) side.append(h('button', {
         class: 'mini', title: `Give this ${GROUP_NAME[card.kind]} a name`,
-        onclick: () => {
-          const name = prompt(`Name this ${GROUP_NAME[card.kind]} (leave empty to use its first card)`, card.title ?? '');
-          if (name !== null) G.send({ t: 'nameGroup', id: card.id, name: fit(name, MAX_GROUP_NAME) });
-        },
+        onclick: () => startNaming(card),
       }, 'Name'));
       if (!card.title) side.append(h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: card.id }) }, 'Split'));
     }
@@ -360,7 +372,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     if (card.accepted) side.append(h('span', { class: 'tag good' }, 'Accepted'));
   }
   const li = h('li', { class: `${card.kind} ${unrevealed(room, card) ? 'veiled' : ''} ${grouped ? 'group' : ''}` },
-    grouped ? h('span', { class: 't' }, h('span', { class: 'tag kin' }, groupLabel(group)), h('b', {}, group.title)) : cardText(card, card.text),
+    naming ? editBox(naming.box) : grouped ? h('span', { class: 't' }, h('span', { class: 'tag kin' }, groupLabel(group)), h('b', {}, group.title)) : cardText(card, card.text),
     side);
   if (grouped) {
     const shown = [...(card.title ? [card] : []), ...group.members];
@@ -463,7 +475,7 @@ function renderPanel(room: RoomView) {
   const groups = sorted(groupsOf(room.cards.filter((c) => c.kind === kind)));
   if (moving && !room.cards.some((c) => c.id === moving && c.kind === kind)) moving = null;
   const edited = editing && room.cards.find((c) => c.id === editing!.id);
-  if (editing && (!edited || edited.kind !== kind || !canEdit(room, edited))) editing = null;
+  if (editing && (!edited || edited.kind !== kind || !(editing.naming ? room.phase === 'muster' && groups.some((g) => g.lead.id === edited.id && g.members.length) : canEdit(room, edited)))) editing = null;
   // Re-rendering moves the edit box, which drops its focus: put the caret back where it was.
   const box = editing?.box;
   const focused = !!box && document.activeElement === box;
@@ -564,34 +576,39 @@ function renderTopLeft(room: RoomView) {
       h('div', {}, h('div', { class: 'pix code' }, room.code)),
       h('div', { class: 'row' },
         h('button', { class: 'mini', onclick: () => navigator.clipboard.writeText(location.href).then(() => toast('Invite link copied'), () => toast(location.href)) }, 'Invite'),
-        canSeeChronicle(room) && h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Log'))),
+        canSeeChronicle(room) && h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, 'Chronicle'))),
     h('div', { class: 'steps' }, ...PHASES.map((p, i) => h('span', { class: i === at ? 'on' : i < at ? 'done' : '' }, PHASE[p].name))));
 }
 
 /** Set by main: challenges a hero to a duel. */
 export const uiHooks = { challenge: (_to: number) => {} };
 
-/** The absent hero whose Release button is waiting for a second click. */
-let releasing = '';
-let releaseTimer = 0;
+/** The button in the party list that is waiting for a second click. */
+let asking = '';
+let askTimer = 0;
+/** A small button in the party list that asks "Sure?" before it does anything. */
+function askButton(key: string, label: string, title: string, act: () => void) {
+  const sure = asking === key;
+  return h('button', {
+    class: `mini tiny ${sure ? 'danger' : ''}`, title,
+    onclick: steady(() => {
+      clearTimeout(askTimer);
+      asking = sure ? '' : key;
+      if (sure) act();
+      else askTimer = window.setTimeout(() => { asking = ''; renderParty(G.room!); }, 5000);
+      renderParty(G.room!);
+    }),
+  }, sure ? 'Sure?' : label);
+}
 
 /** The Game Master's list of absent heroes. Releasing one lets that person back in from a new device or browser. */
 function awayList(room: RoomView) {
   if (!room.away.length) return [];
-  const ask = (name: string) => {
-    clearTimeout(releaseTimer);
-    if (releasing === name) { releasing = ''; G.send({ t: 'release', name }); return; }
-    releasing = name;
-    releaseTimer = window.setTimeout(() => { releasing = ''; renderParty(G.room!); }, 5000);
-    renderParty(room);
-  };
   return [
     h('small', { class: 'dim' }, 'Away'),
     h('ul', { class: 'party away' }, ...room.away.map((name) => h('li', {}, h('span', { class: 'dim' }, name),
-      h('button', {
-        class: `mini duel ${releasing === name ? 'danger' : ''}`, onclick: steady(() => ask(name)),
-        title: `If ${name} can't rejoin from a new device or browser, release the name. The next to join as ${name} plays that hero, with their cards and XP.`,
-      }, releasing === name ? 'Sure?' : 'Release')))),
+      askButton(`release ${name}`, 'Release', `If ${name} can't rejoin from a new device or browser, release the name. The next to join as ${name} plays that hero, with their cards and XP.`,
+        () => G.send({ t: 'release', name }))))),
   ];
 }
 
@@ -609,14 +626,21 @@ function renderParty(room: RoomView) {
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
   const busy = !!room.duel || !!room.challenging || closedIn(room.phase);
   const why = closedIn(room.phase) ? CLOSED.ring : room.duel ? `The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}` : room.challenging ? `Waiting for ${room.challenging.name} to answer` : '';
+  const folded = local.get('rq.party') === '0';
+  const isGm = room.gm === room.you.name;
   $('hud-tr').replaceChildren(
-    h('ul', { class: 'party' }, ...room.players.map((p) =>
-      h('li', { class: p.id === room.you.id ? 'me' : '' },
+    h('div', { class: 'row between party-head' },
+      h('span', { class: 'pix' }, `Party: ${room.players.length}${room.away.length ? `, ${room.away.length} away` : ''}`),
+      h('button', { class: 'mini tiny', 'aria-expanded': String(!folded), title: folded ? 'Show the party list' : 'Fold the party list away', onclick: () => { local.set('rq.party', folded ? '1' : '0'); renderParty(G.room!); } }, folded ? 'Show' : 'Hide')),
+    // The buttons beside a hero show while the mouse is over them, or a key has reached them.
+    folded ? '' : h('ul', { class: 'party' }, ...room.players.map((p) =>
+      h('li', { class: `${p.id === room.you.id ? 'me' : ''} ${asking === `gm ${p.id}` ? 'asking' : ''}` },
         h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.cultist && hoodIcon(p.cls), p.cultist ? h('span', { class: 'whispered' }, p.name) : p.name, p.name === room.gm && h('small', {}, ' (GM)')),
-        h('span', { class: 'row' },
-          h('small', {}, p.cls),
-          p.id !== room.you.id && h('button', { class: 'mini duel', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
-    ...awayList(room),
+        h('small', {}, p.cls),
+        p.id !== room.you.id && h('span', { class: 'acts' },
+          isGm && askButton(`gm ${p.id}`, 'Make GM', `Hand the Game Master's staff to ${p.name}`, () => G.send({ t: 'giveGm', to: p.id })),
+          h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
+    ...(folded ? [] : awayList(room)),
     h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music')));
   const away = document.querySelector('.party.away');
   if (away) away.scrollTop = scrolled;
