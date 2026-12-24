@@ -7,8 +7,8 @@ Everything ran against servers started for the test on their own ports, with tem
 save folders. The live site was not touched. All browsers were muted.
 
 **Result:** 12 bugs in the game and one in its tests were found and fixed, and several texts made clearer. On the final code
-the build passes, so do all 88 tests, and two full retros of 15 players ran without a fault.
-Seven smaller things are still open.
+the build passes, so do all 92 tests, and two full retros of 15 players ran without a fault.
+Six smaller things are still open.
 
 ## Contents
 
@@ -138,10 +138,10 @@ The README matches the game. The new notices were added to it (`447ed49`).
 ### Cards, groups, votes and quests
 | Check | Result |
 | --- | --- |
-| Add, edit, burn; only your own; only in the right stages | Passed, one small thing open (5.4) |
+| Add, edit, burn; only your own; only in the right stages | Passed, one small thing open (5.3) |
 | Group by drag and by click, split, name, rename, clear the name | Fixed (1, 7) |
 | Coins: limits, taking back, on groups only, order and points | Passed |
-| Pledge, accept, owner, remove, tick, untick; who may do so | Fixed (8, 9), open (5.2, 5.3) |
+| Pledge, accept, owner, remove, tick, untick; who may do so | Fixed (8, 9), open (5.1, 5.2) |
 
 ### Anonymity
 | Check | Result |
@@ -154,7 +154,7 @@ The README matches the game. The new notices were added to it (`447ed49`).
 | Check | Result |
 | --- | --- |
 | Every class strikes; hit points right for score and pack; only the struck monster jolts | Passed |
-| Pledging lands a blow; slain monsters stay slain | Passed, one oddity open (5.1) |
+| Pledging lands a blow; slain monsters stay slain | Passed; a pack led by a slain monster is now fought again (`b1dcb1f`) |
 | Duel: ask, accept, decline, expire, busy ring, class locked, knock-out, time, opponent leaves, called off | Passed |
 | XP and levels, checked against a separate tally | Passed |
 
@@ -173,7 +173,7 @@ The README matches the game. The new notices were added to it (`447ed49`).
 | Every group, card, action, owner, tick, mood and award against a separate record | Fixed (9) |
 | Copy and download are the same; file name is right | Passed |
 | Scrolling, open table and selected text survive others moving about | Passed |
-| Special characters shown in two Markdown readers | Open (5.5) |
+| Special characters shown in two Markdown readers | Open (5.4) |
 
 ### Text and hostile input
 | Check | Result |
@@ -197,44 +197,45 @@ The README matches the game. The new notices were added to it (`447ed49`).
 | Firefox 162 (on Linux), whole game with real mouse drags | Passed |
 | 1366x768, 1920x1080, 3440x1440, high-density, zoomed in | Passed; when zoomed to about 200% boxes overlap but all can be used |
 | Tablet, touch | Fixed (11) |
-| Phone | Open (5.6) |
+| Phone | Open (5.5) |
 | Keyboard only | Fixed (4) |
 | Tab in the background | Passed |
 
 ## 4. The 15-player retros
 
-Two full retros on the final game code (`7f2d7e8`), one with the GM at 1366x768 and one at
+Two full retros on the final game code (`ce4b35a`), one with the GM at 1366x768 and one at
 1920x1080. Five heroes played in real browsers and ten over plain connections.
-Each took about 7 minutes: 30 cards, 20 topics after grouping, 9 quests. Scripts played all
+Each took about 8 minutes: 30 cards, 20 topics after grouping, 9 quests. Scripts played all
 fifteen, at a person's pace; no people took part.
 
 What happened on the way, as in a real team: a mistyped code, a name already taken, a late
 joiner, a lost connection while adding a card, a swapped laptop, a card grouped by mistake,
 a step back for a forgotten card, a server restart during the Tribute, a duel, the GM
-dropping out, someone taking the staff and handing it back, and a quest ticked by mistake.
+dropping out, someone taking the staff and handing it back, a monster slain by the GM's button, and a quest ticked by mistake.
 
 | | GM at 1366x768 | GM at 1920x1080 |
 | --- | --- | --- |
 | Checks passed | 112 of 112 | 112 of 112 |
-| Clicks that did nothing | 0 of 275 | 0 of 276 |
+| Clicks that did nothing | 0 of 277 | 0 of 273 |
 | Errors in browsers or server | 0 | 0 |
-| GM's frames a second while everyone fights (capped at 30) | 30 | 27 |
-| Server memory, at most | 81 MB | 82 MB |
+| GM's frames a second while everyone fights (capped at 30, drawn without a graphics card) | 29 | 20 |
+| Server memory, at most | 80 MB | 88 MB |
 
 The copied and downloaded Chronicle matched, word for word, a record kept separately of
 what everyone entered. At 1366x768 a full board covers part of the banner; the board can
 be closed. An earlier run showed the lost-connection notice hidden behind the topic card;
-that was fixed (`7f2d7e8`) before these two.
+that was fixed (`7f2d7e8`) before these two. Three runs in between showed failures that came
+from the test rig (a shared, slower machine; a simulated outage ending just as pages retried),
+not from the game; the rig was corrected and both retros run again in full.
 
 ## 5. Still open
 
-1. **A pack led by a slain monster stays slain.** Slay a monster in the Adventure, step back to the Muster, and group a living one under it: the pack counts as slain and the living one is never fought. The other way round, the whole pack is fought. Rare, and what should happen is a rule for the owner.
-2. **A half-written quest is lost when the GM changes topic.** The form belongs to the topic that has gone.
-3. **Two people accepting the same proposal at the same instant** can add it twice. Either can be removed.
-4. **The server lets a GM burn someone else's card in the Gather**, though no button offers it. It takes developer tools.
-5. **Markdown export:** a web address containing `*` or `_`, such as `http://x.y/*b*`, gets a stray backslash in some readers. Everything else reads as typed.
-6. **Phones in portrait are not really playable.** Boxes cover each other: the party box hides the GM's Chronicle button, the banner lies under the level box, and awards wrap letter by letter. Hints speak of keys, and emotes need a keyboard. Phone controls were never promised, so nothing was built.
-7. **Someone watching can still guess.** A hero standing at a place when a card or stone appears there is a clue. While the Chronicle is showing, changing a mood stone also shows in the numbers.
+1. **A half-written quest is lost when the GM changes topic.** The form belongs to the topic that has gone.
+2. **Two people accepting the same proposal at the same instant** can add it twice. Either can be removed.
+3. **The server lets a GM burn someone else's card in the Gather**, though no button offers it. It takes developer tools.
+4. **Markdown export:** a web address containing `*` or `_`, such as `http://x.y/*b*`, gets a stray backslash in some readers. Everything else reads as typed.
+5. **Phones in portrait are not really playable.** Boxes cover each other: the party box hides the GM's Chronicle button, the banner lies under the level box, and awards wrap letter by letter. Hints speak of keys, and emotes need a keyboard. Phone controls were never promised, so nothing was built.
+6. **Someone watching can still guess.** A hero standing at a place when a card or stone appears there is a clue.
 
 ## 6. Suggestions for the owner
 
@@ -244,11 +245,16 @@ None of these were built.
 - The Gather's banner is five lines at 1366x768. It could fold away once a player has added a card.
 - The export is dated in UTC, so a retro late in the evening can carry another day's date.
 
-Decided by the owner since, and done after the two retros above (89 tests pass):
+Decided by the owner since, and done:
 
 - Heroes who tie for an award share it (`491253b`).
 - Other heroes' cards no longer say "Not yet revealed" (`22e648b`).
+- Awards and numbers stand still once the Chronicle opens (`63e2b31`).
+- A living monster joining a slain one brings the whole pack back, whichever is dragged (`b1dcb1f`). Monsters slain as a pack all stay slain if split.
+- The GM has a **Slay** button, and the buttons for topics and for stages have a labelled row each (`c585401`).
 - Phones are not worth building for.
+
+A small flaw seen on the way is also fixed: on a tablet, the Chronicle button stuck out of its box (`ce4b35a`).
 
 ## 7. Not tested
 
