@@ -1,6 +1,6 @@
 import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase } from '../../shared/types';
 import { characters } from '../../shared/text';
-import { spread, type Shift } from './labels';
+import { firstToChoose, spread, type Shift } from './labels';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, sfx } from './audio';
@@ -1429,10 +1429,10 @@ function render() {
     g.fillStyle = colour;
     g.fillText(str, x, y);
   };
-  // In a crowd, names make room for each other: yours and the Game Master's choose first.
+  // In a crowd, names make room for each other.
   const names = labels.filter((l) => l.id !== undefined);
   const rank = (l: typeof names[number]) => (l.id === room?.you.id ? 0 : l.text === room?.gm ? 1 : 2);
-  names.sort((a, b) => rank(a) - rank(b) || a.id! - b.id!);
+  names.sort((a, b) => firstToChoose({ rank: rank(a), y: a.y, id: a.id! }, { rank: rank(b), y: b.y, id: b.id! }));
   const boxes = names.map((l) => ({ x: l.x, y: l.y, w: levelBadgeWidth(l.level!) + 4 + g.measureText(l.text).width / scale, h: 10 }));
   const shifts = spread(boxes, names.map((l) => nudges.get(l.id!)?.to));
   names.forEach((l, i) => {

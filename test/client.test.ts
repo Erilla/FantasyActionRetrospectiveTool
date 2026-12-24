@@ -15,7 +15,7 @@ function storage(name: 'localStorage' | 'sessionStorage', items: Record<string, 
 storage('localStorage', {});
 storage('sessionStorage', {});
 const { chronicle } = await import('../client/src/ui.ts');
-const { spread } = await import('../client/src/labels.ts');
+const { firstToChoose, spread } = await import('../client/src/labels.ts');
 const { outbox } = await import('../client/src/outbox.ts');
 const { local, secret, session, takeRefusal } = await import('../client/src/store.ts');
 afterEach(() => { storage('localStorage', {}); storage('sessionStorage', {}); });
@@ -175,4 +175,15 @@ test('text that a dying connection swallowed is sent again, once, and never twic
   // Walking, votes and the like are not text, and are let go.
   box.sent({ t: 'vote', id: 'a', coin: 'gold', d: 1 }, empty, 0);
   assert.deepEqual(box.back(empty, 100), { again: [], late: [] });
+});
+
+test('fifteen named heroes round the boss can all be read, whoever is looking', () => {
+  const ring = [[22, 17], [26, 17], [24, 18], [21, 16], [27, 16], [23, 18], [25, 18], [22, 18], [26, 18], [21, 17], [27, 17], [23, 17], [25, 17], [24, 19], [22, 19], [26, 19]];
+  const names = ['Priya', 'Tom', 'Elena', 'Marcus', 'Yuki', 'Dev', 'Hannah', 'Olu', 'Sofia', 'Ben', 'Ingrid', 'Rafael', 'Mei', 'Jonas', 'Nadia'];
+  for (const badge of [7, 11]) for (const [me] of names.entries()) for (const start of [0, 5, 9]) {
+    const crowd = names.map((n, i) => { const [x, y] = ring[(i + start) % ring.length]; return { n, id: i, rank: i === me ? 0 : i ? 2 : 1, x: x * 16 + 8, y: y * 16 + 8 - 31, w: badge + 4 + n.length * 4, h: 10 }; })
+      .sort(firstToChoose);
+    const at = spread(crowd).map(([dx, dy], i) => ({ ...crowd[i], x: crowd[i].x + dx, y: crowd[i].y + dy }));
+    at.forEach((p, i) => at.slice(0, i).forEach((q) => assert.ok(Math.abs(p.x - q.x) >= (p.w + q.w) / 2 || Math.abs(p.y - q.y) >= p.h, `${names[me]} sees ${p.n} over ${q.n}`)));
+  }
 });

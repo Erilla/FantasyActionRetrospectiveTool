@@ -2,8 +2,16 @@
 export interface LabelBox { x: number; y: number; w: number; h: number }
 export type Shift = [number, number];
 
+/**
+ * Who chooses first: `rank` 0 (you), then 1 (the Game Master), then whoever stands nearest the front. Those behind
+ * have the free room above the crowd; a hero in front whose turn came last would find every spot taken.
+ */
+export const firstToChoose = (a: { rank: number; y: number; id: number }, b: { rank: number; y: number; id: number }) =>
+  a.rank - b.rank || Math.floor(b.y / 16) - Math.floor(a.y / 16) || a.id - b.id;
+
 /** Where a label may go instead, nearest first; upwards is better than sideways, and it never drops onto its hero. */
-const SPOTS: Shift[] = [0, -5, -10, -15, -20, -25, -30].flatMap((dy) => [0, 8, -8, 16, -16, 24, -24, 32, -32].map((dx): Shift => [dx, dy]))
+const steps = (to: number, by: number) => Array.from({ length: to / by + 1 }, (_, i) => i * by);
+const SPOTS: Shift[] = steps(40, 5).flatMap((up) => steps(40, 4).flatMap((dx): Shift[] => (dx ? [[dx, 0 - up], [-dx, 0 - up]] : [[0, 0 - up]])))
   .sort((a, b) => cost(a) - cost(b));
 function cost([dx, dy]: Shift) { return Math.abs(dx) * 1.3 + Math.abs(dy); }
 const overlap = (a: LabelBox, b: LabelBox) =>
