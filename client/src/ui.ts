@@ -945,6 +945,7 @@ export function init() {
   $('hud').addEventListener('pointerdown', (e) => { if (e.button === 0) holding.press = true; }, true);
   $('hud').addEventListener('dragstart', () => { holding.drag = true; }, true);
   for (const e of ['pointerup', 'pointercancel', 'contextmenu', 'blur']) addEventListener(e, () => letGo('press'));
-  for (const e of ['dragend', 'blur']) addEventListener(e, () => letGo('drag'));
+  // A drag ends the press it began with; Safari says nothing else about it.
+  for (const e of ['dragend', 'blur']) addEventListener(e, () => { holding.press = false; letGo('drag'); });
   setInterval(tickDuel, 250);
 }
