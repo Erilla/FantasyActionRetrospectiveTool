@@ -227,3 +227,20 @@ test('a page from before secrets is told to refresh, until it does', { timeout: 
   await gm.settle();
   assert.equal(gm.view.players.length, 1);
 });
+
+test('when two heroes reach for the staff at once, one gets it and everyone is told who', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'GRAB', 'Aldric');
+  const ann = await join(t, server, 'GRAB', 'Ann');
+  const bob = await join(t, server, 'GRAB', 'Bob');
+  gm.disconnect();
+  for (const hero of [ann, bob]) await hero.sees('the Game Master gone', (v) => !v.gmOnline);
+  ann.send({ t: 'claimGm' });
+  bob.send({ t: 'claimGm' });
+  await ann.settle(bob);
+  await bob.settle(ann);
+  const winner = ann.view.gm;
+  assert.ok(['Ann', 'Bob'].includes(winner));
+  assert.equal(bob.view.gm, winner);
+  for (const hero of [ann, bob]) assert.deepEqual(hero.errors, [`${winner} takes the GM staff while Aldric is away.`]);
+});
