@@ -1,5 +1,6 @@
 import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase } from '../../shared/types';
 import { characters } from '../../shared/text';
+import { spread, type Shift } from './labels';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, sfx } from './audio';
@@ -1152,6 +1153,9 @@ function closedSprites(sprites: Sprite[]) {
   sprites.push({ y: (TAVERN.y0 + 1) * T + 15, draw: () => drawPlaque(mid, (TAVERN.y0 + 1) * T + 6, 'CLOSED') });
 }
 
+/** How far each hero's name is shifted to stay clear of the others, and where it is heading. */
+const nudges = new Map<number, { x: number; y: number; to: Shift }>();
+
 function render() {
   const room = G.room;
   const vw = canvas.width / scale, vh = canvas.height / scale;
@@ -1189,7 +1193,7 @@ function render() {
 
   const closed = shut();
   const sprites: Sprite[] = [];
-  const labels: { x: number; y: number; text: string; colour: string; level?: number; cultist?: boolean }[] = [];
+  const labels: { x: number; y: number; text: string; colour: string; level?: number; cultist?: boolean; id?: number }[] = [];
   const bars: { x: number; y: number; hp: number; mine: boolean }[] = [];
   let tip: { x: number; y: number; text: string } | null = null;
   let tipDist = 20;
@@ -1326,7 +1330,7 @@ function render() {
         const hp = room.duel.hp[room.duel.a === p.id ? 0 : 1];
         bars.push({ x, y: y - 40, hp, mine: p.id === room.you.id });
       }
-      labels.push({ x, y: y - 31, text: p.name, level: p.level, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff', cultist: p.cultist });
+      labels.push({ x, y: y - 31, text: p.name, level: p.level, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff', cultist: p.cultist, id: p.id });
       const em = emotes.get(p.id);
       if (em) labels.push({ x, y: y - 41, text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
     }
@@ -1407,6 +1411,20 @@ function render() {
     g.fillStyle = colour;
     g.fillText(str, x, y);
   };
+  // In a crowd, names make room for each other: yours and the Game Master's choose first.
+  const names = labels.filter((l) => l.id !== undefined);
+  const rank = (l: typeof names[number]) => (l.id === room?.you.id ? 0 : l.text === room?.gm ? 1 : 2);
+  names.sort((a, b) => rank(a) - rank(b) || a.id! - b.id!);
+  const boxes = names.map((l) => ({ x: l.x, y: l.y, w: levelBadgeWidth(l.level!) + 4 + g.measureText(l.text).width / scale, h: 10 }));
+  const shifts = spread(boxes, names.map((l) => nudges.get(l.id!)?.to));
+  names.forEach((l, i) => {
+    const n = nudges.get(l.id!) ?? { x: 0, y: 0, to: shifts[i] };
+    n.to = shifts[i];
+    n.x += (n.to[0] - n.x) * 0.2; n.y += (n.to[1] - n.y) * 0.2;
+    nudges.set(l.id!, n);
+    l.x += n.x; l.y += n.y;
+  });
+  if (nudges.size > names.length) for (const id of nudges.keys()) if (!names.some((l) => l.id === id)) nudges.delete(id);
   for (const l of labels) {
     if (l.level === undefined) { text(l.text, l.x, l.y, l.colour); continue; }
     // the level badge sits in front of the name; the pair is centred over the hero
