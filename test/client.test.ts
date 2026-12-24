@@ -72,11 +72,44 @@ test('Markdown in a card, action or name is written so that it reads as typed', 
     ['back\\slash', 'back\\\\slash'], ['&lt; & &#60;', '\\&lt; & \\&#60;'],
     // What needs no help is left easy to read.
     ['snake_case and v1.2 - fine, 50% #1!', 'snake_case and v1.2 - fine, 50% #1!'],
-    ['see https://example.com/a_b/~me?x=1&y=2_', 'see https://example.com/a_b/~me?x=1&y=2_'],
   ];
   for (const [typed, written] of cases) {
     const out = lines(room({ cards: [card('a', typed, { score: 3 })], actions: [action('1', typed, typed, 'a')] }));
     assert.deepEqual(out, [`- ${written} (3 points)`, `  - Action: ${written} — ${written}`, `- [ ] ${written} — ${written}`]);
+  }
+});
+
+test('a web address is written so that it links and reads as typed in every Markdown reader', () => {
+  const cases: [string, string][] = [
+    // An ordinary address stays bare, with or without punctuation after it.
+    ...['https://example.com/a?x=1', 'see https://example.com/a_b/v1.2-x?x=1&y=2#z, or (http://x.y/a), "http://x.y/b".', 'http://x.y/a; http://x.y/b: http://x.y/c! http://x.y/d?', 'www.x.y/a_b, ftp://x.y/a HTTPS://x.y/A'].map((s): [string, string] => [s, s]),
+    ['https://example.com/~me?x=1&y=2_', '<https://example.com/~me?x=1&y=2_>'],
+    // One that would be escaped or formatted goes in brackets, and nothing in it is escaped, wherever it stands.
+    ...['*b*', '*b', 'a*b', 'b*', '**b**', '_b_', '_b', 'b_', '__b__', '~b~', '~~b~~', 'a|b', '[b]', '(_b_)', 'Foo_(bar)', 'a_b/*c*', 'é_', '![a](b)'].map((path): [string, string] => [`http://x.y/${path}`, `<http://x.y/${path}>`]),
+    ['HTTPS://x.y/*b* ftp://x.y/_c_', '<HTTPS://x.y/*b*> <ftp://x.y/_c_>'],
+    // The sentence around it stays out of the link, and is escaped as ever.
+    ['(see http://x.y/Foo_(bar)), http://x.y/*a*.', '(see <http://x.y/Foo_(bar)>), <http://x.y/*a*>.'],
+    ['**http://x.y/a**', '\\*\\*<http://x.y/a>\\*\\*'], ['**see http://x.y/a_b.** http://x.y/c', '\\*\\*see <http://x.y/a_b>.\\*\\* http://x.y/c'], ['_http://x.y/a_', '\\_<http://x.y/a>\\_'],
+    ['http://x.y/*a http://x.y/b*', '<http://x.y/*a> <http://x.y/b*>'],
+    ['`http://x.y/a` "http://x.y/b"', '\\`<http://x.y/a>\\` "http://x.y/b"'], ['http://x.y/\\*b*', '<http://x.y/>\\\\\\*b\\*'],
+    // GitHub would take a curly quote into the link.
+    ['“http://x.y/a” http://x.y/"b"', '“<http://x.y/a>” <http://x.y/>"b"'],
+    ['[bank](http://x.y/a) ![i](http://x.y/b)', '\\[bank\\](http://x.y/a) !\\[i\\](http://x.y/b)'],
+    ['<http://x.y/a> http://x.y/<b>', '\\<<http://x.y/a>\\> <http://x.y/>\\<b\\>'],
+    ['http://x.y/?a&copy;=1&#42;b', '<http://x.y/?a&copy%3B=1&#42%3Bb>'],
+    // An address without http:// gets one with the brackets, which do not link it otherwise.
+    ['www.x.y/*b* **www.x.y**', '<http://www.x.y/*b*> \\*\\*<http://www.x.y>\\*\\*'],
+    ['_www.~~ www.x.y<b> www.~~http://x.y/~~', '\\_www\\.\\~\\~ <http://www.x.y>\\<b\\> www\\.\\~\\~<http://x.y/>\\~\\~'],
+    // Not addresses. The long s is a letter that some patterns take for an s.
+    ['http://*b* http:// xhttp://x.y/*b* http\u017f://x.y/*b*', 'http://\\*b\\* http:// xhttp://x.y/\\*b\\* http\u017f://x.y/\\*b\\*'],
+  ];
+  for (const [typed, written] of cases) {
+    const out = chronicle(room({
+      cards: [card('a', typed, { title: typed, score: 3 }), card('b', typed, { parentId: 'a' })], actions: [action('1', typed, typed, 'a')], stats: { [typed]: { beers: 2 } },
+    }));
+    for (const line of [`- **${written}** (3 points)`, `  - ${written}`, `  - Action: ${written} — ${written}`, `- [ ] ${written} — ${written}`, `- **Thirstiest Hero:** ${written}, 2 beers`]) {
+      assert.ok(out.includes(`\n${line}\n`), `${line} in:\n${out}`);
+    }
   }
 });
 

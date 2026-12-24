@@ -198,19 +198,52 @@ function actionForm(cardId: string | null, label: string, prefill = '', after = 
 const ownerTag = (owner: string) => owner ? h('span', { class: 'tag' }, owner) : '';
 const ownerSuffix = (owner: string) => owner ? ` — ${owner}` : '';
 
+/** Escapes whatever in plain text would format it. */
+const escaped = (text: string) => text
+  .replace(/[\\`*[\]<>|~]|&(?=#|\w+;)/g, '\\$&')
+  // an underscore inside a word is only an underscore
+  .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\_')
+  // GitHub links whatever follows "www.", escapes and all, unless the dot has a backslash
+  .replace(/(www)\.(?=\S*\\)/gi, '$1\\.');
+
+/** A web address up to the first character that cannot be in one, with whatever punctuation follows it. */
+const ADDRESS = /(?:(?<![A-Za-z])(?:[Hh][Tt][Tt][Pp][Ss]?|[Ff][Tt][Pp]):\/\/|(?<![\p{L}\p{N}.@/-])[Ww]{3}\.)(?=[\p{L}\p{N}[])[^\s<>"`\\\p{Cc}]+/gu;
+
+/** An address without the end of the sentence, the brackets or the marks around it, as in "(see **http://x.y/a**)." */
+function trimmed(address: string, before: string): string {
+  const count = (c: string) => address.split(c).length;
+  const end = address.at(-1)!;
+  const marks = /([*_~])\1*$/.exec(address)?.[0];
+  const cut = /[.,:;!?'’”»。、]/.test(end) || (end === ')' && count(')') > count('(')) || (end === ']' && count(']') > count('[')) ? 1
+    // Marks at the end belong to the address, unless the same ones were opened before it.
+    : marks && new RegExp(`(?<![\\p{L}\\p{N}])[${marks[0]}]{${marks.length}}`, 'u').test(before) ? marks.length : 0;
+  return cut ? trimmed(address.slice(0, -cut), before) : address;
+}
+
 /**
  * A player's text as one line of Markdown that reads as they typed it: whatever would format it, or turn its line
- * into a heading or a list, is escaped. Web addresses are left whole, so they still work as links.
+ * into a heading or a list, is escaped. A web address that needs that goes in angle brackets instead. GitHub links a bare
+ * address with any backslash in it, and other readers format a bare one, but between angle brackets all take it as it is.
  */
-const md = (text: string) => text.replace(/\s+/g, ' ').trim()
-  .split(/(\bhttps?:\/\/[\w\-.~:/?#@!$&'+,;=%]+)/)
-  .map((part, i) => i % 2 ? part : part
-    .replace(/[\\`*[\]<>|~]|&(?=#|\w+;)/g, '\\$&')
-    // an underscore inside a word is only an underscore
-    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\_'))
-  .join('')
-  .replace(/^(?=[#=+-])/, '\\')
-  .replace(/^(\d+)(?=[.)])/, '$1\\');
+function md(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  let out = '', before = '', at = 0;
+  for (const m of line.matchAll(ADDRESS)) {
+    const plain = line.slice(at, m.index);
+    const address = trimmed(m[0], before + plain);
+    // Most addresses are easier to read without the brackets. GitHub links everything up to the next space, but leaves
+    // out punctuation like this at the end.
+    const run = /^\S+/.exec(line.slice(m.index))![0];
+    if (escaped(run) === run && /^[.,:;!?'")]*$/.test(run.slice(address.length))) continue;
+    before += plain;
+    // Some readers turn &copy; into a sign even here, and a backslash would not stop them.
+    out += `${escaped(plain)}<${/^www/i.test(address) ? 'http://' : ''}${address.replace(/&(#?\w+);/g, '&$1%3B')}>`;
+    at = m.index + address.length;
+  }
+  return (out + escaped(line.slice(at)))
+    .replace(/^(?=[#=+-])/, '\\')
+    .replace(/^(\d+)(?=[.)])/, '$1\\');
+}
 
 /** The Chronicle summary is the Game Master's to peek at; everyone else first sees it when the party reaches the end. */
 const canSeeChronicle = (room: RoomView) => room.gm === room.you.name || room.phase === 'chronicle';
