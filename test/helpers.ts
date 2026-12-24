@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import WebSocket from 'ws';
-import type { CardView, ClientMsg, Fx, Pledge, RoomView, ServerMsg } from '../shared/types.ts';
+import type { CardView, ClientMsg, Fx, Pledge, Returned, RoomView, ServerMsg } from '../shared/types.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** How long to wait for anything the server should do. Generous: it is only ever used up by a failure. */
@@ -105,6 +105,8 @@ export class Hero {
   readonly errors: string[] = [];
   /** Quests that came back because their proposal had already been accepted. */
   readonly turnedDown: Pledge[] = [];
+  /** Cards, and new words for cards, that came back because it was too late or the realm was full. */
+  readonly returned: Returned[] = [];
   readonly refusals: Extract<ServerMsg, { t: 'refused' }>[] = [];
   /** Every message exactly as it arrived. */
   readonly raw: string[] = [];
@@ -119,7 +121,7 @@ export class Hero {
       const msg = JSON.parse(String(raw)) as ServerMsg;
       if (msg.t === 'state') this.states.push(msg.s);
       else if (msg.t === 'fx') this.fx.push(msg.fx);
-      else if (msg.t === 'error') { this.errors.push(msg.msg); if (msg.quest) this.turnedDown.push(msg.quest); }
+      else if (msg.t === 'error') { this.errors.push(msg.msg); if (msg.quest) this.turnedDown.push(msg.quest); if (msg.card) this.returned.push(msg.card); }
       else if (msg.t === 'refused') this.refusals.push(msg);
       for (const look of [...this.watchers]) look();
     });

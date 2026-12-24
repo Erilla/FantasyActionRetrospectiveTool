@@ -455,3 +455,40 @@ test('a proposed quest is accepted once, however many accept it at the same inst
   await gm.sees('the first', (v) => v.actions.length === 1);
   assert.deepEqual(texts(), ['first']);
 });
+
+test('a card, or new words for one, that the realm turns down comes back to whoever wrote it', { timeout: 30_000 }, async (t) => {
+  const dataDir = tempDataDir(t);
+  const card = (id: number) => ({ id: `c${id}`, kind: 'monster', text: `card ${id}`, author: 'Aldric', votes: {}, created: 0, cheers: 0 });
+  fs.writeFileSync(path.join(dataDir, 'BRIM.json'), JSON.stringify({
+    code: 'BRIM', phase: 'gather', gm: 'Aldric', cards: Array.from({ length: 299 }, (_, i) => card(i)), topicOrder: [], topicIndex: 0, actions: [], xp: {},
+  }));
+  const server = await startServer(t, dataDir);
+  const gm = await join(t, server, 'BRIM', 'Aldric');
+  const brynn = await join(t, server, 'BRIM', 'Brynn');
+  await brynn.addCard('treasure', 'Good coffee');
+  const { id } = brynn.card('Good coffee');
+
+  const typed = ' Slow\n builds ';
+  brynn.send({ t: 'addCard', kind: 'monster', text: typed });
+  await brynn.settle(gm);
+  assert.match(brynn.errors[0], /realm is full/);
+  assert.deepEqual(brynn.returned, [{ kind: 'monster', text: typed }], 'as it was typed');
+
+  await moveTo('muster', gm, brynn);
+  brynn.send({ t: 'addCard', kind: 'quest', text: 'Pair more' });
+  await brynn.settle(gm);
+  assert.match(brynn.errors[1], /Too late/);
+  assert.deepEqual(brynn.returned[1], { kind: 'quest', text: 'Pair more' });
+
+  await moveTo('vote', gm, brynn);
+  brynn.send({ t: 'editCard', id, text: 'Great coffee' });
+  // Not hers to reword: nothing is said, which would hint at who wrote it.
+  brynn.send({ t: 'editCard', id: 'c0', text: 'Mine now' });
+  await brynn.settle(gm);
+  assert.match(brynn.errors[2], /before the tribute/);
+  assert.deepEqual(brynn.returned.slice(2), [{ kind: 'treasure', id, text: 'Great coffee' }]);
+  assert.equal(brynn.errors.length, 3);
+  assert.equal(brynn.view.cards.length, 300);
+  assert.equal(brynn.card('Good coffee').id, id);
+  assert.ok(!gm.raw.some((m) => /Slow|Pair more|Great coffee/.test(m)), 'nobody else hears of it');
+});

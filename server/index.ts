@@ -711,8 +711,9 @@ function handle(conn: Conn, msg: ClientMsg) {
     case 'addCard': {
       const text = clean(msg.text, MAX_TEXT);
       if (!KINDS.includes(msg.kind) || !text) return;
-      if (room.phase !== 'gather') return tell(conn, 'Too late: cards can only be added during the gather.');
-      if (room.cards.length >= MAX_CARDS) return tell(conn, 'The realm is full: it can hold no more cards.');
+      const wrong = room.phase !== 'gather' ? 'Too late: cards can only be added during the gather.'
+        : room.cards.length >= MAX_CARDS ? 'The realm is full: it can hold no more cards.' : '';
+      if (wrong) return send(conn, { t: 'error', msg: wrong, card: { kind: msg.kind, text: fit(msg.text, MAX_TEXT) } });
       room.cards.push({ id: uid(), kind: msg.kind, text, author: conn.name, votes: byName(), created: Date.now(), cheers: 0 });
       // Nothing else may change here: this update shows everyone the card, so it would name the author.
       if (!room.bonuses.wrote.includes(conn.name)) room.bonuses.wrote.push(conn.name);
@@ -733,7 +734,9 @@ function handle(conn: Conn, msg: ClientMsg) {
       const card = room.cards.find((c) => c.id === msg.id);
       const text = clean(msg.text, MAX_TEXT);
       if (!card || card.author !== conn.name || !text) return;
-      if (room.phase !== 'gather' && room.phase !== 'muster') return send(conn, { t: 'error', msg: 'Cards can only be edited before the tribute begins.' });
+      if (room.phase !== 'gather' && room.phase !== 'muster') {
+        return send(conn, { t: 'error', msg: 'Cards can only be edited before the tribute begins.', card: { kind: card.kind, id: card.id, text: fit(msg.text, MAX_TEXT) } });
+      }
       card.text = text;
       whisper(room, conn, msg.text);
       break;

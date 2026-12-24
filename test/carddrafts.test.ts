@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { CardView, ClientMsg, Phase, RoomView } from '../shared/types.ts';
 import { focused, page, saved, type El } from './page.ts';
-const { closePanel, openPanel, renderTopic, tellUnfinished } = await import('../client/src/ui.ts');
+const { closePanel, giveBackCard, openPanel, renderTopic, tellUnfinished } = await import('../client/src/ui.ts');
 const { G } = await import('../client/src/state.ts');
 
 const none = { gold: 0, silver: 0, copper: 0 };
@@ -159,6 +159,46 @@ test('when the gather ends a half-written card is reported, not added, and is ba
   phase = 'gather'; view(); closePanel(); walkIn('treasure');
   assert.equal(box().value, 'Good coffee');
   assert.deepEqual(sent, []);
+});
+
+test('a card the realm turned down is back at its place once the gather is', () => {
+  walkIn('monster');
+  phase = 'muster'; view();
+  assert.match(giveBackCard({ kind: 'treasure', text: 'Good\ncoffee' }), /not added.*returns to the gather/);
+  walkIn('treasure');
+  phase = 'gather'; view(); closePanel(); walkIn('treasure');
+  assert.equal(box().value, 'Good\ncoffee');
+  walkIn('monster');
+  assert.equal(box().value, '');
+});
+
+test('a card turned down while its board is open goes straight back in the box', () => {
+  walkIn('treasure');
+  assert.match(giveBackCard({ kind: 'treasure', text: 'Good coffee' }), /not added.*back in its box/);
+  assert.equal(box().value, 'Good coffee');
+  assert.equal(focused(), null);
+  box().fire('keydown', { key: 'Enter' });
+  assert.equal(sent.length, 1);
+  closePanel(); walkIn('treasure');
+  assert.equal(box().value, '');
+});
+
+test('a card turned down never replaces something newer, and is quoted instead', () => {
+  walkIn('treasure'); type(box(), 'Newer');
+  assert.match(giveBackCard({ kind: 'treasure', text: ' Good  coffee ' }), /not added: Good coffee$/);
+  assert.equal(box().value, 'Newer');
+  closePanel(); walkIn('treasure');
+  assert.equal(box().value, 'Newer');
+});
+
+test('new words turned down are quoted, and open again if cards can be reworded again', () => {
+  phase = 'vote'; view(); walkIn('treasure');
+  assert.match(giveBackCard({ kind: 'treasure', id: 'a', text: 'reworded' }), /not saved: reworded/);
+  assert.deepEqual(editing(), []);
+  assert.match(giveBackCard({ kind: 'treasure', id: 'a', text: 'older' }), /not saved: older$/);
+  assert.match(giveBackCard({ kind: 'treasure', id: 'gone', text: 'x' }), /not saved: x$/);
+  phase = 'muster'; view(); walkIn('treasure');
+  assert.deepEqual(editing(), ['reworded']);
 });
 
 test('nothing half written, nothing said', () => {
