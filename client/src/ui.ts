@@ -698,8 +698,18 @@ function renderPurse(room: RoomView) {
     h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, `${me?.cultist ? '' : 'Click a hero to change class. '}Move: WASD, arrows or click. Emote: 1–4.`));
 }
 
+/** What is wrong with the connection: it stands in the banner until it is put right. */
+let trouble: { title: string; text: string } | null = null;
+export function setTrouble(what: typeof trouble) { trouble = what; if (G.room) renderBanner(G.room); }
+
 function renderBanner(room: RoomView) {
   const el = $('banner');
+  el.classList.toggle('trouble', !!trouble);
+  if (trouble) {
+    el.hidden = false;
+    el.replaceChildren(h('b', {}, trouble.title), trouble.text);
+    return;
+  }
   el.hidden = room.phase === 'adventure' && !!room.topicId;
   const empty = room.phase === 'adventure' && !room.topicId;
   el.replaceChildren(h('b', {}, PHASE[room.phase].name), empty ? 'There are no cards to face. The Game Master can move on.' : PHASE[room.phase].hint);

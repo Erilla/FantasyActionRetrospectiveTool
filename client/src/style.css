@@ -87,6 +87,7 @@ button.x { padding: 4px 7px; }
 .steps span.on { background: var(--ink); color: #fff2cc; }
 .steps span.done { color: var(--good); }
 #banner { text-align: center; }
+#banner.trouble { border-color: var(--bad); }
 #challenge { border-color: var(--gold); }
 #duel-far { padding: 5px 8px; font-size: 11px; opacity: 0.9; }
 #duel-far[hidden] { display: none; }
