@@ -6,7 +6,7 @@ Branch: `claude/charming-brahmagupta-ub7pe0`.
 Everything ran against servers started for the test on their own ports, with temporary
 save folders. The live site was not touched. All browsers were muted.
 
-**Result:** 12 bugs were found and fixed, and several texts made clearer. On the final code
+**Result:** 12 bugs in the game and one in its tests were found and fixed, and several texts made clearer. On the final code
 the build passes, so do all 88 tests, and two full retros of 15 players ran without a fault.
 Seven smaller things are still open.
 
@@ -76,6 +76,12 @@ Nothing else in the messages gives away who wrote a card or how anyone voted.
 
 **12. Joining a realm with a damaged GM name was never answered** (`a85b239`; test)
 - *Reproduce:* only by editing a save by hand. The join is now refused like any other damaged save, and the file is left alone.
+
+### In the tests
+
+**13. One of the tests failed now and then** (3 of 8 full runs; 10 of 10 pass since) (`46b8761`)
+- *Reproduce:* run `npm test` several times. "the Game Master can hand the staff to a hero who is here" sometimes fails.
+- *Cause:* it looked for a hero in the last thing the departed GM had seen, which could be from before that hero arrived. The game itself was right.
 
 ## 2. Clarity
 
