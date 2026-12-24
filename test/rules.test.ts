@@ -193,6 +193,48 @@ test('a pack that loses a monster is measured again', { timeout: 30_000 }, async
   assert.equal(gm.card('flaky tests').maxHp, 40);
 });
 
+test('a living monster brings a slain one back, whichever is dragged; slain ones alone stay down', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'REVIVE', 'Aldric');
+  for (const text of ['first', 'second', 'third']) await gm.addCard('monster', text);
+  const id = (text: string) => gm.card(text).id;
+  /** Goes to the arena and slays the topic in front, pledge by pledge. */
+  const slayFirst = async () => {
+    await moveTo('adventure', gm);
+    for (let i = 0; i < 3; i++) gm.send({ t: 'addAction', text: 'strike', owner: '', cardId: gm.view.topicId });
+    await gm.sees('it slain', (v) => !!v.cards.find((c) => c.id === v.topicId)!.slain);
+    await moveTo('muster', gm);
+  };
+  const group = async (from: string, into: string) => {
+    gm.send({ t: 'group', id: id(from), into: id(into) });
+    await gm.sees('the pack', () => gm.card(from).parentId === id(into));
+  };
+  await slayFirst();
+  assert.ok(gm.card('first').slain);
+
+  await group('second', 'first');
+  assert.ok(!gm.card('first').slain, 'a living one dragged on to a slain one');
+  await moveTo('adventure', gm);
+  assert.deepEqual([gm.card('first').hp, gm.card('first').maxHp], [60, 60]);
+  await moveTo('muster', gm);
+
+  await slayFirst();
+  // Both fell with the pack: split and put together again, they are still down.
+  gm.send({ t: 'ungroup', id: id('second') });
+  await gm.sees('the split', () => !gm.card('second').parentId);
+  assert.ok(gm.card('first').slain && gm.card('second').slain);
+  await group('first', 'second');
+  assert.ok(gm.card('second').slain);
+  await moveTo('adventure', gm);
+  assert.equal(gm.card('second').hp, 0);
+  await moveTo('muster', gm);
+
+  await group('second', 'third');
+  assert.ok(!gm.card('third').slain, 'a slain pack dragged on to a living one');
+  await moveTo('adventure', gm);
+  assert.deepEqual([gm.card('third').hp, gm.card('third').maxHp], [80, 80]);
+});
+
 test('cards changed after stepping back are faced as they now are, even if the chronicle comes before the adventure', { timeout: 30_000 }, async (t) => {
   const server = await startServer(t);
   const gm = await found(t, server, 'TOPICS', 'Aldric');
