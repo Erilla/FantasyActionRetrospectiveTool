@@ -49,6 +49,8 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
      Dagger Throw (rogue) and Holy Smite (cleric).
    - A *treasure* is celebrated: cheer with SPACE.
    - A *proposed quest* can be accepted into the quest log with an owner.
+     If two heroes accept it at once, the first one does; the other is told so
+     and can still pledge their own version as another quest.
    - Quests (actions) are optional on every topic. Pledging one against a
      monster lands a heavy blow, but blows alone will also slay it. To move on
      sooner, the Game Master can press **Slay**; that counts towards no award.

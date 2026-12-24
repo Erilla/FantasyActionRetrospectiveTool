@@ -199,6 +199,9 @@ export type Fx =
  */
 export type Refusal = 'missing' | 'taken' | 'unreadable' | 'invalid' | 'name';
 
+/** A quest as it was typed, and the card it is for. */
+export interface Pledge { text: string; owner: string; cardId: string | null }
+
 export type ClientMsg =
   /**
    * Joins an existing realm, or with `create` founds a new one (and never joins an existing one).
@@ -220,7 +223,11 @@ export type ClientMsg =
   | { t: 'attack' }
   /** The Game Master slays monster `id`, the topic in front, at once to move on. */
   | { t: 'slay'; id: string }
-  | { t: 'addAction'; text: string; owner: string; cardId: string | null }
+  /**
+   * Pledges a quest. `accept` says it accepts the proposed quest `cardId`, which only the first to do so can; without
+   * it, it is one more quest. Pages from before `accept` leave it out for both.
+   */
+  | { t: 'addAction'; accept?: boolean } & Pledge
   | { t: 'toggleAction'; id: string }
   | { t: 'delAction'; id: string }
   | { t: 'claimGm' }
@@ -247,7 +254,8 @@ export type ServerMsg =
   /** [id, x, y, dir, moving] for every hero in the realm. */
   | { t: 'pos'; p: [number, number, number, number, number][] }
   | { t: 'fx'; fx: Fx }
-  | { t: 'error'; msg: string }
+  /** `quest` is what was typed for a proposal that someone else had already accepted. */
+  | { t: 'error'; msg: string; quest?: Pledge }
   /** The join was turned down and nothing changed. */
   | { t: 'refused'; why: Refusal; room: string; msg: string }
   /** The server moves your hero (into or out of the duel ring); the client takes the new spot as its own. */

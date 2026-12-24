@@ -1,6 +1,7 @@
 import {
   ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type HeroClass, type Phase, type RoomView, type StatKey,
+  type Pledge,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
 import { clean, fit, size } from '../../shared/text';
@@ -97,7 +98,7 @@ let open: PanelId | null = null;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
-let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement; toggle: HTMLElement } | null = null;
+let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement; toggle: HTMLElement; accepting: boolean } | null = null;
 
 export function toast(msg: string) {
   // Said again while it still shows, it starts over and doesn't pile up.
@@ -175,7 +176,7 @@ function fillOwners(list: HTMLDataListElement, room: RoomView) {
 }
 
 let ownerLists = 0;
-function actionForm(cardId: string | null, label: string, prefill = '', after = () => {}): { form: HTMLFormElement; owner: HTMLDataListElement } {
+function actionForm(cardId: string | null, label: string, prefill = '', after = () => {}, accepting = () => false): { form: HTMLFormElement; owner: HTMLDataListElement } {
   const text = h('input', { placeholder: 'What will be done?', required: true, 'aria-label': 'Quest' });
   text.value = prefill;
   limitBox(text, MAX_TEXT);
@@ -187,7 +188,7 @@ function actionForm(cardId: string | null, label: string, prefill = '', after = 
     onsubmit: (e: Event) => {
       e.preventDefault();
       if (!clean(text.value, MAX_TEXT)) return;
-      if (!G.send({ t: 'addAction', text: text.value, owner: owner.value.trim(), cardId })) return;
+      if (!G.send({ t: 'addAction', text: text.value, owner: owner.value.trim(), cardId, accept: accepting() })) return;
       text.value = owner.value = '';
       after();
     },
@@ -739,7 +740,7 @@ function renderTopic(room: RoomView) {
     const linked = h('ul', {});
     const isQuest = card.kind === 'quest';
     const toggle = h('button', { class: 'mini', type: 'button' }, isQuest ? '+ Accept into the quest log' : '+ Pledge a quest (optional)');
-    const { form, owner } = actionForm(card.id, isQuest ? 'Accept' : 'Pledge', isQuest ? group.title : '', () => { form.hidden = true; toggle.hidden = false; });
+    const { form, owner } = actionForm(card.id, isQuest ? 'Accept' : 'Pledge', isQuest ? group.title : '', () => { form.hidden = true; toggle.hidden = false; }, () => !!topicDyn?.accepting);
     form.hidden = true;
     toggle.addEventListener('click', () => { form.hidden = false; toggle.hidden = true; form.querySelector('input')?.focus(); });
     box.replaceChildren(
@@ -750,7 +751,7 @@ function renderTopic(room: RoomView) {
       group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : '',
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
-    topicDyn = { bar, status, linked, owner, form, toggle };
+    topicDyn = { bar, status, linked, owner, form, toggle, accepting: isQuest };
   }
   const d = topicDyn;
   const pledged = pledgedAt(room, group);
@@ -763,7 +764,9 @@ function renderTopic(room: RoomView) {
     d.status.textContent = card.accepted ? 'Accepted into the quest log.' : 'Talk it through, then accept it or move on.';
     // Once it is in the log, offering to accept it again only invites a second copy.
     d.toggle.textContent = card.accepted ? '+ Pledge another quest (optional)' : '+ Accept into the quest log';
+    // A form already open stays what its button says: if someone else accepts first, the server says so.
     if (d.form.hidden) {
+      d.accepting = !card.accepted;
       d.form.querySelector('input')!.value = card.accepted ? '' : group.title;
       d.form.querySelector('button')!.textContent = card.accepted ? 'Pledge' : 'Accept';
     }
@@ -771,6 +774,26 @@ function renderTopic(room: RoomView) {
   d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text}${ownerSuffix(a.owner)}`)));
   d.linked.hidden = !pledged.length;
   fillOwners(d.owner, room);
+}
+
+/**
+ * Someone else accepted a proposal first. A quest that differs from the proposal goes back in the form, to be pledged
+ * as another quest. Returns what to tell the player about it.
+ */
+export function giveBack(quest: Pledge): string {
+  const card = G.room?.cards.find((c) => c.id === quest.cardId);
+  if (G.room && card && !quest.owner && clean(quest.text, MAX_TEXT) === groupOf(G.room, card)?.title) return '';
+  const d = topicDyn;
+  // The party has moved on, or the form is in use again: the message is the only place left for it.
+  if (!d || card?.id !== G.room?.topicId || !d.form.hidden) return ` This was not added: ${clean(quest.text, MAX_TEXT)}${ownerSuffix(quest.owner)}`;
+  const [text, owner] = d.form.querySelectorAll('input');
+  text.value = quest.text;
+  owner.value = quest.owner;
+  d.form.querySelector('button')!.textContent = 'Pledge';
+  d.accepting = false;
+  d.form.hidden = false;
+  d.toggle.hidden = true;
+  return ' Your version is back in the box: pledge it as another quest if you still want it.';
 }
 
 function renderGm(room: RoomView) {

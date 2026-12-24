@@ -296,3 +296,49 @@ test('a proposed quest stops being accepted once every quest pledged for it is r
   await gm.sees('no quests', (v) => v.actions.length === 0);
   assert.ok(!gm.card('pair more').accepted);
 });
+
+test('a proposed quest is accepted once, however many accept it at the same instant', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'TWICE', 'Aldric');
+  const brynn = await join(t, server, 'TWICE', 'Brynn');
+  for (const text of ['pair more', 'mob more']) await gm.addCard('quest', text);
+  await moveTo('muster', gm, brynn);
+  // The group's lead speaks for it: a quest for any of its cards is a quest for the group.
+  const lead = gm.card('pair more').id, member = gm.card('mob more').id;
+  gm.send({ t: 'group', id: member, into: lead });
+  await moveTo('adventure', gm, brynn);
+  const texts = () => gm.view.actions.map((a) => a.text);
+  const xp = (name: string) => gm.view.players.find((p) => p.name === name)!.xp;
+  const before = xp('Brynn');
+
+  gm.send({ t: 'addAction', text: 'pair more', owner: '', cardId: lead, accept: true });
+  await gm.settle(brynn);
+  // Brynn's Accept was on its way already: reworded, given an owner, and in glitch text.
+  const glitch = `P${'\u0301'.repeat(6)}air on Mondays`;
+  for (const [cardId, text] of [[member, 'pair on Mondays'], [lead, glitch]]) brynn.send({ t: 'addAction', text, owner: 'Cora', cardId, accept: true });
+  await brynn.settle(gm);
+  assert.deepEqual(texts(), ['pair more']);
+  assert.equal(brynn.errors.length, 2);
+  assert.match(brynn.errors[0], /already been accepted/);
+  assert.deepEqual(brynn.turnedDown, [{ text: 'pair on Mondays', owner: 'Cora', cardId: member }, { text: glitch, owner: 'Cora', cardId: lead }], 'what was typed comes back');
+  assert.equal(xp('Brynn'), before, 'no XP');
+  assert.equal(gm.fx.filter((f) => f.k === 'quest').length, 1, 'no fanfare');
+  assert.ok(!gm.fx.some((f) => f.k === 'cultist'), 'no whispers');
+
+  // A double click is one Accept too.
+  gm.send({ t: 'addAction', text: 'pair more', owner: '', cardId: lead, accept: true });
+  await gm.settle();
+  assert.deepEqual(texts(), ['pair more']);
+
+  // Another quest may still be pledged on purpose. A page from before `accept` says neither, and still can.
+  brynn.send({ t: 'addAction', text: 'pledged', owner: '', cardId: lead, accept: false });
+  brynn.send({ t: 'addAction', text: 'from an old page', owner: '', cardId: lead });
+  await gm.sees('three quests', (v) => v.actions.length === 3);
+
+  // Once every quest is removed it can be accepted again, even in the same breath, and again only once.
+  for (const { id } of gm.view.actions) gm.send({ t: 'delAction', id });
+  for (const text of ['first', 'second']) gm.send({ t: 'addAction', text, owner: '', cardId: lead, accept: true });
+  await gm.settle();
+  await gm.sees('the first', (v) => v.actions.length === 1);
+  assert.deepEqual(texts(), ['first']);
+});

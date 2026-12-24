@@ -11,7 +11,7 @@ import {
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
 import { admit, hashToken, type HeroKey } from './heroes.ts';
-import { clean, isGlitch } from '../shared/text.ts';
+import { clean, fit, isGlitch } from '../shared/text.ts';
 import { FELL_HITS, MH, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -775,10 +775,14 @@ function handle(conn: Conn, msg: ClientMsg) {
       const owner = clean(msg.owner, 20);
       if (!text) return;
       if (room.phase !== 'adventure') return tell(conn, 'Quests can only be pledged during the adventure.');
-      if (room.actions.length >= MAX_CARDS) return tell(conn, 'The quest log is full.');
       const found = room.cards.find((c) => c.id === msg.cardId);
       // A quest pledged against any card of a group belongs to the group's lead.
       const card = found && leadOf(room, found);
+      // Two heroes can accept a proposal at once: only the first does, and the other gets back what they typed.
+      if (msg.accept === true && found && card?.kind === 'quest' && card.accepted) {
+        return send(conn, { t: 'error', msg: 'That proposal has already been accepted.', quest: { text: fit(msg.text, MAX_TEXT), owner, cardId: found.id } });
+      }
+      if (room.actions.length >= MAX_CARDS) return tell(conn, 'The quest log is full.');
       room.actions.push({ id: uid(), text, owner, by: conn.name, cardId: card?.id ?? null, done: false });
       addXp(room, conn.name, 5);
       fxAll(room, { k: 'quest' });

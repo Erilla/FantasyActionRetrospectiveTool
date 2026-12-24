@@ -176,6 +176,18 @@ test('text that a dying connection swallowed is sent again, once, and never twic
   assert.deepEqual(box.back(at({ phase: 'adventure' }), 100).again, [pledge]);
   assert.deepEqual(box.back(at({ phase: 'adventure', actions: [action('1', 'Fix it', 'Bob', 'a')] }), 200).again, []);
 
+  // An Accept that came second was turned down, not lost: it is not sent again, however soon the connection drops.
+  box = outbox();
+  const accept = { ...pledge, accept: true } as const;
+  box.sent(accept, at({ phase: 'adventure' }), 0);
+  assert.deepEqual(box.back(at({ phase: 'adventure' }), 100).again, [accept], 'lost before the realm answered');
+  box.turnedDown({ text: 'Fix it', owner: 'Bob', cardId: 'a' });
+  assert.deepEqual(box.back(at({ phase: 'adventure' }), 200), { again: [], late: [] });
+  // Another quest pledged for the same card is still waited for.
+  box.sent({ ...pledge, accept: false }, at({ phase: 'adventure' }), 0);
+  box.turnedDown({ text: 'Fix it', owner: 'Bob', cardId: 'a' });
+  assert.equal(box.back(at({ phase: 'adventure' }), 100).again.length, 1);
+
   // The party moved on meanwhile: the player is told what was lost, once.
   box = outbox();
   box.sent(add, empty, 0);

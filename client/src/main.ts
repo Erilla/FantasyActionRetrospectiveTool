@@ -172,7 +172,8 @@ function onMessage(msg: ServerMsg) {
       game.setPositions(msg.p);
       break;
     case 'error':
-      ui.toast(msg.msg);
+      if (msg.quest) typed.turnedDown(msg.quest);
+      ui.toast(msg.quest ? `${msg.msg}${ui.giveBack(msg.quest)}` : msg.msg);
       break;
     case 'refused':
       onRefused(msg);

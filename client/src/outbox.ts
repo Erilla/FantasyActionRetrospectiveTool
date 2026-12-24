@@ -1,4 +1,4 @@
-import { MAX_TEXT, type ClientMsg, type RoomView } from '../../shared/types';
+import { MAX_TEXT, type ClientMsg, type Pledge, type RoomView } from '../../shared/types';
 import { clean } from '../../shared/text';
 
 /** The messages that carry text a player wrote out. */
@@ -34,6 +34,11 @@ export function outbox() {
     },
     /** A view of the realm came over the connection the text went out on. */
     seen(room: RoomView, now: number) { waiting = unseen(room).filter((w) => now - w.at < GIVE_UP); },
+    /** The realm turned down an Accept because the proposal already was: that text is not lost, so it is let go. */
+    turnedDown(quest: Pledge) {
+      waiting = waiting.filter(({ msg }) => !(msg.t === 'addAction' && msg.accept && msg.cardId === quest.cardId
+        && clean(msg.text, MAX_TEXT) === clean(quest.text, MAX_TEXT) && clean(msg.owner, 20) === quest.owner));
+    },
     /** The first view after reconnecting: what has to be sent again, and what it is too late for. */
     back(room: RoomView, now: number): { again: Written[]; late: string[] } {
       const lost = unseen(room);
