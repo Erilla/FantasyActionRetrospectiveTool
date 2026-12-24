@@ -35,7 +35,7 @@ Object.assign(globalThis, { document: { createElement: (tag: string) => new El(t
 for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(globalThis, name, { configurable: true, value: {
   getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => { saved.set(k, v); }, removeItem: (k: string) => { saved.delete(k); },
 } });
-const { renderTopic } = await import('../client/src/ui.ts');
+const { giveBack, renderTopic } = await import('../client/src/ui.ts');
 const { G } = await import('../client/src/state.ts');
 
 const coins = { gold: 0, silver: 0, copper: 0 };
@@ -46,7 +46,8 @@ let cards: CardView[] = [];
 /** Draws the adventure at a topic, or another stage when there is none. */
 function show(topicId: string | null, more: Partial<RoomView> = {}) {
   const topicOrder = topicId ? cards.filter((c) => !c.parentId).map((c) => c.id) : [];
-  renderTopic({ code, phase: topicId ? 'adventure' : 'vote', cards, actions: [], players: [{ name: 'Ada' }], topicOrder, topicId, ...more } as unknown as RoomView);
+  G.room = { code, phase: topicId ? 'adventure' : 'vote', cards, actions: [], players: [{ name: 'Ada' }], topicOrder, topicId, ...more } as unknown as RoomView;
+  renderTopic(G.room);
 }
 const form = () => page.topic.querySelector('form')!;
 const boxes = () => { const [text, owner] = form().querySelectorAll('input'); return { text, owner }; };
@@ -81,7 +82,7 @@ test('a half-written quest waits with its own topic, and never moves to another'
   assert.deepEqual(written(), ['Fix the build', 'Bob']);
   assert.deepEqual(toasts(), [KEPT], 'said again, it does not pile up');
   form().fire('submit');
-  assert.deepEqual(sent, [{ t: 'addAction', text: 'Fix the build', owner: 'Bob', cardId: 'a' }]);
+  assert.deepEqual(sent, [{ t: 'addAction', text: 'Fix the build', owner: 'Bob', cardId: 'a', accept: false }]);
   show('b');
   assert.deepEqual(written(), ['Buy a server', '']);
 });
@@ -180,4 +181,60 @@ test('drafts survive a refresh, and damaged ones are ignored', async () => {
     saved.set('rq.drafts', bad);
     assert.equal(await reload(i + 2), undefined, bad);
   }
+});
+
+const label = () => form().querySelector('button')!.textContent;
+const accept = () => { cards[2] = { ...cards[2], accepted: true }; };
+
+test('a quest is sent as what its button says, also from a draft opened after the proposal was accepted', () => {
+  show('q'); openForm(); type(null, 'Bob');
+  // Someone else accepts it while this form stands open: it still says Accept, and the server turns it down.
+  accept(); show('q');
+  assert.equal(label(), 'Accept');
+  // Coming back to it, the same draft is one more quest.
+  show('a'); show('q');
+  assert.equal(label(), 'Pledge');
+  form().fire('submit');
+  assert.deepEqual(sent, [{ t: 'addAction', text: 'Try pairing', owner: 'Bob', cardId: 'q', accept: false }]);
+
+  cards[2] = card('q', { kind: 'quest', text: 'Try pairing' });
+  show('a'); show('q'); openForm(); form().fire('submit');
+  assert.deepEqual(sent[1], { t: 'addAction', text: 'Try pairing', owner: '', cardId: 'q', accept: true });
+});
+
+test('what a hero typed for a proposal someone else accepted first comes back, and is kept like any draft', () => {
+  const mine = { text: 'Pair on Mondays', owner: 'Bob', cardId: 'q' };
+  // The refusal can arrive before the view that shows the proposal accepted.
+  show('q'); openForm(); type(mine.text, mine.owner); form().fire('submit');
+  assert.equal(written(), null);
+  assert.match(giveBack(mine), /back in the box/);
+  accept(); show('q');
+  assert.deepEqual([written(), label()], [['Pair on Mondays', 'Bob'], 'Pledge']);
+  show('a'); show('q');
+  assert.deepEqual([written(), label()], [['Pair on Mondays', 'Bob'], 'Pledge']);
+  form().fire('submit');
+  assert.deepEqual(sent.map((m) => m.t === 'addAction' && m.accept), [true, false]);
+  // The proposal's own words are nothing to give back.
+  assert.equal(giveBack({ text: 'Try pairing', owner: '', cardId: 'q' }), '');
+  show('q');
+  assert.equal(written(), null);
+});
+
+test('a refused quest waits with its topic if the party has moved on, and never replaces another draft', () => {
+  const mine = { text: 'Pair on Mondays', owner: 'Bob', cardId: 'q' };
+  accept(); show('a'); openForm(); type('Fix the build');
+  assert.match(giveBack(mine), /kept with its topic/);
+  assert.deepEqual(written(), ['Fix the build', ''], 'the topic in front is left alone');
+  show('q');
+  assert.deepEqual(written(), ['Pair on Mondays', 'Bob']);
+  type('Something else');
+  for (const at of ['q', 'a']) {
+    show(at);
+    assert.match(giveBack(mine), /not added: Pair on Mondays — Bob/, 'only quoted');
+  }
+  show('q');
+  assert.deepEqual(written(), ['Something else', 'Bob']);
+  // A card that has been burned since has no topic to keep it with.
+  cards = [cards[0], cards[1]]; show('a');
+  assert.match(giveBack(mine), /not added: Pair on Mondays/);
 });
