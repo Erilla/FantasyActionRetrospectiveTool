@@ -152,6 +152,11 @@ A `Dockerfile` is included for hosting. Any host that supports WebSockets and a
 long-running Node process will do; a single instance is expected, since realms
 live in that process's memory.
 
+One connection or address can only found so many realms, try so many wrong codes
+and hold so many connections (see `server/limits.ts`); all are far above what an
+office of 30 does. On Railway the address is the one its proxy gives in
+`X-Real-IP`. Behind any other proxy, everyone counts as one address.
+
 ## Running the tests
 
 ```bash
@@ -177,6 +182,8 @@ answers `/healthz` and stops cleanly.
   so there are no image or audio assets.
 - `server/index.ts`: a small Node server that serves the built client and
   relays the game over one WebSocket (`/ws`).
+- `server/limits.ts`: how much one connection or address may do. `server/web.ts`:
+  serves the built client.
 - `shared/types.ts`: the message protocol and game constants (coin limits and values).
 - `shared/text.ts`: tidies what players type, the same way in the browser and on
   the server: one line, nothing invisible or text-reversing, and never cut
