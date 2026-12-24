@@ -156,7 +156,7 @@ button.tiny { padding: 2px 4px; font-size: 6px; }
 .cards li.treasure { border-left-color: #e8a820; }
 .cards li.monster { border-left-color: var(--bad); }
 .cards li.quest { border-left-color: #3f7fc0; }
-.cards li.veiled { filter: grayscale(1); opacity: .6; background: #f3efe6; border-style: dashed; }
+.cards li.veiled { filter: grayscale(1); opacity: .8; background: #f3efe6; border-style: dashed; }
 .cards li.veiled .t { color: var(--dim); font-style: italic; }
 .tag.veiled { background: #6b6358; color: #ece6da; }
 .cards li.done .t { text-decoration: line-through; color: var(--dim); }

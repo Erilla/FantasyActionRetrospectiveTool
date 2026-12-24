@@ -63,9 +63,9 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; hin
   quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
 const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. You can read everyone\'s cards, dimmed until the muster. The bar and the Proving Grounds open after the gather; the arena is being built and opens for the adventure.' },
+  gather: { name: 'Gather', hint: 'Walk to each place and add cards: what went well at the Treasure Trove (north-west), what went badly at the Monster Lair (north-east), what to start doing at the Quest Board (south). Cards are anonymous, and others\' are dimmed until the muster. The bar and the Proving Grounds open after the gather, the arena for the adventure.' },
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies. The arena is half built: it opens for the adventure.' },
-  vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper. The arena is nearly built: it opens for the adventure.' },
+  vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold (worth 5), 3 silver (2 each), 5 copper (1 each). Click a coin you spent to take it back. Nobody sees who spent what. The arena opens for the adventure.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
   chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle and copy it to keep.' },
 };
@@ -149,7 +149,9 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
     const cls = room.players.find((p) => p.id === room.you.id)?.cls ?? 'knight';
     el.textContent = card.kind === 'monster' ? `SPACE — ${ATTACK_NAME[cls]}` : 'SPACE — cheer the treasure';
   } else {
-    el.textContent = `E — open the ${KIND[zone.id].title}`;
+    // The board opens by itself on the way in; once it is open, E only moves the keyboard into it.
+    if (open === zone.id && room.phase !== 'gather') { el.hidden = true; return; }
+    el.textContent = open === zone.id ? 'E — write a card' : `E — open the ${KIND[zone.id].title}`;
   }
   el.hidden = false;
 }
@@ -161,6 +163,7 @@ export function closePanel() {
   open = null;
   listEl = cardForm = null;
   $('panel').hidden = true;
+  setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
@@ -257,6 +260,7 @@ export function openPanel(id: PanelId, focus = true) {
   }
   panel.hidden = false;
   renderPanel(room);
+  setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
   if (focus && cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
 }
 
