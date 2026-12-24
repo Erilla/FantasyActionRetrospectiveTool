@@ -120,14 +120,13 @@ test('the Game Master can hand the staff to a hero who is here; nobody else can'
   const gm = await found(t, server, 'HAND', 'Aldric');
   const brynn = await join(t, server, 'HAND', 'Brynn');
   const cora = await join(t, server, 'HAND', 'Cora');
-  const id = (name: string) => gm.view.players.find((p) => p.name === name)!.id;
   // A stand-in takes over while the Game Master is away, then gives the staff back.
   await leaves(gm, brynn);
   brynn.send({ t: 'claimGm' });
   await brynn.sees('the staff', (v) => v.gm === 'Brynn');
   const back = await join(t, server, 'HAND', 'Aldric', gm.token);
   const aldric = back.view.you.id;
-  cora.send({ t: 'giveGm', to: id('Cora') });
+  cora.send({ t: 'giveGm', to: cora.view.you.id });
   back.send({ t: 'giveGm', to: aldric });
   brynn.send({ t: 'giveGm', to: 9999 });
   await brynn.settle(back, cora);
@@ -188,7 +187,7 @@ test('an unknown code is refused and creates nothing; founding creates it, once'
 
 test('a damaged save is refused and left as it is', { timeout: 30_000 }, async (t) => {
   const server = await startServer(t);
-  const damaged: Record<string, string> = { CUT: '{"code":"CUT","gm":"Aldric","cards":[{"id"', EMPTY: '', OTHER: '{"hello":1}', KEYS: '{"cards":[],"actions":[],"xp":{},"heroes":7}' };
+  const damaged: Record<string, string> = { NOGM: '{"gm":null,"cards":[],"actions":[],"xp":{}}', CUT: '{"code":"CUT","gm":"Aldric","cards":[{"id"', EMPTY: '', OTHER: '{"hello":1}', KEYS: '{"cards":[],"actions":[],"xp":{},"heroes":7}' };
   for (const [realm, text] of Object.entries(damaged)) fs.writeFileSync(path.join(server.dataDir, `${realm}.json`), text);
   for (const realm of Object.keys(damaged)) {
     assert.equal(await refused(t, server, realm, 'Aldric'), 'unreadable', realm);
@@ -226,4 +225,21 @@ test('a page from before secrets is told to refresh, until it does', { timeout: 
   for (const msg of heard) assert.deepEqual([msg.t, /out of date/.test(msg.msg ?? '')], ['error', true]);
   await gm.settle();
   assert.equal(gm.view.players.length, 1);
+});
+
+test('when two heroes reach for the staff at once, one gets it and everyone is told who', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'GRAB', 'Aldric');
+  const ann = await join(t, server, 'GRAB', 'Ann');
+  const bob = await join(t, server, 'GRAB', 'Bob');
+  gm.disconnect();
+  for (const hero of [ann, bob]) await hero.sees('the Game Master gone', (v) => !v.gmOnline);
+  ann.send({ t: 'claimGm' });
+  bob.send({ t: 'claimGm' });
+  await ann.settle(bob);
+  await bob.settle(ann);
+  const winner = ann.view.gm;
+  assert.ok(['Ann', 'Bob'].includes(winner));
+  assert.equal(bob.view.gm, winner);
+  for (const hero of [ann, bob]) assert.deepEqual(hero.errors, [`${winner} takes the GM staff while Aldric is away.`]);
 });

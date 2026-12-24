@@ -158,7 +158,7 @@ export interface RoomView {
   myMood: number;
   /** Trees and rocks struck: tile index → blows so far (FELL_HITS or more means it's gone). */
   felled: Record<string, number>;
-  /** What every hero got up to; nothing secret. */
+  /** What every hero got up to; nothing secret (others' mood stones are left out until the chronicle). */
   stats: Stats;
   /** The bout in the Proving Grounds, if one is on. */
   duel: DuelView | null;
@@ -180,7 +180,7 @@ export type Fx =
   | { k: 'levelUp'; name: string; level: number }
   /** Hero `by` has just become a cultist. It says nothing about what they typed, or where. */
   | { k: 'cultist'; by: number; name: string }
-  /** A hero poked something in the world; `i` picks which one (a crop), `v` is the dummy's damage. */
+  /** A hero poked something in the world; `i` picks which one (a crop), `v` is the dummy's damage. A mood stone's splash is nobody's (0). */
   | { k: 'poke'; by: number; what: Poke; i?: number; v?: number }
   /** Every lamp in the square is lit. */
   | { k: 'aglow' }

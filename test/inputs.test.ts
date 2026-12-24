@@ -120,9 +120,10 @@ test('controls used at the wrong time, by the wrong hero or on the wrong thing d
     const before = look();
     for (const msg of msgs) hero.send(msg);
     // A mood stone sends everyone a fresh view.
-    const stones = gm.view.stats[hero.name]?.moods ?? 0;
+    const stones = hero.view.stats[hero.name]?.moods ?? 0;
     hero.send({ t: 'mood', v: 3 });
-    await gm.sees('a fresh view', (v) => v.stats[hero.name]?.moods === stones + 1);
+    await hero.sees('a fresh view', (v) => v.stats[hero.name]?.moods === stones + 1);
+    await hero.settle(gm);
     assert.equal(look(), before, JSON.stringify(msgs));
   };
   // Double clicks: the second finds nothing left to do.

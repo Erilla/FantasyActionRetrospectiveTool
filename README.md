@@ -16,8 +16,8 @@ runs the retro there.
 The hero who founds the realm is the Game Master (GM) and moves the party through five phases.
 
 1. **Gather.** Walk to each place and add cards. Cards are anonymous. Everyone can
-   read everyone's cards, but other heroes' cards are drawn greyed out and
-   marked "Not yet revealed" until the next phase. You can edit or burn your
+   read everyone's cards, but other heroes' cards are drawn greyed out until
+   the next phase. You can edit or burn your
    own cards; edits are allowed until the Tribute begins. To keep the party
    on its cards, the tavern bar and the Proving Grounds are closed until the
    Muster (the bar's shutters are barred and no duels can be fought). Stepping
@@ -111,7 +111,7 @@ and hears what you do.
 
 The Chronicle ends with **Tavern Tales**: playful awards for how the party
 played (Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with
-every hero's numbers beneath.
+every hero's numbers beneath. Heroes who tie share the award.
 
 ## Running it
 
@@ -146,9 +146,10 @@ npm test
 
 Needs Node.js 22 (the app itself runs on 20). The tests in `test/` start the real server on
 a free port with a temporary save folder, and play through it over WebSocket: one
-full retro, the rules for the bar and duels, who may join, saving and restarting, and every kind of
-odd, broken or hostile input. They take a
-few seconds and leave nothing behind. The clean-shutdown test is skipped on Windows,
+full retro, the rules for the bar and duels, who may join, saving and restarting, lost
+connections, what the messages give away about cards, votes and moods, and every kind of
+odd, broken or hostile input. They take
+under a minute and leave nothing behind. The clean-shutdown test is skipped on Windows,
 which can't send Node a SIGTERM.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the build and the tests on every
@@ -177,11 +178,13 @@ only a hash of it (never sent to anyone). Joining with a name that is taken, or
 one that differs only in capitals, spaces or punctuation, is refused.
 
 Someone who changes device or clears their browser loses their secret. Once
-their hero has left, the Game Master can press **Release** beside the name under
+their hero has left (one whose connection has gone silent is dropped after some
+twenty seconds), the Game Master can press **Release** beside the name under
 "Away" in the party list, and the next browser to join with that name plays the
 hero, cards and XP included. The whole party is told, because that next browser
 could be anyone's, the Game Master's too. The hero's earlier browser goes on
-working. If the Game Master is the one away, anyone can take the GM staff first.
+working. If the Game Master is the one away, anyone can take the GM staff first,
+and the whole party is told.
 
 The Game Master can hand the role to anyone who is here, such as the original
 Game Master once they are back: hover over them in the party list and press

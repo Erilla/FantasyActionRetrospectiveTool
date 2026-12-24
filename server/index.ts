@@ -86,6 +86,8 @@ interface Conn {
   placed: boolean;
   beer: { sips: number; until: number } | null;
   lastChallenge: number; lastDuelHit: number;
+  /** Times in a row it has been asked whether it is still there without a word back. */
+  silent: number;
   /** What is left of its message limits (see LIMITS), and when it was last told it had passed one. */
   allowance: Record<keyof typeof LIMITS, { left: number; at: number }>; lastWarned: number;
   /** Heroes who turned this one down, and until when they can't be challenged again. */
@@ -137,7 +139,7 @@ function loadRoom(code: string): Room | 'missing' | 'unreadable' {
 /** Reads a saved realm, bringing older saves up to date. Throws if it isn't one. */
 function parseRoom(code: string, json: string): Room {
   const data = JSON.parse(json) as RoomData | null;
-  if (!Array.isArray(data?.cards) || !Array.isArray(data.actions) || !data.xp || typeof data.xp !== 'object' || (data.heroes && !Array.isArray(data.heroes))) throw new Error('not a saved realm');
+  if (!Array.isArray(data?.cards) || !Array.isArray(data.actions) || !data.xp || typeof data.xp !== 'object' || (data.heroes && !Array.isArray(data.heroes)) || !['string', 'undefined'].includes(typeof data.gm)) throw new Error('not a saved realm');
   // Realms saved when new sprints existed may carry `sprint` and `archive`; they are ignored.
   const room: Room = { ...newRoom(code), ...data, code };
   // Realms saved before the lamps and the mood well existed have neither.
@@ -258,6 +260,21 @@ const moodCounts = (room: Room) => {
   return counts;
 };
 
+/**
+ * Everyone's tallies. Nobody may see whose mood stone is whose, and a tally that goes up in the same update as the
+ * stones in the well would say so: until the chronicle, how many stones a hero has dropped is told to that hero only.
+ */
+function statsFor(room: Room, conn: Conn): Stats {
+  if (room.phase === 'chronicle') return room.stats;
+  const out: Stats = byName();
+  for (const [name, all] of Object.entries(room.stats)) {
+    const { moods, ...rest } = all;
+    if (name === conn.name) out[name] = all;
+    else if (Object.keys(rest).length) out[name] = rest;
+  }
+  return out;
+}
+
 function view(room: Room, conn: Conn): RoomView {
   const reveal = room.phase !== 'gather';
   const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
@@ -292,7 +309,7 @@ function view(room: Room, conn: Conn): RoomView {
     mood: moodCounts(room),
     myMood: room.mood[conn.name] ?? 0,
     felled: Object.fromEntries(Object.keys(room.felled).map((i) => [i, blowsOn(room, Number(i))]).filter(([, n]) => n)),
-    stats: room.stats,
+    stats: statsFor(room, conn),
     duel: duelView(room),
     challenge: incoming(room, conn),
     challenging: outgoing(room, conn),
@@ -381,6 +398,8 @@ function setPhase(room: Room, phase: Phase) {
   const from = room.phase;
   if (from === phase) return;
   if (from === 'gather') payOnce(room, 'card', room.bonuses.wrote, CARD_BONUS);
+  // Before the adventure the cards can still change, so the topics are drawn up again when it next begins.
+  if (PHASES.indexOf(phase) < PHASES.indexOf('adventure')) { room.topicOrder = []; room.topicIndex = 0; }
   // Only stepping back from the chronicle returns to the topics as they were.
   if (phase === 'adventure' && (from !== 'chronicle' || room.topicOrder.length === 0)) {
     // The whole party is paid, voters or not: who voted, and with how much, stays secret.
@@ -408,6 +427,9 @@ function closeUp(room: Room) {
 /** Takes a card out of its group. A lead that leaves hands the group (and its name) to the next member. */
 function detach(room: Room, card: Card) {
   const lead = leadOf(room, card);
+  // Whoever leads it, a pack that has shrunk is a different foe: let its strength be measured again.
+  const resized = [lead, ...membersOf(room, lead)];
+  if (resized.length > 1) for (const c of resized) if (!c.slain) { delete c.maxHp; delete c.hp; }
   if (card.parentId) {
     delete card.parentId;
   } else {
@@ -426,8 +448,9 @@ function detach(room: Room, card: Card) {
 function group(room: Room, card: Card, into: Card) {
   const lead = leadOf(room, into);
   if (card.kind !== lead.kind || leadOf(room, card) === lead) return;
-  const moving = [card, ...(card.parentId ? [] : membersOf(room, card))];
-  if (card.parentId) delete card.parentId;
+  // A card already in another group leaves it properly first: a card left behind on its own must lose the group's name.
+  if (card.parentId) detach(room, card);
+  const moving = [card, ...membersOf(room, card)];
   for (const c of moving) {
     // Coins already placed (if the GM stepped back from the tribute) follow the cards into the group.
     for (const [name, v] of Object.entries(c.votes)) {
@@ -782,6 +805,9 @@ function handle(conn: Conn, msg: ClientMsg) {
       const a = room.actions.find((x) => x.id === msg.id);
       if (!a || !canRemove(room, conn, a)) return;
       room.actions = room.actions.filter((x) => x !== a);
+      // A proposal whose quest is gone again is no longer accepted.
+      const card = room.cards.find((c) => c.id === a.cardId);
+      if (card?.accepted && !room.actions.some((x) => x.cardId === card.id)) delete card.accepted;
       break;
     }
     case 'setClass':
@@ -791,10 +817,13 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (inDuel(room, conn)) return tell(conn, 'Finish the duel before changing class.');
       conn.cls = msg.cls;
       break;
-    case 'claimGm':
+    case 'claimGm': {
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
+      const was = room.gm;
       room.gm = conn.name;
+      for (const c of room.conns.values()) tell(c, `${conn.name} takes the GM staff while ${was} is away.`);
       break;
+    }
     case 'giveGm': {
       const heir = room.conns.get(Number(msg.to));
       if (!isGm || !heir || heir === conn) return;
@@ -913,7 +942,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (!Number.isInteger(v) || v < 1 || v > MOODS.length) return;
       room.mood[conn.name] = v;
       bump(room, conn.name, 'moods');
-      fxAll(room, { k: 'poke', by: conn.id, what: 'splash' });
+      // Everyone hears the splash; nobody is told whose it was.
+      fxAll(room, { k: 'poke', by: 0, what: 'splash' });
       break;
     }
     default:
@@ -955,11 +985,16 @@ const server = http.createServer((req, res) => {
   });
 });
 
+/** Every connection there is, in a realm or not. */
+const open = new Set<Conn>();
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 wss.on('connection', (ws) => {
-  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(),
+  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(), silent: 0,
     allowance: { all: { left: LIMITS.all.burst, at: 0 }, heavy: { left: LIMITS.heavy.burst, at: 0 } } };
+  open.add(conn);
+  ws.on('pong', () => { conn.silent = 0; });
   ws.on('message', (raw) => {
+    conn.silent = 0;
     if (!spend(conn, 'all')) return;
     let msg: ClientMsg | null;
     // What isn't a message at all is not worth a line in the log.
@@ -971,9 +1006,17 @@ wss.on('connection', (ws) => {
       console.error('bad message', err);
     }
   });
-  ws.on('close', () => { outdated.delete(conn); leave(conn); });
+  ws.on('close', () => { open.delete(conn); outdated.delete(conn); leave(conn); });
   ws.on('error', () => leave(conn));
 });
+
+// A laptop that sleeps or loses its network says nothing: its hero would stand about for many minutes, and if it was
+// the Game Master nobody could take the staff. Browsers answer a ping by themselves, even in a tab in the background.
+setInterval(() => {
+  for (const conn of open) {
+    if (++conn.silent > 3) conn.ws.terminate(); else conn.ws.ping();
+  }
+}, 5000);
 
 // Positions are relayed ten times a second; everything else is sent when it changes.
 // Every few seconds tankards go flat, and tallies from walking, emotes and other pokes are sent and saved.

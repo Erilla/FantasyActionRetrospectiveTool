@@ -142,3 +142,63 @@ test('tallies reach everyone even when the realm is saved before they are sent',
     await gm.sees(`${n} emotes`, (v) => v.stats.Brynn?.emotes === n);
   }
 });
+
+test('a card dragged from one group to another leaves the first one tidy', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'GROUPS', 'Aldric');
+  for (const text of ['flaky tests', 'slow tests', 'too many meetings']) await gm.addCard('monster', text);
+  await moveTo('muster', gm);
+  gm.send({ t: 'group', id: gm.card('slow tests').id, into: gm.card('flaky tests').id });
+  gm.send({ t: 'nameGroup', id: gm.card('flaky tests').id, name: 'Testing' });
+  await gm.sees('the name', (v) => v.cards.some((c) => c.title === 'Testing'));
+
+  gm.send({ t: 'group', id: gm.card('slow tests').id, into: gm.card('too many meetings').id });
+  await gm.sees('the move', () => gm.card('slow tests').parentId === gm.card('too many meetings').id);
+  // The arena would have shown the lone card as "Testing", with its own words nowhere to be seen.
+  assert.equal(gm.card('flaky tests').title, undefined);
+});
+
+test('a pack that loses a monster is measured again', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'SHRINK', 'Aldric');
+  await gm.addCard('monster', 'flaky tests');
+  await gm.addCard('monster', 'slow tests');
+  await moveTo('muster', gm);
+  gm.send({ t: 'group', id: gm.card('slow tests').id, into: gm.card('flaky tests').id });
+  await moveTo('adventure', gm);
+  assert.equal(gm.card('flaky tests').maxHp, 60);
+  await moveTo('muster', gm);
+  gm.send({ t: 'ungroup', id: gm.card('slow tests').id });
+  await moveTo('adventure', gm);
+  assert.equal(gm.card('flaky tests').maxHp, 40);
+});
+
+test('cards changed after stepping back are faced as they now are, even if the chronicle comes before the adventure', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'TOPICS', 'Aldric');
+  await gm.addCard('monster', 'old');
+  for (const phase of ['adventure', 'chronicle', 'gather'] as const) await moveTo(phase, gm);
+  gm.send({ t: 'delCard', id: gm.card('old').id });
+  await gm.addCard('monster', 'new');
+  // Straight past the adventure, and then back into it.
+  await moveTo('chronicle', gm);
+  await moveTo('adventure', gm);
+  assert.deepEqual(gm.view.topicOrder, [gm.card('new').id]);
+  assert.equal(gm.view.topicId, gm.card('new').id);
+});
+
+test('a proposed quest stops being accepted once every quest pledged for it is removed', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'ACCEPT', 'Aldric');
+  await gm.addCard('quest', 'pair more');
+  await moveTo('adventure', gm);
+  const cardId = gm.card('pair more').id;
+  for (const text of ['pair on Mondays', 'pair on Fridays']) gm.send({ t: 'addAction', text, owner: '', cardId });
+  await gm.sees('both quests', (v) => v.actions.length === 2);
+  gm.send({ t: 'delAction', id: gm.view.actions[0].id });
+  await gm.sees('one quest', (v) => v.actions.length === 1);
+  assert.equal(gm.card('pair more').accepted, true);
+  gm.send({ t: 'delAction', id: gm.view.actions[0].id });
+  await gm.sees('no quests', (v) => v.actions.length === 0);
+  assert.ok(!gm.card('pair more').accepted);
+});

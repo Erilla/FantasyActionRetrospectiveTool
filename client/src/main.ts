@@ -59,21 +59,47 @@ let lastPhase: Phase | null = null;
 /** What was typed and sent but not yet seen in the realm, and whether this connection has shown the realm yet. */
 const typed = outbox();
 let greeted = false;
+/** Whether this hero went on to be played in another window, which this one leaves alone. */
+let elsewhere = false;
+/** Seconds since the server was last heard from. In a realm it says where everyone is ten times a second. */
+let quiet = 0;
+setInterval(() => {
+  // A network can die without a word, and the browser may not notice for many minutes.
+  if (joined && ws && ws.readyState !== WebSocket.CLOSED && ++quiet >= 10) lost();
+}, 1000);
+
+/** The connection is gone, or as good as. Tries again in a moment, for as long as it takes. */
+function lost() {
+  ws?.close();
+  ws = null;
+  setBusy(false);
+  if (started) {
+    ui.setTrouble({ title: 'Connection lost', text: 'Trying to get back to the realm. What you see may be out of date, and what you do now is not sent.' });
+    ui.toast('Connection lost. Reconnecting…');
+  } else {
+    foundButton.hidden = true;
+    refusedBox.querySelector('p')!.textContent = 'The server is not answering. Trying again…';
+    refusedBox.hidden = false;
+  }
+  clearTimeout(retry);
+  retry = setTimeout(connect, 1500);
+}
 
 function connect() {
   clearTimeout(retry);
   if (!joined) return;
   ws?.close();
   greeted = false;
+  quiet = 0;
   const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => { if (sock === ws) { sendJoin(); game.resendPosition(); } };
-  ws.onmessage = (e) => { if (sock === ws) onMessage(JSON.parse(e.data) as ServerMsg); };
+  ws.onmessage = (e) => { quiet = 0; if (sock === ws) onMessage(JSON.parse(e.data) as ServerMsg); };
   ws.onclose = (e) => {
     if (sock !== ws || !joined) return;
-    setBusy(false);
-    if (e.code === 4000) { ui.toast('This hero joined from another window.'); return; }
-    if (started) ui.toast('Connection lost. Reconnecting…');
-    retry = setTimeout(connect, 1500);
+    if (e.code !== 4000) return lost();
+    joined = null;
+    elsewhere = true;
+    ui.setTrouble({ title: 'Playing in another window', text: 'This hero is now being played in another window or tab, so this one has stopped. Refresh this page to play here instead.' });
   };
 }
 function sendJoin() {
@@ -91,7 +117,7 @@ G.send = (msg: ClientMsg) => {
   // Walking about is not worth a word; anything else was meant to do something.
   if (started && msg.t !== 'move' && performance.now() - toldAt > 1500) {
     toldAt = performance.now();
-    ui.toast('Not connected, so that was not sent. Try again in a moment.');
+    ui.toast(elsewhere ? 'This hero is being played in another window. Refresh this page to play here.' : 'Not connected, so that was not sent. Try again in a moment.');
   }
   return false;
 };
@@ -118,6 +144,7 @@ function onMessage(msg: ServerMsg) {
       if (greeted) typed.seen(msg.s, performance.now());
       else {
         greeted = true;
+        ui.setTrouble(null);
         const { again, late } = typed.back(msg.s, performance.now());
         for (const m of again) ws?.send(JSON.stringify(m));
         for (const text of late) ui.toast(`The connection dropped before this arrived, and it is too late to add it now: ${text}`);

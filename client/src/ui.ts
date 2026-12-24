@@ -63,9 +63,9 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; hin
   quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
 const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Roam the realm. Stash treasures in the Trove, unleash monsters in the Lair and post ideas on the Quest Board. You can read everyone\'s cards, dimmed until the muster. The bar and the Proving Grounds open after the gather; the arena is being built and opens for the adventure.' },
+  gather: { name: 'Gather', hint: 'Walk to each place and add cards: what went well at the Treasure Trove (north-west), what went badly at the Monster Lair (north-east), what to start doing at the Quest Board (south). Cards are anonymous; others\' are dimmed until the muster. The bar and the Proving Grounds open then, the arena for the adventure.' },
   muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies. The arena is half built: it opens for the adventure.' },
-  vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold, 3 silver, 5 copper. The arena is nearly built: it opens for the adventure.' },
+  vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold (worth 5), 3 silver (2 each), 5 copper (1 each). Click a coin you spent to take it back. Nobody sees who spent what. The arena opens for the adventure.' },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
   chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle and copy it to keep.' },
 };
@@ -88,6 +88,8 @@ export function groupsOf(cards: CardView[]): Group[] {
 export const groupOf = (room: RoomView, lead: CardView) => groupsOf(room.cards).find((g) => g.lead.id === lead.id)!;
 /** Every card's text in a group; the lead's own text is left out when it already stands as the title. */
 export const memberTexts = (g: Group) => [...(g.lead.title ? [g.lead] : []), ...g.members].map((c) => c.text ?? '');
+/** The quests pledged at a topic, wherever in its group they were pledged: cards can be grouped after stepping back. */
+const pledgedAt = (room: RoomView, g: Group) => room.actions.filter((a) => a.cardId === g.lead.id || g.members.some((m) => m.id === a.cardId));
 const groupLabel = (g: Group) => `${GROUP_NAME[g.lead.kind]} of ${g.members.length + 1}`;
 
 type PanelId = CardKind | 'chronicle' | 'log' | 'well';
@@ -95,7 +97,7 @@ let open: PanelId | null = null;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
-let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement } | null = null;
+let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement; toggle: HTMLElement } | null = null;
 
 export function toast(msg: string) {
   // Said again while it still shows, it starts over and doesn't pile up.
@@ -147,7 +149,9 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
     const cls = room.players.find((p) => p.id === room.you.id)?.cls ?? 'knight';
     el.textContent = card.kind === 'monster' ? `SPACE — ${ATTACK_NAME[cls]}` : 'SPACE — cheer the treasure';
   } else {
-    el.textContent = `E — open the ${KIND[zone.id].title}`;
+    // The board opens by itself on the way in; once it is open, E only moves the keyboard into it.
+    if (open === zone.id && room.phase !== 'gather') { el.hidden = true; return; }
+    el.textContent = open === zone.id ? 'E — write a card' : `E — open the ${KIND[zone.id].title}`;
   }
   el.hidden = false;
 }
@@ -159,6 +163,7 @@ export function closePanel() {
   open = null;
   listEl = cardForm = null;
   $('panel').hidden = true;
+  setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
@@ -255,6 +260,7 @@ export function openPanel(id: PanelId, focus = true) {
   }
   panel.hidden = false;
   renderPanel(room);
+  setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
   if (focus && cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
 }
 
@@ -345,7 +351,6 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const naming = grouped && editing?.id === card.id && editing.naming ? editing : null;
   if (room.phase === 'gather') {
     if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: steady(() => G.send({ t: 'delCard', id: card.id })) }, 'Burn')].filter((k): k is HTMLElement => !!k));
-    else side.append(h('span', { class: 'tag veiled', title: 'Someone else\'s card: shown in full at the muster' }, 'Not yet revealed'));
   } else if (room.phase === 'muster') {
     const edit = !grouped && card.mine && editButton(card);
     if (edit) side.append(edit);
@@ -354,7 +359,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
         class: 'mini', title: `Give this ${GROUP_NAME[card.kind]} a name`,
         onclick: () => startNaming(card),
       }, 'Name'));
-      if (!card.title) side.append(h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: card.id }) }, 'Split'));
+      if (!card.title && !naming) side.append(h('button', { class: 'mini', title: 'Split this card out of the group', onclick: () => G.send({ t: 'ungroup', id: card.id }) }, 'Split'));
     }
   } else if (room.phase === 'vote') {
     for (const c of COINS) {
@@ -375,7 +380,8 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
     naming ? editBox(naming.box) : grouped ? h('span', { class: 't' }, h('span', { class: 'tag kin' }, groupLabel(group)), h('b', {}, group.title)) : cardText(card, card.text),
     side);
   if (grouped) {
-    const shown = [...(card.title ? [card] : []), ...group.members];
+    // While the title makes way for the box that names the group, the first card's own words have to stand somewhere.
+    const shown = [...(card.title || naming ? [card] : []), ...group.members];
     li.append(h('ul', { class: 'members' }, ...shown.map((m) => {
       const row = h('li', {}, cardText(m, m.text ?? ''),
         canEdit(room, m) && editButton(m),
@@ -456,7 +462,7 @@ function renderPanel(room: RoomView) {
         h('button', { onclick: download }, 'Download .md'),
         h('span', { class: 'dim' }, 'A plain retrospective: cards, votes, actions, mood and Tavern Tales.')),
       won.length ? h('div', { class: 'awards' }, h('h3', {}, 'Tavern Tales'),
-        h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, a.who), h('span', { class: 'dim' }, a.text))))) : '',
+        h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, listed(a.who)), h('span', { class: 'dim' }, a.text))))) : '',
       statTable(room, numbers),
       h('pre', { class: 'chronicle' }, md));
     const table = listEl.querySelector('.stats table');
@@ -521,14 +527,18 @@ const AWARDS: { key: StatKey; title: string; unit: (n: number) => string }[] = [
 /** A tile of the map is a metre. */
 const metres = (px: number) => (px >= 16_000 ? `${(px / 16_000).toFixed(1)} km` : `${Math.round(px / 16)} m`);
 
-/** The hero with the highest number for each award (ties go to the first alphabetically). */
+/** "Ada", "Ada and Bo", "Ada, Bo and Cy". */
+const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+
+/** Who has the highest number for each award. Heroes whose numbers read the same share it. */
 export function awards(room: RoomView) {
   const heroes = Object.keys(room.stats).sort();
   return AWARDS.flatMap((a) => {
-    let who = '', n = 0;
-    for (const h of heroes) { const v = room.stats[h][a.key] ?? 0; if (v > n) { who = h; n = v; } }
-    if (a.key === 'distance' && n < 16) return [];
-    return n > 0 ? [{ title: a.title, who, text: a.unit(Math.round(n)) }] : [];
+    const n = Math.max(0, ...heroes.map((h) => room.stats[h][a.key] ?? 0));
+    if (n <= 0 || (a.key === 'distance' && n < 16)) return [];
+    const text = a.unit(Math.round(n));
+    const who = heroes.filter((h) => a.unit(Math.round(room.stats[h][a.key] ?? 0)) === text);
+    return [{ title: a.title, who, text: who.length > 1 ? `${text} each` : text }];
   });
 }
 
@@ -551,7 +561,7 @@ export function chronicle(room: RoomView): string {
       const pts = showVotes ? ` (${score} ${score === 1 ? 'point' : 'points'})` : '';
       out.push(`- ${g.members.length ? `**${md(g.title)}**` : md(g.lead.text ?? '')}${pts}`);
       if (g.members.length) for (const t of memberTexts(g)) out.push(`  - ${md(t)}`);
-      for (const a of room.actions.filter((x) => x.cardId === g.lead.id)) out.push(`  - Action: ${md(a.text)}${ownerSuffix(md(a.owner))}${a.done ? ' (done)' : ''}`);
+      for (const a of pledgedAt(room, g)) out.push(`  - Action: ${md(a.text)}${ownerSuffix(md(a.owner))}${a.done ? ' (done)' : ''}`);
     }
   }
   out.push('', '## Actions', '');
@@ -562,7 +572,7 @@ export function chronicle(room: RoomView): string {
   const won = awards(room);
   if (won.length) {
     out.push('', '## Tavern Tales', '');
-    for (const a of won) out.push(`- **${a.title}:** ${md(a.who)}, ${a.text}`);
+    for (const a of won) out.push(`- **${a.title}:** ${listed(a.who.map(md))}, ${a.text}`);
   }
   return out.join('\n') + '\n';
 }
@@ -590,7 +600,7 @@ let askTimer = 0;
 function askButton(key: string, label: string, title: string, act: () => void) {
   const sure = asking === key;
   return h('button', {
-    class: `mini tiny ${sure ? 'danger' : ''}`, title,
+    class: `mini tiny ${sure ? 'danger' : ''}`, title, 'data-key': key,
     onclick: steady(() => {
       clearTimeout(askTimer);
       asking = sure ? '' : key;
@@ -620,8 +630,25 @@ function classBadge(cls: HeroClass | 'cultist') {
   return pic;
 }
 
-function renderParty(room: RoomView) {
-  const scrolled = document.querySelector('.party.away')?.scrollTop ?? 0;
+/**
+ * Redraws, and gives the keyboard back the button it was on: redrawing makes new buttons, and someone going about
+ * with the Tab key would be sent back to the start by every little thing the others do.
+ */
+function keepingFocus(draw: () => void) {
+  const had = document.activeElement;
+  const box = had?.closest('#hud > *');
+  // What was clicked with the mouse is let go, so that the keys go back to the game.
+  if (!had || !box || !G.tabbing || !had.matches('button, summary, input[type=checkbox]')) return draw();
+  const like = (el: Element) => [(el as HTMLElement).dataset.key ?? `${el.textContent} ${el.getAttribute('aria-label')} ${el.getAttribute('title')}`, el.closest('li')?.querySelector('span')?.textContent].join('|');
+  const alike = (what: string) => [...box.querySelectorAll<HTMLElement>('button, summary, input[type=checkbox]')].filter((el) => like(el) === what);
+  const what = like(had), n = alike(what).indexOf(had as HTMLElement);
+  draw();
+  if (!had.isConnected) alike(what)[n]?.focus({ preventScroll: true });
+}
+
+const renderParty = (room: RoomView) => keepingFocus(() => drawParty(room));
+function drawParty(room: RoomView) {
+  const scrolled = [...document.querySelectorAll('.party')].map((el) => [el.className, el.scrollTop] as const);
   const soundBtn = (which: 'sfx' | 'music', label: string) =>
     h('button', { class: 'mini', onclick: () => { toggle(which); renderParty(G.room!); } }, `${label} ${settings[which] ? 'on' : 'off'}`);
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
@@ -643,8 +670,7 @@ function renderParty(room: RoomView) {
           h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
     ...(folded ? [] : awayList(room)),
     h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music')));
-  const away = document.querySelector('.party.away');
-  if (away) away.scrollTop = scrolled;
+  for (const [was, top] of scrolled) for (const el of document.querySelectorAll('.party')) if (el.className === was) el.scrollTop = top;
 }
 
 function renderPurse(room: RoomView) {
@@ -679,8 +705,18 @@ function renderPurse(room: RoomView) {
     h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, `${me?.cultist ? '' : 'Click a hero to change class. '}Move: WASD, arrows or click. Emote: 1–4.`));
 }
 
+/** What is wrong with the connection: it stands in the banner until it is put right. */
+let trouble: { title: string; text: string } | null = null;
+export function setTrouble(what: typeof trouble) { trouble = what; if (G.room) renderBanner(G.room); }
+
 function renderBanner(room: RoomView) {
   const el = $('banner');
+  el.classList.toggle('trouble', !!trouble);
+  if (trouble) {
+    el.hidden = false;
+    el.replaceChildren(h('b', {}, trouble.title), trouble.text);
+    return;
+  }
   el.hidden = room.phase === 'adventure' && !!room.topicId;
   const empty = room.phase === 'adventure' && !room.topicId;
   el.replaceChildren(h('b', {}, PHASE[room.phase].name), empty ? 'There are no cards to face. The Game Master can move on.' : PHASE[room.phase].hint);
@@ -714,10 +750,10 @@ function renderTopic(room: RoomView) {
       group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : '',
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
-    topicDyn = { bar, status, linked, owner, form };
+    topicDyn = { bar, status, linked, owner, form, toggle };
   }
   const d = topicDyn;
-  const pledged = room.actions.filter((a) => a.cardId === card.id);
+  const pledged = pledgedAt(room, group);
   if (card.kind === 'monster') {
     d.bar!.style.width = `${card.maxHp ? Math.round(((card.hp ?? 0) / card.maxHp) * 100) : 0}%`;
     d.status.textContent = card.slain ? 'Slain! The party earned 20 XP each.' : group.members.length ? 'A whole pack! Talk them through and strike it down (SPACE).' : 'Talk it through and strike it down (SPACE).';
@@ -725,6 +761,12 @@ function renderTopic(room: RoomView) {
     d.status.textContent = `Celebrate it (SPACE). Cheers: ${card.cheers}`;
   } else {
     d.status.textContent = card.accepted ? 'Accepted into the quest log.' : 'Talk it through, then accept it or move on.';
+    // Once it is in the log, offering to accept it again only invites a second copy.
+    d.toggle.textContent = card.accepted ? '+ Pledge another quest (optional)' : '+ Accept into the quest log';
+    if (d.form.hidden) {
+      d.form.querySelector('input')!.value = card.accepted ? '' : group.title;
+      d.form.querySelector('button')!.textContent = card.accepted ? 'Pledge' : 'Accept';
+    }
   }
   d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text}${ownerSuffix(a.owner)}`)));
   d.linked.hidden = !pledged.length;
@@ -879,6 +921,9 @@ export function update(room: RoomView) {
   viewAt = performance.now();
   missed = holding.press || holding.drag;
   if (missed) return;
+  keepingFocus(() => draw(room));
+}
+function draw(room: RoomView) {
   renderDuel(room);
   renderChallenge(room);
   setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
@@ -892,14 +937,18 @@ export function update(room: RoomView) {
 }
 
 export function init() {
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') G.tabbing = true; }, true);
+  addEventListener('pointerdown', () => { G.tabbing = false; }, true);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); } else closePanel();
   });
   addEventListener('pointerdown', applyMusic, { once: true });
-  $('hud').addEventListener('pointerdown', () => { holding.press = true; }, true);
+  // Only the main button: the right one opens a menu, and its release may never be heard of.
+  $('hud').addEventListener('pointerdown', (e) => { if (e.button === 0) holding.press = true; }, true);
   $('hud').addEventListener('dragstart', () => { holding.drag = true; }, true);
-  for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, () => letGo('press'));
-  for (const e of ['dragend', 'blur']) addEventListener(e, () => letGo('drag'));
+  for (const e of ['pointerup', 'pointercancel', 'contextmenu', 'blur']) addEventListener(e, () => letGo('press'));
+  // A drag ends the press it began with; Safari says nothing else about it.
+  for (const e of ['dragend', 'blur']) addEventListener(e, () => { holding.press = false; letGo('drag'); });
   setInterval(tickDuel, 250);
 }
