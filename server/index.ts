@@ -86,6 +86,8 @@ interface Conn {
   placed: boolean;
   beer: { sips: number; until: number } | null;
   lastChallenge: number; lastDuelHit: number;
+  /** Times in a row it has been asked whether it is still there without a word back. */
+  silent: number;
   /** What is left of its message limits (see LIMITS), and when it was last told it had passed one. */
   allowance: Record<keyof typeof LIMITS, { left: number; at: number }>; lastWarned: number;
   /** Heroes who turned this one down, and until when they can't be challenged again. */
@@ -983,11 +985,16 @@ const server = http.createServer((req, res) => {
   });
 });
 
+/** Every connection there is, in a realm or not. */
+const open = new Set<Conn>();
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 wss.on('connection', (ws) => {
-  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(),
+  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(), silent: 0,
     allowance: { all: { left: LIMITS.all.burst, at: 0 }, heavy: { left: LIMITS.heavy.burst, at: 0 } } };
+  open.add(conn);
+  ws.on('pong', () => { conn.silent = 0; });
   ws.on('message', (raw) => {
+    conn.silent = 0;
     if (!spend(conn, 'all')) return;
     let msg: ClientMsg | null;
     // What isn't a message at all is not worth a line in the log.
@@ -999,9 +1006,17 @@ wss.on('connection', (ws) => {
       console.error('bad message', err);
     }
   });
-  ws.on('close', () => { outdated.delete(conn); leave(conn); });
+  ws.on('close', () => { open.delete(conn); outdated.delete(conn); leave(conn); });
   ws.on('error', () => leave(conn));
 });
+
+// A laptop that sleeps or loses its network says nothing: its hero would stand about for many minutes, and if it was
+// the Game Master nobody could take the staff. Browsers answer a ping by themselves, even in a tab in the background.
+setInterval(() => {
+  for (const conn of open) {
+    if (++conn.silent > 3) conn.ws.terminate(); else conn.ws.ping();
+  }
+}, 5000);
 
 // Positions are relayed ten times a second; everything else is sent when it changes.
 // Every few seconds tankards go flat, and tallies from walking, emotes and other pokes are sent and saved.
