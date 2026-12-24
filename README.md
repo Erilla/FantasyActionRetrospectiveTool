@@ -84,7 +84,8 @@ fighting and two flat bonuses that keep cards and votes anonymous:
 Each is paid once per hero in a realm, even if the Game Master steps back and
 forward again. A hero who adds their first card in a later Gather is paid when
 that one ends, so if they are the only one, the party can tell they added
-something.
+something. Removing a quest takes back the XP that pledging it and ticking it
+off paid.
 
 You can change class at any time from the row of heroes in the bottom-left
 panel; your level and XP stay with you. The class can't change mid-duel.

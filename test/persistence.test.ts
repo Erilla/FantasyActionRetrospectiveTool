@@ -39,7 +39,7 @@ test('a change made just before a clean shutdown is saved', {
   const first = await startServer(t, dataDir);
   const gm = await found(t, first, 'LAST', 'Aldric');
   await gm.addCard('treasure', 'Saved at the last moment');
-  // Straight away, well inside the half second the server waits before it saves.
+  // Straight away, well inside the second the server waits before it saves.
   const ended = await first.stop('SIGTERM');
   assert.deepEqual(ended, { code: 0, signal: null });
   assert.equal(await gm.closed, 1012, 'the client is told the server is restarting');
@@ -47,6 +47,33 @@ test('a change made just before a clean shutdown is saved', {
   const second = await startServer(t, dataDir);
   const back = await join(t, second, 'LAST', 'Aldric', gm.token);
   assert.equal(back.card('Saved at the last moment').mine, true);
+});
+
+test('a realm that is never still is saved all the same, but not for every change', { timeout: 45_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'BUSY', 'Aldric');
+  await moveTo('adventure', gm);
+  gm.send({ t: 'addAction', text: 'Pledged at the start', owner: '', cardId: null });
+  await gm.sees('the quest', (v) => v.actions.length === 1);
+  const file = path.join(server.dataDir, 'BUSY.json');
+  // A change every tenth of a second, well inside the time the server waits before it saves.
+  let changes = 0;
+  const writes = new Set<bigint>();
+  const play = setInterval(() => gm.send({ t: 'mood', v: 1 + (changes++ % 5) }), 100);
+  // The file may be about to be replaced, and on Windows cannot be looked at just then.
+  const look = setInterval(() => { try { writes.add(fs.statSync(file, { bigint: true }).mtimeNs); } catch { /* look again */ } }, 10);
+  try {
+    await saved(server, 'BUSY', (save) => save.actions.length === 1);
+    assert.ok(changes < 50, `it took ${changes} changes to be saved once`);
+    writes.clear();
+    changes = 0;
+    await gm.until('forty more changes', () => changes >= 40);
+  } finally {
+    clearInterval(play);
+    clearInterval(look);
+  }
+  assert.ok(writes.size > 1, 'it goes on being saved');
+  assert.ok(writes.size < changes / 3, `${writes.size} saves for ${changes} changes`);
 });
 
 test('a save from before the newer fields still loads and plays on', { timeout: 30_000 }, async (t) => {

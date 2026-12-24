@@ -110,7 +110,7 @@ test('a save that fails is tried again', { timeout: 45_000 }, async (t) => {
   const inTheWay = path.join(dataDir, 'RETRY.json.tmp');
   fs.mkdirSync(inTheWay);
   await gm.addCard('monster', 'Unsaved');
-  await new Promise((r) => setTimeout(r, 900));
+  await new Promise((r) => setTimeout(r, 1500));
   assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'RETRY.json'), 'utf8')).cards.length, 0, 'the old save is untouched');
   fs.rmdirSync(inTheWay);
   await saved(server, 'RETRY', (save) => save.cards.length === 1);

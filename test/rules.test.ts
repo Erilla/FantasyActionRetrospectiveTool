@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { BEER_SIPS, CLOSED } from '../shared/types.ts';
 import { found, join, moveTo, saved, startServer, tempDataDir, type Hero } from './helpers.ts';
@@ -107,6 +109,56 @@ test('unticking a quest takes back exactly what ticking it paid, from the same h
   // Nor does going round again add up to anything.
   for (const done of [true, false, true, false]) await toggle(gmBack, shared, done);
   assert.deepEqual(xp(gmBack), { Cora: 0, ...before });
+});
+
+test('removing a quest takes back what pledging and ticking it paid, from whoever was paid', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'REMOVE', 'Aldric');
+  const brynn = await join(t, server, 'REMOVE', 'Brynn');
+  const cora = await join(t, server, 'REMOVE', 'Cora');
+  await moveTo('adventure', gm, brynn, cora);
+  const xp = () => Object.fromEntries(gm.view.players.map((p) => [p.name, p.xp]));
+  const before = xp();
+  // Pledged by Brynn, ticked by Cora and removed by the Game Master: ticked or not, for one hero or for all.
+  for (const [owner, ticked, paid] of [
+    ['', false, { Aldric: 0, Brynn: 5, Cora: 0 }],
+    ['Cora', true, { Aldric: 0, Brynn: 5, Cora: 50 }],
+    ['', true, { Aldric: 15, Brynn: 20, Cora: 15 }],
+  ] as const) {
+    brynn.send({ t: 'addAction', text: 'A quest', owner, cardId: null });
+    const { id } = (await cora.sees('the quest', (v) => v.actions.length === 1)).actions[0];
+    if (ticked) cora.send({ t: 'toggleAction', id });
+    await gm.sees('the quest as it should be', (v) => v.actions[0]?.done === ticked);
+    assert.deepEqual(xp(), Object.fromEntries(Object.entries(before).map(([name, n]) => [name, n + paid[name as keyof typeof paid]])));
+    gm.send({ t: 'delAction', id });
+    await cora.sees('no quest', (v) => v.actions.length === 0);
+    await gm.settle();
+    assert.deepEqual(xp(), before);
+  }
+});
+
+test('removing a quest from an older save takes back what is known, and never more than a hero has', { timeout: 30_000 }, async (t) => {
+  const dataDir = tempDataDir(t);
+  // Ticked before payments were noted down, one of them pledged by someone the realm no longer knows.
+  const quest = (id: string, by: string | undefined, owner: string) => ({ id, text: id, owner, by, cardId: null, done: true });
+  fs.writeFileSync(path.join(dataDir, 'OLDXP.json'), JSON.stringify({
+    code: 'OLDXP', phase: 'adventure', gm: 'Aldric', cards: [], topicOrder: [], topicIndex: 0,
+    actions: [quest('owned', 'Aldric', 'Brynn'), quest('shared', 'Brynn', ''), quest('orphan', undefined, '')],
+    xp: { Aldric: 100, Brynn: 52 },
+  }));
+  const server = await startServer(t, dataDir);
+  const gm = await join(t, server, 'OLDXP', 'Aldric');
+  await join(t, server, 'OLDXP', 'Brynn');
+  await gm.sees('both heroes', (v) => v.players.length === 2);
+  const remove = async (id: string) => {
+    gm.send({ t: 'delAction', id });
+    await gm.sees(`"${id}" gone`, (v) => !v.actions.some((a) => a.id === id));
+    return Object.fromEntries(gm.view.players.map((p) => [p.name, p.xp]));
+  };
+  assert.deepEqual(await remove('owned'), { Aldric: 95, Brynn: 2 });
+  assert.deepEqual(await remove('shared'), { Aldric: 95, Brynn: 0 });
+  assert.deepEqual(await remove('orphan'), { Aldric: 95, Brynn: 0 });
+  await saved(server, 'OLDXP', (save) => save.actions.length === 0 && Object.keys(save.xp).join() === 'Aldric,Brynn');
 });
 
 test('a hero is told which quests they may remove, and only those can be', { timeout: 30_000 }, async (t) => {
@@ -223,6 +275,34 @@ test('a pack that loses a monster is measured again', { timeout: 30_000 }, async
   gm.send({ t: 'ungroup', id: gm.card('slow tests').id });
   await moveTo('adventure', gm);
   assert.equal(gm.card('flaky tests').maxHp, 40);
+});
+
+test('a living monster is measured again when the coins on it change, but not after a look at the Chronicle', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'COINS', 'Aldric');
+  for (const text of ['first', 'second']) await gm.addCard('monster', text);
+  const strength = (text: string) => [gm.card(text).hp, gm.card(text).maxHp];
+  await moveTo('adventure', gm);
+  assert.deepEqual(strength('first'), [40, 40]);
+  gm.send({ t: 'slay', id: gm.card('first').id });
+  gm.send({ t: 'topic', d: 1 });
+  await gm.sees('the second', (v) => v.topicId === gm.card('second').id);
+  gm.send({ t: 'addAction', text: 'strike', owner: '', cardId: gm.card('second').id });
+  await gm.sees('the blow', () => gm.card('second').hp === 26);
+
+  await moveTo('chronicle', gm);
+  await moveTo('adventure', gm);
+  assert.deepEqual(strength('second'), [26, 40], 'as it was left');
+
+  await moveTo('vote', gm);
+  for (const [coin, n] of [['gold', 1], ['silver', 2], ['copper', 1]] as const) {
+    for (let i = 0; i < n; i++) gm.send({ t: 'vote', id: gm.card('second').id, coin, d: 1 });
+  }
+  await gm.sees('the coins spent', (v) => v.you.left.gold === 0 && v.you.left.silver === 1 && v.you.left.copper === 4);
+  await moveTo('adventure', gm);
+  assert.equal(gm.view.topicId, gm.card('second').id);
+  assert.deepEqual(strength('second'), [120, 120]);
+  assert.ok(gm.card('first').slain && gm.card('first').hp === 0, 'a slain one stays down');
 });
 
 test('only the Game Master can slay a monster at once, only the one in front, and it earns nobody an award', { timeout: 30_000 }, async (t) => {
