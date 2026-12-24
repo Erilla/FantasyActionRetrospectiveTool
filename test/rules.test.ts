@@ -186,3 +186,19 @@ test('cards changed after stepping back are faced as they now are, even if the c
   assert.deepEqual(gm.view.topicOrder, [gm.card('new').id]);
   assert.equal(gm.view.topicId, gm.card('new').id);
 });
+
+test('a proposed quest stops being accepted once every quest pledged for it is removed', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'ACCEPT', 'Aldric');
+  await gm.addCard('quest', 'pair more');
+  await moveTo('adventure', gm);
+  const cardId = gm.card('pair more').id;
+  for (const text of ['pair on Mondays', 'pair on Fridays']) gm.send({ t: 'addAction', text, owner: '', cardId });
+  await gm.sees('both quests', (v) => v.actions.length === 2);
+  gm.send({ t: 'delAction', id: gm.view.actions[0].id });
+  await gm.sees('one quest', (v) => v.actions.length === 1);
+  assert.equal(gm.card('pair more').accepted, true);
+  gm.send({ t: 'delAction', id: gm.view.actions[0].id });
+  await gm.sees('no quests', (v) => v.actions.length === 0);
+  assert.ok(!gm.card('pair more').accepted);
+});
