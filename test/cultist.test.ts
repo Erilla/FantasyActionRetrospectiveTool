@@ -18,18 +18,16 @@ test('glitch text in any box makes whoever typed it a cultist, for everyone, onc
   const server = await startServer(t);
   const gm = await found(t, server, 'WHISP', 'Aldric');
   const brynn = await join(t, server, 'WHISP', 'Brynn');
-  /** Brynn sends something, both see her turn, and she turns back. */
-  const turns = async (what: string, msg: ClientMsg) => {
-    const before = whispers(gm).length;
-    brynn.send(msg);
-    for (const hero of [gm, brynn]) await hero.sees(`a cultist after ${what}`, () => isCultist(hero, 'Brynn') === true);
-    await brynn.settle(gm);
-    assert.deepEqual(whispers(gm).slice(before), [{ k: 'cultist', by: brynn.view.you.id, name: 'Brynn' }], what);
+  /** A hero sends something, and everyone sees them turn. */
+  const turns = async (what: string, hero: Hero, msg: ClientMsg) => {
+    const before = whispers(gm).length, { id, name } = hero.view.you;
+    hero.send(msg);
+    for (const h of [gm, hero]) await h.sees(`a cultist after ${what}`, () => isCultist(h, name) === true);
+    await hero.settle(gm);
+    assert.deepEqual(whispers(gm).slice(before), [{ k: 'cultist', by: id, name }], what);
     assert.equal(isCultist(gm, 'Aldric'), false);
-    // The class she already has will do.
-    brynn.send({ t: 'setClass', cls: gm.view.players.find((p) => p.name === 'Brynn')!.cls });
-    await gm.sees('Brynn herself again', () => isCultist(gm, 'Brynn') === false);
   };
+  const [cora, dara, edda, finn, gale] = await Promise.all(['Cora', 'Dara', 'Edda', 'Finn', 'Gale'].map((name) => join(t, server, 'WHISP', name)));
   const stays = async (what: string, ...msgs: ClientMsg[]) => {
     for (const msg of msgs) brynn.send(msg);
     brynn.send({ t: 'mood', v: 2 });
@@ -42,29 +40,29 @@ test('glitch text in any box makes whoever typed it a cultist, for everyone, onc
   await gm.addCard('monster', 'One');
   await gm.addCard('monster', 'Two');
   const one = gm.card('One').id, two = gm.card('Two').id;
-  await turns('a card', { t: 'addCard', kind: 'monster', text: glitch('The build') });
-  const hers = brynn.view.cards.find((c) => c.mine)!.id;
-  await turns('an edit', { t: 'editCard', id: hers, text: glitch('The builds') });
+  await turns('a card', cora, { t: 'addCard', kind: 'monster', text: glitch('The build') });
+  await dara.addCard('monster', 'Plain');
+  await turns('an edit', dara, { t: 'editCard', id: dara.card('Plain').id, text: glitch('The builds') });
   await stays('ordinary or refused text', { t: 'addCard', kind: 'monster', text: 'Café Nguyễn สวัสดี 👨‍👩‍👧‍👦' }, { t: 'editCard', id: one, text: glitch('Not hers') }, { t: 'addCard', kind: 'monster', text: '\u0301'.repeat(30) },
     { t: 'nameGroup', id: one, name: glitch('Too early') }, { t: 'addAction', text: glitch('Too early'), owner: '', cardId: null });
 
   await moveTo('muster', gm, brynn);
   await stays('text that comes too late', { t: 'addCard', kind: 'monster', text: glitch('Late') });
   gm.send({ t: 'group', id: two, into: one });
-  await turns('a group name', { t: 'nameGroup', id: one, name: glitch('Builds') });
+  await turns('a group name', edda, { t: 'nameGroup', id: one, name: glitch('Builds') });
   const title = gm.view.cards.find((c) => c.id === one)!.title!;
   await stays('leaving a glitched group name as it was', { t: 'nameGroup', id: one, name: title });
 
   await moveTo('vote', gm, brynn);
   await moveTo('adventure', gm, brynn);
-  await turns('an action', { t: 'addAction', text: glitch('Fix it'), owner: '', cardId: null });
-  await turns('an owner', { t: 'addAction', text: 'Fix it', owner: glitch('Nobody'), cardId: null });
+  await turns('an action', finn, { t: 'addAction', text: glitch('Fix it'), owner: '', cardId: null });
+  await turns('an owner', gale, { t: 'addAction', text: 'Fix it', owner: glitch('Nobody'), cardId: null });
   // Accepting a topic as it is written repeats someone else's words.
   await stays('repeating a topic\'s title', { t: 'addAction', text: title, owner: '', cardId: one });
   assert.deepEqual([...gm.errors, ...brynn.errors].filter((e) => /whisper/i.test(e)), []);
 });
 
-test('being a cultist changes looks only, and does not play again until it happens again', { timeout: 45_000 }, async (t) => {
+test('a cultist stays one, whatever class they ask for, and it is news only once', { timeout: 45_000 }, async (t) => {
   const dataDir = tempDataDir(t);
   const first = await startServer(t, dataDir);
   const gm = await found(t, first, 'LOOKS', 'Aldric');
@@ -89,10 +87,11 @@ test('being a cultist changes looks only, and does not play again until it happe
   const back = await join(t, second, 'LOOKS', 'Brynn', brynn.token);
   await back.settle();
   assert.deepEqual([isCultist(back, 'Brynn'), whispers(back).length], [true, 0]);
-  // Another class turns her back, for good.
-  back.send({ t: 'setClass', cls: 'mage' });
-  await back.sees('a mage', (v) => v.players[0].cls === 'mage' && !v.players[0].cultist);
-  await saved(second, 'LOOKS', (save) => save.cultists.length === 0);
+  // Being a cultist is a class of its own, and there is no changing it.
+  const { cls } = back.view.players[0];
+  for (const other of ['mage', 'rogue', cls] as const) back.send({ t: 'setClass', cls: other });
+  await back.settle();
+  assert.deepEqual([back.view.players[0].cls, isCultist(back, 'Brynn')], [cls, true]);
 });
 
 test('a glitched name makes a cultist who stays one, and cannot be used to pass for another hero', { timeout: 45_000 }, async (t) => {
@@ -112,8 +111,6 @@ test('a glitched name makes a cultist who stays one, and cannot be used to pass 
   await morwen.until('her own', () => whispers(morwen).length === 1);
   assert.equal(await refused(t, first, 'NAMED', 'Morwen the Quiet'), 'name');
 
-  morwen.send({ t: 'setClass', cls: 'rogue' });
-  await gm.sees('a rogue who is still a cultist', (v) => v.players.some((p) => p.name === name && p.cls === 'rogue' && p.cultist));
   await saved(first, 'NAMED', (save) => save.cultists?.length === 1);
   await first.stop('SIGKILL');
 
@@ -121,8 +118,7 @@ test('a glitched name makes a cultist who stays one, and cannot be used to pass 
   assert.equal(await refused(t, second, 'NAMED', 'morwen THE quiet'), 'name');
   const back = await enterAs(t, second, 'NAMED', typed, morwen.token);
   assert.equal(back.view.you.name, name);
-  back.send({ t: 'setClass', cls: 'knight' });
-  await back.sees('still a cultist', (v) => v.players[0].cls === 'knight' && v.players[0].cultist);
+  assert.equal(isCultist(back, name), true);
   assert.equal(whispers(back).length, 0);
   // An owner who already plays here is picked, not typed.
   const brynn = await join(t, second, 'NAMED', 'Brynn');

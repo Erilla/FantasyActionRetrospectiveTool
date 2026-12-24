@@ -106,8 +106,8 @@ and hears what you do.
   **Farm**: pick a ripe vegetable.
 - Mushrooms, reeds and crops rustle as you pass, and fireflies scatter.
 - Some writing was never meant for this realm. Heroes who set it down, in any
-  box, hear whispers, and are not quite themselves afterwards. It changes only
-  how they look, and choosing a class again usually brings them back.
+  box, hear whispers, and are not quite themselves afterwards: they are Cultists for
+  the rest of the retro, and can't change class. They fight as they did before.
 
 The Chronicle ends with **Tavern Tales**: playful awards for how the party
 played (Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with

@@ -103,6 +103,7 @@ button.x { padding: 4px 7px; }
 .party-head { margin-bottom: 6px; font-size: 8px; color: var(--dim); }
 button.tiny { padding: 2px 4px; font-size: 6px; }
 .party li { position: relative; }
+.party .badge { width: 20px; height: 20px; flex: none; image-rendering: pixelated; }
 .party .acts { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; padding-left: 6px; background: var(--panel); opacity: 0; }
 .party li:hover .acts, .party li.asking .acts, .party .acts:focus-within { opacity: 1; }
 /* with no mouse to hover with, they always show */
@@ -117,7 +118,7 @@ button.tiny { padding: 2px 4px; font-size: 6px; }
 #banner b { font: 9px var(--pixel); color: var(--head); display: block; margin-bottom: 4px; font-weight: normal; }
 
 .party { list-style: none; margin: 0 0 8px; padding: 0; }
-.party li { display: flex; justify-content: space-between; gap: 6px; padding: 2px 0; }
+.party li { display: flex; justify-content: space-between; gap: 6px; padding: 1px 0; }
 .party .me { color: var(--head); font-weight: bold; }
 .party small { color: var(--dim); font-weight: normal; }
 .party .lvl {
@@ -248,7 +249,9 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .cards .side .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 /* a hero who has heard the whispers */
-.party .hood { width: 16px; height: 14px; margin-right: 4px; vertical-align: -3px; image-rendering: pixelated; }
+.cultist { margin-top: 10px; font-size: 11px; line-height: 1.4; }
+.cultist b { font-size: 8px; font-weight: normal; }
+.cultist canvas { width: 33px; height: 45px; image-rendering: pixelated; flex: none; }
 .whispered { animation: whispers 5s steps(1) infinite; }
 @keyframes whispers { 0%, 61%, 66%, 100% { opacity: 1; text-shadow: none; } 60%, 64%, 82% { opacity: .65; text-shadow: 1px 0 0 #a45ee0; } 84% { opacity: 1; text-shadow: none; } }
 @media (prefers-reduced-motion: reduce) { .whispered { animation: none; } }

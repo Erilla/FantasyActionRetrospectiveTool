@@ -268,6 +268,22 @@ function paintCultist(g: Ctx, cls: HeroClass, dir: number, frame: number, atk: b
   paintWeapon(g, cls, dir, by, atk);
 }
 
+const CLASS_ICONS: Record<HeroClass | 'cultist', string[]> = {
+  knight: ['ssssssss', 'sbbwwbbs', 'sbbwwbbs', 'swwwwwws', 'sbbwwbbs', '.sbwwbs.', '..sbbs..', '...ss...'],
+  mage: ['.....pp.', '....ppv.', '...ppv..', '...ppv..', '..ypppv.', '..ppppv.', '.yyyyyy.', 'pppppppv'],
+  ranger: ['.wtt....', '.w..t...', '.w...t..', 'gnnnnnns', '.w...t..', '.w..t...', '.wtt....', '........'],
+  rogue: ['......ws', '.....wss', '....wss.', '.y.wss..', '.yyss...', '..yy....', '.t.yy...', 't.......'],
+  cleric: ['...yy...', '...yy...', 'yyyyyyyy', 'yyyyyyyy', '...yy...', '...yy...', '...yy...', '...yy...'],
+  cultist: ['..vvvv..', '.vvvvvv.', 'vvkkkkvv', 'vkkkkkkv', 'vkekkekv', 'vkkkkkkv', 'vvkkkkvv', '.vvvvvv.'],
+};
+const ICON_INKS: Record<string, string> = { s: '#aab4c8', w: '#ffffff', b: '#3f7fc0', p: '#8a55d8', v: '#5b3590', y: '#f2bd36', t: '#9a5a2a', n: '#c79a4a', g: '#5cb84a', k: '#0f0716', e: '#a6ff4d' };
+/** A little badge for a class: shield, hat, bow, dagger, cross, or a cultist's hood. */
+export const classIcon = (cls: HeroClass | 'cultist') => sprite(`icon|${cls}`, 8, 8, (g) => CLASS_ICONS[cls].forEach((row, y) => [...row].forEach((c, x) => {
+  if (c === '.') return;
+  g.fillStyle = ICON_INKS[c];
+  g.fillRect(x, y, 1, 1);
+})));
+
 export function heroSprite(cls: HeroClass, dir: number, frame: number, atk: boolean, seed: number, cultist = false): HTMLCanvasElement {
   const skin = seed % SKINS.length, hair = (seed >>> 3) % HAIRS.length;
   const key = `h|${cls}|${dir}|${frame}|${atk ? 1 : 0}|${cultist ? 'cultist' : `${skin}|${hair}`}`;

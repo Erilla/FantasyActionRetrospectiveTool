@@ -8,7 +8,7 @@ import { local } from './store';
 import { G } from './state';
 import { applyMusic, settings, sfx, toggle } from './audio';
 import type { Spot, Zone } from './world';
-import { hash, heroSprite } from './sprites';
+import { classIcon, hash, heroSprite } from './sprites';
 
 type Kid = Node | string | null | false | undefined;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
@@ -612,10 +612,11 @@ function awayList(room: RoomView) {
   ];
 }
 
-/** A cultist's hooded head, for the party list. */
-function hoodIcon(cls: HeroClass) {
-  const pic = h('canvas', { width: 16, height: 14, class: 'hood', title: 'Has heard the whispers' });
-  pic.getContext('2d')!.drawImage(heroSprite(cls, 0, 0, false, 0, true), -3, -2);
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** A hero's class as a badge, named when the mouse rests on it. Being a cultist is a class of its own. */
+function classBadge(cls: HeroClass | 'cultist') {
+  const pic = h('canvas', { width: 10, height: 10, class: 'badge', role: 'img', 'aria-label': capital(cls), title: capital(cls) });
+  pic.getContext('2d')!.drawImage(classIcon(cls), 0, 0);
   return pic;
 }
 
@@ -635,8 +636,8 @@ function renderParty(room: RoomView) {
     // The buttons beside a hero show while the mouse is over them, or a key has reached them.
     folded ? '' : h('ul', { class: 'party' }, ...room.players.map((p) =>
       h('li', { class: `${p.id === room.you.id ? 'me' : ''} ${asking === `gm ${p.id}` ? 'asking' : ''}` },
-        h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.cultist && hoodIcon(p.cls), p.cultist ? h('span', { class: 'whispered' }, p.name) : p.name, p.name === room.gm && h('small', {}, ' (GM)')),
-        h('small', {}, p.cls),
+        h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.cultist ? h('span', { class: 'whispered' }, p.name) : p.name, p.name === room.gm && h('small', {}, ' (GM)')),
+        classBadge(p.cultist ? 'cultist' : p.cls),
         p.id !== room.you.id && h('span', { class: 'acts' },
           isGm && askButton(`gm ${p.id}`, 'Make GM', `Hand the Game Master's staff to ${p.name}`, () => G.send({ t: 'giveGm', to: p.id })),
           h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
@@ -657,20 +658,25 @@ function renderPurse(room: RoomView) {
     for (let i = 0; i < COIN_LIMIT[c]; i++) spans.push(coin(c, i < room.you.left[c] ? '' : 'spent'));
     return h('span', { title: `${c}: worth ${COIN_VALUE[c]}` }, ...spans);
   }));
+  const picture = (c: HeroClass) => {
+    const pic = h('canvas', { width: 22, height: 30 });
+    pic.getContext('2d')!.drawImage(heroSprite(c, 0, 0, false, hash(room.you.name), !!me?.cultist), 0, 0);
+    return pic;
+  };
   $('hud-bl').replaceChildren(
     h('div', { class: 'row between' }, h('span', { class: 'pix', style: 'font-size:8px' }, `Level ${level}`), h('span', { class: 'dim' }, `${xp} / ${to} XP`)),
     h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(((xp - from) / (to - from)) * 100)}%` })),
     purse,
-    h('div', { class: 'classes' }, ...CLASSES.map((c) => {
-      const pic = h('canvas', { width: 22, height: 30 });
-      pic.getContext('2d')!.drawImage(heroSprite(c, 0, 0, false, hash(room.you.name), !!me?.cultist && c === me.cls), 0, 0);
+    me?.cultist ? h('div', { class: 'row cultist' }, picture(me.cls), h('span', {}, h('b', { class: 'pix' }, 'Cultist'), h('br'), 'The whispers don\'t let go: you can\'t change class now.'))
+    : h('div', { class: 'classes' }, ...CLASSES.map((c) => {
+      const pic = picture(c);
       return h('button', {
         class: c === me?.cls ? 'on' : '', disabled: fighting, 'aria-label': `Play as ${c}`, 'aria-pressed': String(c === me?.cls),
         title: fighting ? 'Finish the duel before changing class' : `${c}: ${ATTACK_NAME[c]}`,
         onclick: () => { local.set('rq.cls', c); G.send({ t: 'setClass', cls: c }); },
       }, pic);
     })),
-    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, 'Click a hero to change class. Move: WASD, arrows or click. Emote: 1–4.'));
+    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, `${me?.cultist ? '' : 'Click a hero to change class. '}Move: WASD, arrows or click. Emote: 1–4.`));
 }
 
 function renderBanner(room: RoomView) {

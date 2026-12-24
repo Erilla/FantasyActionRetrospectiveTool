@@ -66,7 +66,7 @@ interface RoomData {
   felled: Record<string, { hits: number; at: number }>;
   /** What each hero got up to in this realm. */
   stats: Stats;
-  /** Heroes who typed glitch text and haven't picked a class since. */
+  /** Heroes who typed glitch text. */
   cultists: string[];
 }
 /** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
@@ -450,8 +450,6 @@ function whisper(room: Room, conn: Conn, ...typed: unknown[]) {
   room.cultists.push(conn.name);
   fxAll(room, { k: 'cultist', by: conn.id, name: conn.name });
 }
-/** A hero whose very name is glitch text stays a cultist. */
-const bornCultist = (room: Room, name: string) => isGlitch(name) || !!room.heroes.find((h) => h.name === name)?.glitch;
 
 // ---------- duels ----------
 
@@ -787,11 +785,11 @@ function handle(conn: Conn, msg: ClientMsg) {
       break;
     }
     case 'setClass':
-      if (!CLASSES.includes(msg.cls) || (msg.cls === conn.cls && !room.cultists.includes(conn.name))) return;
+      // Being a cultist is a class of its own, and there is no leaving it.
+      if (!CLASSES.includes(msg.cls) || msg.cls === conn.cls || room.cultists.includes(conn.name)) return;
       // A duel is fought with the class it started with.
       if (inDuel(room, conn)) return tell(conn, 'Finish the duel before changing class.');
       conn.cls = msg.cls;
-      if (!bornCultist(room, conn.name)) room.cultists = room.cultists.filter((n) => n !== conn.name);
       break;
     case 'claimGm':
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
