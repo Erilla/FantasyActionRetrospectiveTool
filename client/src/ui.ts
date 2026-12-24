@@ -97,7 +97,7 @@ let open: PanelId | null = null;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
-let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement } | null = null;
+let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement; toggle: HTMLElement } | null = null;
 
 export function toast(msg: string) {
   // Said again while it still shows, it starts over and doesn't pile up.
@@ -744,7 +744,7 @@ function renderTopic(room: RoomView) {
       group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : '',
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
-    topicDyn = { bar, status, linked, owner, form };
+    topicDyn = { bar, status, linked, owner, form, toggle };
   }
   const d = topicDyn;
   const pledged = pledgedAt(room, group);
@@ -755,6 +755,12 @@ function renderTopic(room: RoomView) {
     d.status.textContent = `Celebrate it (SPACE). Cheers: ${card.cheers}`;
   } else {
     d.status.textContent = card.accepted ? 'Accepted into the quest log.' : 'Talk it through, then accept it or move on.';
+    // Once it is in the log, offering to accept it again only invites a second copy.
+    d.toggle.textContent = card.accepted ? '+ Pledge another quest (optional)' : '+ Accept into the quest log';
+    if (d.form.hidden) {
+      d.form.querySelector('input')!.value = card.accepted ? '' : group.title;
+      d.form.querySelector('button')!.textContent = card.accepted ? 'Pledge' : 'Accept';
+    }
   }
   d.linked.replaceChildren(...pledged.map((a) => h('li', {}, `${a.text}${ownerSuffix(a.owner)}`)));
   d.linked.hidden = !pledged.length;
