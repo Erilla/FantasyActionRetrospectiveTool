@@ -52,10 +52,10 @@ export interface TestServer {
   stop(signal: NodeJS.Signals): Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
-/** Starts the real server the way the Dockerfile does, on a free port, and stops it when the test ends. */
-export async function startServer(t: TestContext, dataDir = tempDataDir(t)): Promise<TestServer> {
+/** Starts the real server the way the Dockerfile does, on a free port, and stops it when the test ends. `env` is set for it. */
+export async function startServer(t: TestContext, dataDir = tempDataDir(t), env: Record<string, string> = {}): Promise<TestServer> {
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
-    cwd: ROOT, env: { ...process.env, PORT: '0', DATA_DIR: dataDir }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: ROOT, env: { ...process.env, PORT: '0', DATA_DIR: dataDir, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   running.add(child);
   let output = '';
@@ -184,10 +184,17 @@ export class Hero {
   disconnect() { this.ws.terminate(); }
 }
 
+/** Given to a server, makes it believe it is on Railway, whose proxy says where each connection comes from. */
+export const RAILWAY = { RAILWAY_PROJECT_ID: 'test' };
+/** What Railway's proxy adds to a connection from this address. */
+const from = (address?: string) => ({ headers: address ? { 'X-Real-IP': address } : {} });
+
+interface Entry { token?: string; address?: string }
+
 /** The one place that joins. `token` is a secret kept by each hero's browser; `create` founds a new realm. */
-async function knock(t: TestContext, server: TestServer, realm: string, name: string, opts: { create: boolean; token?: string }) {
+async function knock(t: TestContext, server: TestServer, realm: string, name: string, opts: Entry & { create: boolean }) {
   const token = opts.token ?? randomUUID();
-  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`, from(opts.address));
   cleanUp(t, () => ws.terminate());
   const hero = new Hero(name, token, ws);
   await within(new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); }), `${name} to connect`);
@@ -195,20 +202,20 @@ async function knock(t: TestContext, server: TestServer, realm: string, name: st
   return hero;
 }
 
-async function enter(t: TestContext, server: TestServer, realm: string, name: string, opts: { create: boolean; token?: string }) {
+async function enter(t: TestContext, server: TestServer, realm: string, name: string, opts: Entry & { create: boolean }) {
   const hero = await knock(t, server, realm, name, opts);
   await hero.sees(`realm ${realm} after joining`, (v) => v.code === realm && v.you.name === name);
   return hero;
 }
 
 /** Founds a realm, which makes the hero its Game Master. */
-export const found = (t: TestContext, server: TestServer, realm: string, name: string) => enter(t, server, realm, name, { create: true });
+export const found = (t: TestContext, server: TestServer, realm: string, name: string, address?: string) => enter(t, server, realm, name, { create: true, address });
 /** Joins a realm that exists. Give the token a hero had before to come back as them. */
-export const join = (t: TestContext, server: TestServer, realm: string, name: string, token?: string) => enter(t, server, realm, name, { create: false, token });
+export const join = (t: TestContext, server: TestServer, realm: string, name: string, token?: string, address?: string) => enter(t, server, realm, name, { create: false, token, address });
 
 /** A connection that has not joined any realm. */
-export async function connect(t: TestContext, server: TestServer) {
-  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+export async function connect(t: TestContext, server: TestServer, address?: string) {
+  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`, from(address));
   cleanUp(t, () => ws.terminate());
   const hero = new Hero('(nobody)', randomUUID(), ws);
   await within(new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); }), 'a connection');
@@ -216,8 +223,8 @@ export async function connect(t: TestContext, server: TestServer) {
 }
 
 /** Tries to join (or found) a realm and is turned away; says why. */
-export async function refused(t: TestContext, server: TestServer, realm: string, name: string, opts: { create?: boolean; token?: string } = {}) {
-  const hero = await knock(t, server, realm, name, { create: !!opts.create, token: opts.token });
+export async function refused(t: TestContext, server: TestServer, realm: string, name: string, opts: Entry & { create?: boolean } = {}) {
+  const hero = await knock(t, server, realm, name, { ...opts, create: !!opts.create });
   await hero.until('a refusal', () => hero.refusals.length + hero.states.length > 0);
   assert.equal(hero.states.length, 0, `${name} was let into ${realm}`);
   return hero.refusals[0].why;

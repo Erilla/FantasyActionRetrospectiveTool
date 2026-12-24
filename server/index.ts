@@ -11,6 +11,8 @@ import {
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
 import { admit, hashToken, type HeroKey } from './heroes.ts';
+import { ADDRESS_LIMITS, CONN_LIMITS, MAX_CONNS_PER_ADDRESS, addressOf, allowance, allowances, anyLeft, forgetAddresses, type Address, type Allowance, type Allowances } from './limits.ts';
+import { webServer } from './web.ts';
 import { clean, fit, isGlitch } from '../shared/text.ts';
 import { FELL_HITS, MH, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
 
@@ -19,6 +21,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const DATA = process.env.DATA_DIR ?? path.join(ROOT, 'data');
 const MAX_CARDS = 300;
+/** How many heroes can be in a realm at once: far more than any retro. */
+const MAX_HEROES = 100;
+/** How long a realm stays in memory once nobody is in it. */
+const EMPTY_REALM_MS = Number(process.env.EMPTY_REALM_MS ?? 5 * 60_000);
 /** Paid to whoever pledges a quest, and taken back if it is removed. */
 const PLEDGE_XP = 5;
 
@@ -75,6 +81,8 @@ interface RoomData {
 interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
 interface Room extends RoomData {
   conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number;
+  /** When someone was last in it, or it was read from disk. Means nothing while anyone is. */
+  leftAt: number;
   /** Whether there are changes not yet on disk, and tallies not yet sent to everyone. Saving doesn't send them. */
   dirty: boolean; untold: boolean;
   duel: Duel | null;
@@ -91,7 +99,9 @@ interface Conn {
   /** Times in a row it has been asked whether it is still there without a word back. */
   silent: number;
   /** What is left of its message limits (see LIMITS), and when it was last told it had passed one. */
-  allowance: Record<keyof typeof LIMITS, { left: number; at: number }>; lastWarned: number;
+  allowance: Record<keyof typeof LIMITS, Allowance>; lastWarned: number;
+  /** What is left of its new realms and wrong codes, and of those of everyone at its address. */
+  entries: Allowances; address: Address;
   /** Heroes who turned this one down, and until when they can't be challenged again. */
   snubs: Map<string, number>;
 }
@@ -116,7 +126,7 @@ function newRoom(code: string): Room {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0,
     lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [],
-    conns: new Map(), lastGong: 0, dirty: false, untold: false, duel: null, challenges: new Map(),
+    conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, duel: null, challenges: new Map(),
   };
 }
 
@@ -190,7 +200,7 @@ function replaceFile(from: string, to: string) {
 function writeRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = undefined;
-  const { conns: _c, saveTimer: _s, lastGong: _g, dirty: _d, untold: _t, duel: _u, challenges: _h, ...data } = room;
+  const { conns: _c, saveTimer: _s, lastGong: _g, leftAt: _l, dirty: _d, untold: _t, duel: _u, challenges: _h, ...data } = room;
   room.dirty = false;
   try {
     fs.mkdirSync(DATA, { recursive: true });
@@ -595,6 +605,9 @@ const REFUSALS: Record<Refusal, (code: string) => string> = {
   unreadable: (code) => `Realm ${code} exists, but its saved retro could not be read. Nothing has been changed. Ask whoever runs this server to look at it.`,
   name: () => 'That hero name is taken in this realm. Pick another.',
   invalid: () => 'A realm code (3–8 letters or digits) and a hero name are needed.',
+  full: (code) => `Realm ${code} is full: it holds ${MAX_HEROES} heroes at once.`,
+  foundings: () => 'Too many new realms have been founded from here. Wait a minute, then try again.',
+  guesses: () => 'Too many wrong realm codes have been tried from here. Wait a minute, then try again.',
 };
 /**
  * Pages from before heroes had secrets, which can't join until they are refreshed. They show an error for only a
@@ -615,13 +628,15 @@ const within = (v: unknown, max: number) => Math.max(0, Math.min(max, Number(v) 
 const LIMITS = { all: { burst: 200, rate: 60 }, heavy: { burst: 60, rate: 15 } };
 const LIGHT = new Set(['move', 'emote', 'attack', 'poke', 'lamp', 'chop', 'duelHit']);
 function spend(conn: Conn, kind: keyof typeof LIMITS) {
-  const now = Date.now(), { burst, rate } = LIMITS[kind], a = conn.allowance[kind];
-  a.left = Math.min(burst, a.left + ((now - a.at) / 1000) * rate);
-  a.at = now;
-  if (a.left >= 1) { a.left -= 1; return true; }
+  const now = Date.now();
+  if (anyLeft(conn.allowance[kind], LIMITS[kind])) { conn.allowance[kind].left -= 1; return true; }
   if (now - conn.lastWarned > 2000) { conn.lastWarned = now; tell(conn, 'Slow down! The realm missed some of that.'); }
   return false;
 }
+
+/** Whether a connection, and everyone at its address, may found another realm or get another code wrong. */
+const allowed = (conn: Conn, what: keyof Allowances) => anyLeft(conn.entries[what], CONN_LIMITS[what]) && anyLeft(conn.address.allowances[what], ADDRESS_LIMITS[what]);
+const count = (conn: Conn, what: keyof Allowances) => { conn.entries[what].left -= 1; conn.address.allowances[what].left -= 1; };
 
 function handle(conn: Conn, msg: ClientMsg) {
   if (msg.t === 'join') {
@@ -633,13 +648,26 @@ function handle(conn: Conn, msg: ClientMsg) {
     const hash = hashToken(code, msg.token);
     // Only an outdated page sends none; it knows how to show an error, but not a refusal.
     if (!hash) { outdated.add(conn); return tellOutdated(conn); }
+    // Before the code is looked up, or being told `taken` would be another way to guess.
+    if (msg.create && !allowed(conn, 'foundings')) return refuse(conn, 'foundings', code);
     const found = loadRoom(code);
+    // After too many wrong codes a right one is not let in either, or it would show. A browser that has played here
+    // already knows the code: it always gets back in, whoever else is guessing at its address.
+    if (!msg.create && !allowed(conn, 'guesses') && !(typeof found === 'object' && found.heroes.some((h) => h.hashes.includes(hash)))) return refuse(conn, 'guesses', code);
     if (found === 'unreadable') return refuse(conn, found, code);
-    if (msg.create ? found !== 'missing' : found === 'missing') return refuse(conn, msg.create ? 'taken' : 'missing', code);
+    if (msg.create ? found !== 'missing' : found === 'missing') {
+      if (!msg.create) count(conn, 'guesses');
+      return refuse(conn, msg.create ? 'taken' : 'missing', code);
+    }
     const room = found === 'missing' ? newRoom(code) : found;
     const known = new Set([...room.heroes.map((h) => h.name), ...Object.keys(room.xp), room.gm, ...room.cards.map((c) => c.author)]);
-    const name = admit(room.heroes, known, typed, hash, isGlitch(msg.name));
+    // Tried on a copy: whether there is room for a hero depends on which one it turns out to be.
+    const heroes = structuredClone(room.heroes);
+    const name = admit(heroes, known, typed, hash, isGlitch(msg.name));
     if (!name) return refuse(conn, 'name', code);
+    // Someone rejoining as a hero who is still here takes that hero's place, and one changing heroes leaves theirs.
+    if ([...room.conns.values()].filter((c) => c !== conn && c.name !== name).length >= MAX_HEROES) return refuse(conn, 'full', code);
+    room.heroes = heroes;
     leave(conn);
     for (const other of room.conns.values()) {
       if (other.name === name) { dropOut(room, other); other.room = null; room.conns.delete(other.id); other.ws.close(4000, 'Joined from elsewhere'); }
@@ -653,6 +681,7 @@ function handle(conn: Conn, msg: ClientMsg) {
     if (found === 'missing') {
       // Others can join from this moment, and saving without the usual delay means a crash can't lose the realm.
       rooms.set(code, room);
+      count(conn, 'foundings');
       writeRoom(room);
     }
     sync(room);
@@ -986,39 +1015,25 @@ function leave(conn: Conn) {
   dropOut(room, conn);
   conn.room = null;
   room.conns.delete(conn.id);
+  room.leftAt = Date.now();
   sync(room);
 }
 
 // ---------- http + websocket ----------
 
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-  '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
-};
-
-const server = http.createServer((req, res) => {
-  let urlPath: string;
-  // An address such as /% can't be decoded; thrown from here, that would stop the server.
-  try { urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]); } catch { res.writeHead(400).end(); return; }
-  if (urlPath === '/healthz') { res.writeHead(200).end('ok'); return; }
-  let file = path.normalize(path.join(DIST, urlPath));
-  if (file !== DIST && !file.startsWith(DIST + path.sep)) { res.writeHead(403).end(); return; }
-  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
-  fs.readFile(file, (err, buf) => {
-    if (err) { res.writeHead(404).end('Not built yet: run "npm run build" (or use "npm run dev").'); return; }
-    res.writeHead(200, {
-      'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream',
-      'Cache-Control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
-    }).end(buf);
-  });
-});
+const server = http.createServer(webServer(DIST));
 
 /** Every connection there is, in a realm or not. */
 const open = new Set<Conn>();
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
-wss.on('connection', (ws) => {
+const wss = new WebSocketServer({
+  server, path: '/ws', maxPayload: 16 * 1024,
+  verifyClient: ({ req }, answer) => { if (addressOf(req).conns < MAX_CONNS_PER_ADDRESS) answer(true); else answer(false, 429); },
+});
+wss.on('connection', (ws, req) => {
+  const address = addressOf(req);
+  address.conns += 1;
   const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(), silent: 0,
-    allowance: { all: { left: LIMITS.all.burst, at: 0 }, heavy: { left: LIMITS.heavy.burst, at: 0 } } };
+    allowance: { all: allowance(LIMITS.all), heavy: allowance(LIMITS.heavy) }, entries: allowances(CONN_LIMITS), address };
   open.add(conn);
   ws.on('pong', () => { conn.silent = 0; });
   ws.on('message', (raw) => {
@@ -1034,7 +1049,7 @@ wss.on('connection', (ws) => {
       console.error('bad message', err);
     }
   });
-  ws.on('close', () => { open.delete(conn); outdated.delete(conn); leave(conn); });
+  ws.on('close', () => { address.conns -= 1; open.delete(conn); outdated.delete(conn); leave(conn); });
   ws.on('error', () => leave(conn));
 });
 
@@ -1051,7 +1066,10 @@ setInterval(() => {
 setInterval(() => {
   const now = Date.now();
   for (const conn of outdated) tellOutdated(conn);
+  forgetAddresses();
   for (const room of rooms.values()) {
+    // Nobody is in it and all of it is on disk: it is read again when someone next joins.
+    if (!room.conns.size && !room.dirty && !room.saveTimer && now - room.leftAt > EMPTY_REALM_MS) { rooms.delete(room.code); continue; }
     let flat = false;
     for (const c of room.conns.values()) if (c.beer && c.beer.until <= now) { c.beer = null; flat = true; }
     // fresh tallies reach everyone and get saved

@@ -194,10 +194,11 @@ export type Fx =
 
 /**
  * Why a join was turned away: `missing` (no realm has that code), `taken` (asked to found a realm that already
- * exists), `unreadable` (its save is damaged), `invalid` (not a usable code or name) or `name` (the hero belongs
- * to someone else).
+ * exists), `unreadable` (its save is damaged), `invalid` (not a usable code or name), `name` (the hero belongs to
+ * someone else), `full` (too many heroes are in it), or `foundings` or `guesses` (too many new realms, or wrong codes,
+ * from one connection or address).
  */
-export type Refusal = 'missing' | 'taken' | 'unreadable' | 'invalid' | 'name';
+export type Refusal = 'missing' | 'taken' | 'unreadable' | 'invalid' | 'name' | 'full' | 'foundings' | 'guesses';
 
 /** A quest as it was typed, and the card it is for. */
 export interface Pledge { text: string; owner: string; cardId: string | null }
