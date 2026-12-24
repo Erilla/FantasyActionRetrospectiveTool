@@ -142,3 +142,33 @@ test('tallies reach everyone even when the realm is saved before they are sent',
     await gm.sees(`${n} emotes`, (v) => v.stats.Brynn?.emotes === n);
   }
 });
+
+test('a card dragged from one group to another leaves the first one tidy', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'GROUPS', 'Aldric');
+  for (const text of ['flaky tests', 'slow tests', 'too many meetings']) await gm.addCard('monster', text);
+  await moveTo('muster', gm);
+  gm.send({ t: 'group', id: gm.card('slow tests').id, into: gm.card('flaky tests').id });
+  gm.send({ t: 'nameGroup', id: gm.card('flaky tests').id, name: 'Testing' });
+  await gm.sees('the name', (v) => v.cards.some((c) => c.title === 'Testing'));
+
+  gm.send({ t: 'group', id: gm.card('slow tests').id, into: gm.card('too many meetings').id });
+  await gm.sees('the move', () => gm.card('slow tests').parentId === gm.card('too many meetings').id);
+  // The arena would have shown the lone card as "Testing", with its own words nowhere to be seen.
+  assert.equal(gm.card('flaky tests').title, undefined);
+});
+
+test('a pack that loses a monster is measured again', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'SHRINK', 'Aldric');
+  await gm.addCard('monster', 'flaky tests');
+  await gm.addCard('monster', 'slow tests');
+  await moveTo('muster', gm);
+  gm.send({ t: 'group', id: gm.card('slow tests').id, into: gm.card('flaky tests').id });
+  await moveTo('adventure', gm);
+  assert.equal(gm.card('flaky tests').maxHp, 60);
+  await moveTo('muster', gm);
+  gm.send({ t: 'ungroup', id: gm.card('slow tests').id });
+  await moveTo('adventure', gm);
+  assert.equal(gm.card('flaky tests').maxHp, 40);
+});
