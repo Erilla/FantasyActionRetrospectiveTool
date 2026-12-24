@@ -1,10 +1,10 @@
 import {
   ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
-  type ActionView, type CardKind, type CardView, type Coin, type HeroClass, type Phase, type RoomView, type StatKey,
-  type Pledge,
+  type ActionView, type CardKind, type CardView, type Coin, type HeroClass, type Phase, type Pledge, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
 import { clean, fit, size } from '../../shared/text';
+import { drafts } from './drafts';
 import { local } from './store';
 import { G } from './state';
 import { applyMusic, settings, sfx, toggle } from './audio';
@@ -98,7 +98,7 @@ let open: PanelId | null = null;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
-let topicDyn: { bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement; toggle: HTMLElement; accepting: boolean } | null = null;
+let topicDyn: { card: string; bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement; toggle: HTMLElement; accepting: boolean } | null = null;
 
 export function toast(msg: string) {
   // Said again while it still shows, it starts over and doesn't pile up.
@@ -723,9 +723,11 @@ function renderBanner(room: RoomView) {
   el.replaceChildren(h('b', {}, PHASE[room.phase].name), empty ? 'There are no cards to face. The Game Master can move on.' : PHASE[room.phase].hint);
 }
 
-function renderTopic(room: RoomView) {
+export function renderTopic(room: RoomView) {
   const box = $('topic');
   const card = room.cards.find((c) => c.id === room.topicId);
+  drafts.tidy(room);
+  if (topicDyn && topicDyn.card !== card?.id && drafts.get(topicDyn.card)) toast('Your unfinished quest is kept with the topic you left.');
   if (!card) { box.hidden = true; topicKey = ''; topicDyn = null; return; }
   box.hidden = false;
   const group = groupOf(room, card);
@@ -740,8 +742,16 @@ function renderTopic(room: RoomView) {
     const linked = h('ul', {});
     const isQuest = card.kind === 'quest';
     const toggle = h('button', { class: 'mini', type: 'button' }, isQuest ? '+ Accept into the quest log' : '+ Pledge a quest (optional)');
-    const { form, owner } = actionForm(card.id, isQuest ? 'Accept' : 'Pledge', isQuest ? group.title : '', () => { form.hidden = true; toggle.hidden = false; }, () => !!topicDyn?.accepting);
-    form.hidden = true;
+    const { form, owner } = actionForm(card.id, isQuest && !card.accepted ? 'Accept' : 'Pledge', isQuest ? group.title : '', () => { drafts.set(card.id, null); form.hidden = true; toggle.hidden = false; }, () => !!topicDyn?.accepting);
+    const [text, by] = form.querySelectorAll('input');
+    const prefill = text.value, draft = drafts.get(card.id);
+    if (draft) { text.value = draft.text; by.value = draft.owner; }
+    form.hidden = !draft;
+    toggle.hidden = !!draft;
+    // The title a proposal starts with is not something the player wrote.
+    const keep = () => drafts.set(card.id, by.value.trim() || (text.value.trim() && text.value !== prefill) ? { text: text.value, owner: by.value } : null);
+    form.addEventListener('input', keep);
+    form.addEventListener('compositionend', keep);
     toggle.addEventListener('click', () => { form.hidden = false; toggle.hidden = true; form.querySelector('input')?.focus(); });
     box.replaceChildren(
       h('div', { class: 'row between' },
@@ -751,7 +761,7 @@ function renderTopic(room: RoomView) {
       group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : '',
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
-    topicDyn = { bar, status, linked, owner, form, toggle, accepting: isQuest };
+    topicDyn = { card: card.id, bar, status, linked, owner, form, toggle, accepting: isQuest && !card.accepted };
   }
   const d = topicDyn;
   const pledged = pledgedAt(room, group);
@@ -777,15 +787,20 @@ function renderTopic(room: RoomView) {
 }
 
 /**
- * Someone else accepted a proposal first. A quest that differs from the proposal goes back in the form, to be pledged
- * as another quest. Returns what to tell the player about it.
+ * Someone else accepted a proposal first. A quest that differs from the proposal is kept as a draft with its topic, to
+ * be pledged as another quest. Returns what to tell the player about it.
  */
 export function giveBack(quest: Pledge): string {
-  const card = G.room?.cards.find((c) => c.id === quest.cardId);
-  if (G.room && card && !quest.owner && clean(quest.text, MAX_TEXT) === groupOf(G.room, card)?.title) return '';
+  const room = G.room, card = room?.cards.find((c) => c.id === quest.cardId);
+  const said = clean(quest.text, MAX_TEXT);
+  if (room && card && !quest.owner && said === groupOf(room, card)?.title) return '';
+  const other = card && drafts.get(card.id);
+  const taken = other && (clean(other.text, MAX_TEXT) !== said || clean(other.owner, 20) !== quest.owner);
+  // Something else was begun there since, or the topic is gone: the message is the only place left for it.
+  if (!room || !card || taken || (room.phase === 'adventure' && !room.topicOrder.includes(card.id))) return ` This was not added: ${said}${ownerSuffix(quest.owner)}`;
+  drafts.set(card.id, { text: quest.text, owner: quest.owner });
   const d = topicDyn;
-  // The party has moved on, or the form is in use again: the message is the only place left for it.
-  if (!d || card?.id !== G.room?.topicId || !d.form.hidden) return ` This was not added: ${clean(quest.text, MAX_TEXT)}${ownerSuffix(quest.owner)}`;
+  if (d?.card !== card.id) return ' Your version is kept with its topic.';
   const [text, owner] = d.form.querySelectorAll('input');
   text.value = quest.text;
   owner.value = quest.owner;

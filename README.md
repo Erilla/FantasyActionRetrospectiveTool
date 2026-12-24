@@ -56,6 +56,8 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
      sooner, the Game Master can press **Slay**; that counts towards no award.
    - Quests are only added here, from the topic card; the Quest Board shows the
      log so it can be ticked off.
+   - A half-written quest waits with its topic, in that browser tab only, for
+     when the party comes back to it.
 5. **Chronicle.** A summary of the retro, with each group's cards listed
    beneath it. It opens for everyone on arrival; until then only the Game
    Master can peek at it with **Chronicle**.
