@@ -167,3 +167,23 @@ test('heroes of an older save who were paid by the card or the coin are not paid
     assert.deepEqual(xpOf(gm), { Aldric: 10 + tribute, Brynn: CARD_BONUS + tribute }, realm);
   }
 });
+
+test('nothing sent to the others says whose mood stone is whose', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'MOODS', 'Aldric');
+  const brynn = await join(t, server, 'MOODS', 'Brynn');
+  const cora = await join(t, server, 'MOODS', 'Cora');
+  await gm.sees('everyone', (v) => v.players.length === 3);
+  await gm.settle(brynn, cora);
+  const from = [gm.states.length, gm.fx.length];
+  brynn.send({ t: 'mood', v: 1 });
+  await gm.sees('a stormy stone', (v) => v.mood[0] === 1);
+  cora.send({ t: 'mood', v: 5 });
+  await gm.sees('a sunny stone', (v) => v.mood[4] === 1);
+  assert.deepEqual(gm.fx.slice(from[1]), [{ k: 'poke', by: 0, what: 'splash' }, { k: 'poke', by: 0, what: 'splash' }]);
+  for (const view of gm.states.slice(from[0])) assert.deepEqual(Object.keys(view.stats), ['Aldric']);
+  assert.equal(brynn.view.stats.Brynn.moods, 1, 'your own is no secret from you');
+  // The award for it is given at the end, when the stones are all in.
+  await moveTo('chronicle', gm, brynn, cora);
+  assert.deepEqual([gm.view.stats.Brynn.moods, gm.view.stats.Cora.moods], [1, 1]);
+});

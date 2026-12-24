@@ -32,7 +32,7 @@ test('glitch text in any box makes whoever typed it a cultist, for everyone, onc
     for (const msg of msgs) brynn.send(msg);
     brynn.send({ t: 'mood', v: 2 });
     const n = brynn.view.stats.Brynn?.moods ?? 0;
-    await gm.sees('a fresh view', (v) => v.stats.Brynn?.moods === n + 1);
+    await brynn.sees('a fresh view', (v) => v.stats.Brynn?.moods === n + 1);
     await brynn.settle(gm);
     assert.equal(isCultist(gm, 'Brynn'), false, what);
   };
