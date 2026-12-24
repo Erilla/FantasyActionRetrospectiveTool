@@ -386,13 +386,14 @@ function prepareTopic(room: Room) {
     // A pack is one bigger boss: every monster in it adds half again to its strength.
     const size = 1 + membersOf(room, card).length;
     card.maxHp = Math.round((40 + scoreOf(card) * 8) * (1 + (size - 1) / 2));
-    card.hp = card.maxHp;
+    card.hp = card.slain ? 0 : card.maxHp;
   }
 }
 
 function slay(room: Room, card: Card) {
   card.hp = 0;
-  card.slain = true;
+  // Every monster of a pack falls with it, and stays down if it is split out later.
+  for (const c of [card, ...membersOf(room, card)]) c.slain = true;
   xpToAllOnline(room, 20);
   fxAll(room, { k: 'slain', text: card.text });
 }
@@ -464,8 +465,9 @@ function group(room: Room, card: Card, into: Card) {
     c.parentId = lead.id;
     delete c.title;
   }
-  // A grown pack is a different foe: let its strength be measured again.
-  if (!lead.slain) { delete lead.maxHp; delete lead.hp; }
+  // A grown pack is a different foe: let its strength be measured again. One living monster in it brings back the rest.
+  const pack = [lead, ...membersOf(room, lead)];
+  if (!pack.every((c) => c.slain)) for (const c of pack) { delete c.slain; delete c.maxHp; delete c.hp; }
 }
 
 // ---------- whispers ----------

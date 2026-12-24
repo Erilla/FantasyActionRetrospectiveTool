@@ -42,7 +42,8 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    until the adventure begins.
 4. **Adventure.** Cards come to the arena one at a time, richest first.
    A group comes as one topic. A monster pack is a single, bigger boss with
-   more HP for every monster in it.
+   more HP for every monster in it. If the Game Master steps back and a living
+   monster joins a slain one, the whole pack is up to be fought again.
    - A *monster* becomes a boss. Strike it down with SPACE. Each class attacks
      in its own way: Sword Wave (knight), Fireball (mage), Arrow Shot (ranger),
      Dagger Throw (rogue) and Holy Smite (cleric).
