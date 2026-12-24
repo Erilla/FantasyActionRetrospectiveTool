@@ -108,7 +108,14 @@ button.tiny { padding: 2px 4px; font-size: 6px; }
 .party .acts { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; padding-left: 6px; background: var(--panel); opacity: 0; }
 .party li:hover .acts, .party li.asking .acts, .party .acts:focus-within { opacity: 1; }
 /* with no mouse to hover with, they always show */
-@media (hover: none) { .party .acts { position: static; opacity: 1; padding-left: 0; } }
+@media (hover: none) {
+  .party .acts { position: static; opacity: 1; padding-left: 0; margin-left: auto; }
+  /* and move to a line of their own before they squeeze out the name */
+  .party li { flex-wrap: wrap; }
+  .party li > span:first-child { flex: 1 0 60%; }
+}
+/* a big party scrolls, clear of the Game Master's buttons */
+.party:not(.away) { max-height: max(96px, calc(100vh - 290px)); overflow-y: auto; }
 .party.away { max-height: 96px; overflow-y: auto; }
 #duel .kind { font-size: 7px; color: var(--dim); text-align: center; margin-bottom: 6px; }
 #duel .duelbar { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }

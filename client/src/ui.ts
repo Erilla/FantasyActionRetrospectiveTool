@@ -645,7 +645,7 @@ function keepingFocus(draw: () => void) {
 
 const renderParty = (room: RoomView) => keepingFocus(() => drawParty(room));
 function drawParty(room: RoomView) {
-  const scrolled = document.querySelector('.party.away')?.scrollTop ?? 0;
+  const scrolled = [...document.querySelectorAll('.party')].map((el) => [el.className, el.scrollTop] as const);
   const soundBtn = (which: 'sfx' | 'music', label: string) =>
     h('button', { class: 'mini', onclick: () => { toggle(which); renderParty(G.room!); } }, `${label} ${settings[which] ? 'on' : 'off'}`);
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
@@ -667,8 +667,7 @@ function drawParty(room: RoomView) {
           h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
     ...(folded ? [] : awayList(room)),
     h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music')));
-  const away = document.querySelector('.party.away');
-  if (away) away.scrollTop = scrolled;
+  for (const [was, top] of scrolled) for (const el of document.querySelectorAll('.party')) if (el.className === was) el.scrollTop = top;
 }
 
 function renderPurse(room: RoomView) {
