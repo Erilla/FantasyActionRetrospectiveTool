@@ -14,6 +14,7 @@ They need Playwright with Chromium (looked for under `/usr/local`).
 | `net`, `trouble` | Lost connections and the notice about them |
 | `ident` | Names, codes, refreshing, two windows, late joiners, window sizes |
 | `duel`, `world`, `world2`, `well` | Duels and everything around the realm |
+| `gmbox` | The Game Master's buttons during the Adventure |
 | `lamps` | All lamps lit, a hidden tab, a high-density screen |
 | `text` | Hostile and odd text; the export in two Markdown readers |
 | `gmstage` | The GM leaving in every stage; damaged saves |

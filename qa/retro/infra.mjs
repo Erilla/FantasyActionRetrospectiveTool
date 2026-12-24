@@ -13,7 +13,7 @@ export const mark=(what)=>{ report.marks.push({at:Date.now(),what}); log('----',
 
 /** One public port in front of the real server, so a single player can lose their connection and the server can restart. */
 export async function world(port,hidden){
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'retro-15-')); const load=[]; const serverErrors=[]; let down=false; const cut=new Set(), socks=new Map();
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'retro-15-')); const load=[]; const serverErrors=[]; let down=false,ended=0; const cut=new Set(), socks=new Map();
   const run=()=>new Promise((res,rej)=>{const c=spawn(process.execPath,['--import',pathToFileURL(path.join(import.meta.dirname,'meter.mjs')).href,'--import','tsx','server/index.ts'],{cwd:ROOT,env:{...process.env,PORT:String(hidden),DATA_DIR:dir},stdio:['ignore','pipe','pipe','ipc']});
     c.stdout.on('data',d=>{if(/listening/.test(d))res(c)});c.stderr.on('data',d=>{serverErrors.push(String(d));log('SERVER ERR',String(d).slice(0,400))});c.on('message',m=>load.push({at:Date.now(),...m}));c.on('error',rej);});
   let child=await run();
@@ -22,9 +22,9 @@ export async function world(port,hidden){
       a.setNoDelay(true); b.setNoDelay(true); b.write(first); a.pipe(b); b.pipe(a); if(!socks.has(who))socks.set(who,new Set()); socks.get(who).add(a); a.on('close',()=>socks.get(who).delete(a)); }); });
   await new Promise(r=>proxy.listen(port,r));
   return {dir,load,serverErrors,url:`http://localhost:${port}/`,ws:`ws://localhost:${port}/ws`,
-    cut(who){cut.add(who);const n=socks.get(who)?.size??0;for(const s of socks.get(who)??[])s.destroy();return n;}, mend(who){cut.delete(who);},
-    outage:()=>down||cut.size>0,
-    async restart(ms=2500){down=true;child.kill();await sleep(ms);child=await run();down=false;},
+    cut(who){cut.add(who);const n=socks.get(who)?.size??0;for(const s of socks.get(who)??[])s.destroy();return n;}, mend(who){cut.delete(who);ended=Date.now();},
+    /* A page's last refusal can reach its log just after the outage ends. */ outage:()=>down||cut.size>0||Date.now()-ended<1500,
+    async restart(ms=2500){down=true;child.kill();await sleep(ms);child=await run();down=false;ended=Date.now();},
     async end(){proxy.close();for(const s of socks.values())for(const a of s)a.destroy();child.kill();await sleep(400);fs.rmSync(dir,{recursive:true,force:true});}};
 }
 
@@ -57,7 +57,7 @@ export class Page{
     const p=this.p=(await this.browser.pages())[0]; await p.setUserAgent(await this.browser.userAgent()+' Player/'+this.tag); this.cdp=await p.createCDPSession();
     await this.browser.defaultBrowserContext().overridePermissions(new URL(url).origin,['clipboard-read','clipboard-write','clipboard-sanitized-write']).catch(()=>{});
     if(downloads) await (await this.browser.target().createCDPSession()).send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
-    p.on('pageerror',e=>this.problems.push('pageerror '+e.message)); p.on('console',m=>{const t=m.text(); if(m.type()==='error'&&!(this.w.outage()&&/WebSocket|ERR_/.test(t))) this.problems.push('console '+t)});
+    p.on('pageerror',e=>this.problems.push('pageerror '+e.message)); p.on('console',m=>{const t=m.text(); if(m.type()==='error'&&!(this.w.outage()&&/WebSocket|ERR_/.test(t))) {this.problems.push('console '+t);log('CONSOLE',this.tag,t.slice(0,120));}});
     p.on('dialog',async d=>{ if(d.type()==='prompt'){await sleep(1200);await d.accept(this.promptText);} else {this.problems.push('dialog '+d.message()); await d.dismiss();} });
     // This PC is in use: draw at an ordinary screen's rate and not as fast as the graphics card can.
     await p.evaluateOnNewDocument((hz)=>{const raf=window.requestAnimationFrame.bind(window);let due=0,wait=[];const run=(n)=>{if(n<due-2){raf(run);return;}due=Math.max(n,due+1000/hz);const w=wait;wait=[];for(const f of w)f(n);};window.requestAnimationFrame=(f)=>{if(wait.push(f)===1)raf(run);return 0;};},this.hz??20);
