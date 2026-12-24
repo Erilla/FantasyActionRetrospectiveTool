@@ -24,6 +24,11 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    back to the Gather closes them again (tankards are cleared away and a
    running duel is called off).
 
+   A half-written card waits at its place, in that browser tab only, until it is
+   added. If the gather ends first, the game says that it was not added, and it
+   is back in its box if the Game Master returns to the Gather. Unsaved changes
+   to a card or a group's name wait in the same way.
+
    The arena in the middle is built as the retro goes on, and opens for the
    Adventure: bare ground pegged out with string in the Gather, scaffolding and
    half a floor in the Muster, and pillars, banners and a half-painted rune

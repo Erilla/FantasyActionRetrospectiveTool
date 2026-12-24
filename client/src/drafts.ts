@@ -1,7 +1,7 @@
-import type { RoomView } from '../../shared/types';
+import type { CardKind, RoomView } from '../../shared/types';
 import { session } from './store';
 
-/** A quest someone has begun to write but not pledged. */
+/** Something begun but not sent. Only a quest has an owner; for anything else it is empty. */
 export interface Draft { text: string; owner: string }
 const KEY = 'rq.drafts';
 
@@ -21,20 +21,36 @@ function save() {
   if (kept.size) session.set(KEY, JSON.stringify({ realm, drafts: [...kept] })); else session.remove(KEY);
 }
 
-/** Half-written quests, each under the topic it was begun at. They stay in this tab, and nobody else sees them. */
+/** Where the drafts that are not quests are kept. A quest is kept under its topic's id alone, which has no space in it. */
+export const draftKey = {
+  card: (kind: CardKind) => `card ${kind}`,
+  text: (id: string) => `text ${id}`,
+  name: (id: string) => `name ${id}`,
+};
+
+/**
+ * What is half written: a quest at each topic, a new card at each place, new words for a card and a name for a group.
+ * They stay in this tab, and nobody else sees them.
+ */
 export const drafts = {
-  get: (topic: string) => kept.get(topic),
-  /** Keeps what stands in a topic's form, or forgets it when that is nothing. */
-  set(topic: string, draft: Draft | null) {
-    if (draft) kept.set(topic, draft); else if (!kept.delete(topic)) return;
+  get: (key: string) => kept.get(key),
+  /** Keeps what stands in a box, or forgets it when that is nothing. */
+  set(key: string, draft: Draft | null) {
+    if (draft) kept.set(key, draft); else if (!kept.delete(key)) return;
     save();
   },
-  /** Drops the drafts of another realm, and of topics that are gone. */
+  /** Drops the drafts of another realm, and of topics, cards and groups that are gone. */
   tidy(room: RoomView) {
     if (realm !== room.code) load(room.code);
     // Before the adventure a card grouped away can still be split off again; only a burned one is gone for good.
     const topics = new Set(room.phase === 'adventure' ? room.topicOrder : room.cards.map((c) => c.id));
-    const gone = [...kept.keys()].filter((id) => !topics.has(id));
+    const gone = [...kept.keys()].filter((key) => {
+      const [what, id] = key.split(' ');
+      if (what === 'card') return false;
+      if (what === 'text') return !room.cards.some((c) => c.id === id);
+      if (what === 'name') return !room.cards.some((c) => c.parentId === id);
+      return !topics.has(key);
+    });
     for (const id of gone) kept.delete(id);
     if (gone.length) save();
   },
