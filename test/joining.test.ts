@@ -188,7 +188,7 @@ test('an unknown code is refused and creates nothing; founding creates it, once'
 
 test('a damaged save is refused and left as it is', { timeout: 30_000 }, async (t) => {
   const server = await startServer(t);
-  const damaged: Record<string, string> = { CUT: '{"code":"CUT","gm":"Aldric","cards":[{"id"', EMPTY: '', OTHER: '{"hello":1}', KEYS: '{"cards":[],"actions":[],"xp":{},"heroes":7}' };
+  const damaged: Record<string, string> = { NOGM: '{"gm":null,"cards":[],"actions":[],"xp":{}}', CUT: '{"code":"CUT","gm":"Aldric","cards":[{"id"', EMPTY: '', OTHER: '{"hello":1}', KEYS: '{"cards":[],"actions":[],"xp":{},"heroes":7}' };
   for (const [realm, text] of Object.entries(damaged)) fs.writeFileSync(path.join(server.dataDir, `${realm}.json`), text);
   for (const realm of Object.keys(damaged)) {
     assert.equal(await refused(t, server, realm, 'Aldric'), 'unreadable', realm);

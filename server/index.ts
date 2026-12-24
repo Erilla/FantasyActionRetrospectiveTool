@@ -139,7 +139,7 @@ function loadRoom(code: string): Room | 'missing' | 'unreadable' {
 /** Reads a saved realm, bringing older saves up to date. Throws if it isn't one. */
 function parseRoom(code: string, json: string): Room {
   const data = JSON.parse(json) as RoomData | null;
-  if (!Array.isArray(data?.cards) || !Array.isArray(data.actions) || !data.xp || typeof data.xp !== 'object' || (data.heroes && !Array.isArray(data.heroes))) throw new Error('not a saved realm');
+  if (!Array.isArray(data?.cards) || !Array.isArray(data.actions) || !data.xp || typeof data.xp !== 'object' || (data.heroes && !Array.isArray(data.heroes)) || !['string', 'undefined'].includes(typeof data.gm)) throw new Error('not a saved realm');
   // Realms saved when new sprints existed may carry `sprint` and `archive`; they are ignored.
   const room: Room = { ...newRoom(code), ...data, code };
   // Realms saved before the lamps and the mood well existed have neither.
