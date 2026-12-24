@@ -590,7 +590,7 @@ let askTimer = 0;
 function askButton(key: string, label: string, title: string, act: () => void) {
   const sure = asking === key;
   return h('button', {
-    class: `mini tiny ${sure ? 'danger' : ''}`, title,
+    class: `mini tiny ${sure ? 'danger' : ''}`, title, 'data-key': key,
     onclick: steady(() => {
       clearTimeout(askTimer);
       asking = sure ? '' : key;
@@ -620,7 +620,24 @@ function classBadge(cls: HeroClass | 'cultist') {
   return pic;
 }
 
-function renderParty(room: RoomView) {
+/**
+ * Redraws, and gives the keyboard back the button it was on: redrawing makes new buttons, and someone going about
+ * with the Tab key would be sent back to the start by every little thing the others do.
+ */
+function keepingFocus(draw: () => void) {
+  const had = document.activeElement;
+  const box = had?.closest('#hud > *');
+  // What was clicked with the mouse is let go, so that the keys go back to the game.
+  if (!had || !box || !G.tabbing || !had.matches('button, summary, input[type=checkbox]')) return draw();
+  const like = (el: Element) => [(el as HTMLElement).dataset.key ?? `${el.textContent} ${el.getAttribute('aria-label')} ${el.getAttribute('title')}`, el.closest('li')?.querySelector('span')?.textContent].join('|');
+  const alike = (what: string) => [...box.querySelectorAll<HTMLElement>('button, summary, input[type=checkbox]')].filter((el) => like(el) === what);
+  const what = like(had), n = alike(what).indexOf(had as HTMLElement);
+  draw();
+  if (!had.isConnected) alike(what)[n]?.focus({ preventScroll: true });
+}
+
+const renderParty = (room: RoomView) => keepingFocus(() => drawParty(room));
+function drawParty(room: RoomView) {
   const scrolled = document.querySelector('.party.away')?.scrollTop ?? 0;
   const soundBtn = (which: 'sfx' | 'music', label: string) =>
     h('button', { class: 'mini', onclick: () => { toggle(which); renderParty(G.room!); } }, `${label} ${settings[which] ? 'on' : 'off'}`);
@@ -879,6 +896,9 @@ export function update(room: RoomView) {
   viewAt = performance.now();
   missed = holding.press || holding.drag;
   if (missed) return;
+  keepingFocus(() => draw(room));
+}
+function draw(room: RoomView) {
   renderDuel(room);
   renderChallenge(room);
   setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
@@ -892,6 +912,8 @@ export function update(room: RoomView) {
 }
 
 export function init() {
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') G.tabbing = true; }, true);
+  addEventListener('pointerdown', () => { G.tabbing = false; }, true);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); } else closePanel();
