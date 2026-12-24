@@ -679,7 +679,8 @@ function handle(conn: Conn, msg: ClientMsg) {
     }
     case 'delCard': {
       const card = room.cards.find((c) => c.id === msg.id);
-      if (!card || room.phase !== 'gather' || (card.author !== conn.name && !isGm)) return;
+      // Only the author, Game Master or not. Refused in silence: a reason could hint at who wrote it.
+      if (!card || room.phase !== 'gather' || card.author !== conn.name) return;
       detach(room, card);
       room.cards = room.cards.filter((c) => c !== card);
       break;
