@@ -1,0 +1,11 @@
+import { server, launch, found, page, Bot, check, sleep, SHOTS } from './lib.mjs';
+const srv = await server(+process.argv[2]); const b = await launch(); const gm = await found(b, srv, 'Aldric');
+const bots = await Promise.all(Array.from({ length: 34 }, (_, i) => new Bot(srv, `Hero Number ${i}`, gm.code).open())); await sleep(500); await gm.shot('crowd34');
+const r = await gm.evaluate(() => { const r = document.querySelector('#hud-tr').getBoundingClientRect(), g = document.querySelector('#gm').getBoundingClientRect(); return [r.bottom, g.top, innerHeight]; }); check(r[0] <= r[1], '35 heroes: the party list stays clear of the GM buttons', r);
+await gm.evaluate(() => { document.querySelector('.party').scrollTop = 150; }); bots[0].send({ t: 'lamp', i: 1 }); await sleep(300); check(await gm.evaluate(() => document.querySelector('.party').scrollTop) === 150, 'and keeps its place');
+for (const x of bots.slice(6)) x.close(); await sleep(300);
+const pad = await page(b, srv, { w: 1024, h: 768, room: gm.code, ctx: { hasTouch: true, isMobile: true } }); await pad.enter('Tablet'); await pad.inRoom(); await gm.evaluate(() => 0);
+bots[0].send({ t: 'claimGm' }); const id = (await pad.room()).you.id; await gm.evaluate((id) => [...document.querySelectorAll('.party li')].find((l) => /Tablet/.test(l.textContent)).querySelector('.acts button').click(), id); await sleep(500); await gm.evaluate(() => [...document.querySelectorAll('.acts button')].find((x) => x.textContent === 'Sure?').click()); await sleep(400);
+check((await pad.room()).gm === 'Tablet', 'tablet is GM'); await pad.shot('crowd-tablet');
+check(await pad.evaluate(() => [...document.querySelectorAll('.party li > span:first-child')].every((s) => s.clientWidth > 90)), 'names readable on a tablet GM');
+await b.close(); await srv.kill(); process.exit();

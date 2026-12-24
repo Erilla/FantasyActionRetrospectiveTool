@@ -1,0 +1,34 @@
+// Every screen, through a small retro. SIZE=WxH
+import { server, launch, found, join, page, Bot, check, sleep, SHOTS } from './lib.mjs';
+const [w, h] = (process.env.SIZE ?? '1366x768').split('x').map(Number); const tag = process.env.TAG ?? `${w}`; const srv = await server(+process.argv[2]); const b = await launch();
+const o = { w, h, ctx: process.env.DPR ? { deviceScaleFactor: +process.env.DPR } : process.env.TOUCH ? { hasTouch: true, isMobile: true } : {} };
+const gm = await page(b, srv, o); await gm.shot(`${tag}-00-title`);
+await gm.enter('Aldric', 'ZZZZ'); await sleep(400); await gm.shot(`${tag}-01-refused`);
+await gm.enter('Aldric', ''); await gm.inRoom(); gm.code = (await gm.room()).code;
+const ann = await join(b, srv, 'Annabel the Wise', gm.code, o);
+const bots = []; for (const [n, c] of [['Bram', 'knight'], ['Cora', 'mage'], ['Dain', 'ranger'], ['Edda', 'rogue'], ['Finn', 'cleric'], ['Gwendolyn Marsh', 'mage']]) bots.push(await new Bot(srv, n, gm.code, { cls: c }).open());
+bots.forEach((x, i) => x.move(18 + i * 2, 22)); await sleep(300); await gm.shot(`${tag}-02-gather-start`);
+const [bram, cora, dain, edda, finn] = bots;
+bram.send({ t: 'addCard', kind: 'monster', text: 'Checkout tests fail at random' }); cora.send({ t: 'addCard', kind: 'monster', text: 'Flaky tests again, I re-ran CI six times on Thursday and lost most of the day to it' }); dain.send({ t: 'addCard', kind: 'monster', text: 'Too many meetings' });
+edda.send({ t: 'addCard', kind: 'treasure', text: 'Pairing paid off' }); finn.send({ t: 'addCard', kind: 'quest', text: 'Write down an on-call rota' });
+await gm.go(39, 9); await sleep(300); await gm.shot(`${tag}-03-lair-empty-form`);
+await gm.click('#panel textarea'); await gm.keyboard.type('Staging was down for two days'); await gm.keyboard.press('Enter'); await sleep(300); await gm.shot(`${tag}-04-lair-added`);
+await gm.click('#panel button:has-text("Edit")'); await sleep(200); await gm.shot(`${tag}-05-lair-edit`); await gm.keyboard.press('Escape'); await gm.keyboard.press('Escape');
+await ann.go(10, 24).catch(() => {}); await sleep(200); await ann.shot(`${tag}-06-bar-shut`);
+await gm.hover('.party li:nth-child(3)'); await sleep(200); await gm.shot(`${tag}-07-party-hover`); await gm.click('.party li:nth-child(3) button:has-text("Make GM")', { force: true }); await sleep(200); await gm.shot(`${tag}-08-makegm-sure`); await sleep(400);
+await gm.gm('Muster'); await sleep(700); await gm.shot(`${tag}-09-muster-lair`);
+const cards = (await gm.room()).cards; const id = (t) => cards.find((c) => c.text.startsWith(t)).id;
+bram.send({ t: 'group', id: id('Flaky'), into: id('Checkout') }); await sleep(300); await gm.click('#panel button:has-text("Name")'); await gm.keyboard.type('Flaky tests'); await gm.shot(`${tag}-10-naming`); await gm.keyboard.press('Enter'); await sleep(300); await gm.shot(`${tag}-11-named`);
+await ann.go(10, 24).catch(() => {}); await sleep(200); await ann.shot(`${tag}-12-bar-open`);
+await gm.gm('Tribute'); await sleep(500); for (const t of ['Spend a gold', 'Spend a silver', 'Spend a silver', 'Spend a copper']) { await gm.click(`#panel button[title^="${t}"]`); await sleep(120); } await sleep(300); await gm.shot(`${tag}-13-tribute`);
+bram.send({ t: 'vote', id: id('Checkout'), coin: 'gold', d: 1 }); edda.send({ t: 'vote', id: id('Pairing'), coin: 'silver', d: 1 });
+await gm.gm('Adventure'); await gm.keyboard.press('Escape'); await gm.go(23, 15); await sleep(500); await gm.shot(`${tag}-14-boss`);
+await ann.go(25, 15); await ann.keyboard.press('Space'); bots.forEach((x, i) => x.move(21 + i, 16)); await sleep(200); await ann.shot(`${tag}-15-boss-other`);
+await gm.click('#topic > button'); await gm.keyboard.type('Quarantine the five flakiest tests'); await gm.shot(`${tag}-16-pledge`); await gm.keyboard.press('Enter'); await sleep(400);
+for (let i = 0; i < 40 && !(await gm.room()).cards.find((c) => c.id === id('Checkout')).slain; i++) { await gm.keyboard.press('Space'); bots.forEach((x) => x.send({ t: 'attack' })); await sleep(360); } await sleep(300); await gm.shot(`${tag}-17-slain`);
+for (let i = 0; i < 5; i++) { await sleep(420); const n = gm.locator('#gm button:has-text("Next topic")'); if (await n.isDisabled()) break; await n.click(); await sleep(400); const t = (await gm.room()); const k = t.cards.find((c) => c.id === t.topicId).kind; await gm.shot(`${tag}-18-topic${i}-${k}`); if (k === 'quest') { await gm.click('#topic > button'); await sleep(200); await gm.shot(`${tag}-19-accept`); await gm.click('#topic form button'); await sleep(300); await gm.shot(`${tag}-20-accepted`); } }
+await gm.gm('Chronicle'); await sleep(600); await gm.shot(`${tag}-21-chronicle`); await ann.shot(`${tag}-22-chronicle-other`);
+await ann.keyboard.press('Escape'); await ann.go(21, 28).catch(() => {}); await sleep(300); await ann.shot(`${tag}-23-questboard`);
+await gm.keyboard.press('Escape'); await sleep(300); await gm.shot(`${tag}-24-after`);
+bots.forEach((x) => x.close()); await gm.context().close(); await sleep(400); await ann.shot(`${tag}-25-gm-away`);
+console.log(tag, gm.problems, ann.problems); await b.close(); await srv.kill(); process.exit();
