@@ -15,6 +15,7 @@ function storage(name: 'localStorage' | 'sessionStorage', items: Record<string, 
 storage('localStorage', {});
 storage('sessionStorage', {});
 const { chronicle } = await import('../client/src/ui.ts');
+const { spread } = await import('../client/src/labels.ts');
 const { local, secret, session, takeRefusal } = await import('../client/src/store.ts');
 afterEach(() => { storage('localStorage', {}); storage('sessionStorage', {}); });
 
@@ -106,4 +107,19 @@ test('a hero sent to a spot gets there, however slowly the page draws', () => {
     assert.ok(Math.hypot(x - (8 * T + 8), y - (10 * T + 10)) < 1.5, `${fps} fps: at the right spot`);
     assert.ok(frames / fps < (length / 118) * 1.3 + 0.5, `${fps} fps: took ${frames / fps} s`);
   }
+});
+
+test('name labels in a crowd make room for each other, and leave a hero on their own alone', () => {
+  const clash = (b: { x: number; y: number; w: number; h: number }[]) => b.some((p, i) => b.some((q, j) => i < j
+    && Math.abs(p.x - q.x) < (p.w + q.w) / 2 && Math.min(p.y, q.y) > Math.max(p.y - p.h, q.y - q.h)));
+  // Fifteen heroes round the boss, on the tiles nearest to it.
+  const crowd = [[22, 17], [26, 17], [24, 18], [21, 16], [27, 16], [23, 18], [25, 18], [22, 18], [26, 18], [21, 17], [27, 17], [23, 17], [25, 17], [24, 19], [22, 19]]
+    .map(([x, y], i) => ({ x: x * 16 + 8, y: y * 16 - 21, w: 24 + (i * 7) % 22, h: 10 }));
+  const move = (b: typeof crowd, s: [number, number][]) => b.map((p, i) => ({ ...p, x: p.x + s[i][0], y: p.y + s[i][1] }));
+  assert.ok(clash(crowd), 'they would overlap where they stand');
+  const shifts = spread(crowd);
+  assert.ok(!clash(move(crowd, shifts)), 'no label covers another');
+  assert.deepEqual(shifts[0], [0, 0], 'the first to choose stays put');
+  assert.deepEqual(spread(crowd, shifts), shifts, 'nobody moves while nothing changes');
+  assert.deepEqual(spread([crowd[0], { ...crowd[1], x: 700 }]), [[0, 0], [0, 0]]);
 });

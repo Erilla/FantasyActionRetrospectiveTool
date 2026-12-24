@@ -1,0 +1,32 @@
+/** A name label's box, in map pixels: `x` is its middle and `y` its bottom edge. */
+export interface LabelBox { x: number; y: number; w: number; h: number }
+export type Shift = [number, number];
+
+/** Where a label may go instead, nearest first; upwards is better than sideways, and it never drops onto its hero. */
+const SPOTS: Shift[] = [0, -5, -10, -15, -20, -25, -30].flatMap((dy) => [0, 8, -8, 16, -16, 24, -24, 32, -32].map((dx): Shift => [dx, dy]))
+  .sort((a, b) => cost(a) - cost(b));
+function cost([dx, dy]: Shift) { return Math.abs(dx) * 1.3 + Math.abs(dy); }
+const overlap = (a: LabelBox, b: LabelBox) =>
+  Math.max(0, (a.w + b.w) / 2 - Math.abs(a.x - b.x)) * Math.max(0, Math.min(a.y, b.y) - Math.max(a.y - a.h, b.y - b.h));
+
+/**
+ * How far to move each label so that none covers another. Earlier labels choose first. `last` holds the shifts of a
+ * moment ago: a label stays where it was while that is still free and hardly worse, so that it doesn't flit about.
+ */
+export function spread(boxes: LabelBox[], last: (Shift | undefined)[] = []): Shift[] {
+  const placed: LabelBox[] = [];
+  return boxes.map((box, i) => {
+    const at = ([dx, dy]: Shift) => ({ ...box, x: box.x + dx, y: box.y + dy });
+    const covers = (s: Shift) => { const b = at(s); return placed.reduce((sum, p) => sum + overlap(b, p), 0); };
+    let best = SPOTS[0], least = Infinity;
+    for (const s of SPOTS) {
+      const c = covers(s);
+      if (c < least) { best = s; least = c; }
+      if (!c) break;
+    }
+    const was = last[i];
+    if (was && covers(was) <= least && cost(was) <= cost(best) + 8) best = was;
+    placed.push(at(best));
+    return best;
+  });
+}
