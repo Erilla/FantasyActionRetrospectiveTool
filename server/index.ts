@@ -408,6 +408,9 @@ function closeUp(room: Room) {
 /** Takes a card out of its group. A lead that leaves hands the group (and its name) to the next member. */
 function detach(room: Room, card: Card) {
   const lead = leadOf(room, card);
+  // Whoever leads it, a pack that has shrunk is a different foe: let its strength be measured again.
+  const resized = [lead, ...membersOf(room, lead)];
+  if (resized.length > 1) for (const c of resized) if (!c.slain) { delete c.maxHp; delete c.hp; }
   if (card.parentId) {
     delete card.parentId;
   } else {
@@ -426,8 +429,9 @@ function detach(room: Room, card: Card) {
 function group(room: Room, card: Card, into: Card) {
   const lead = leadOf(room, into);
   if (card.kind !== lead.kind || leadOf(room, card) === lead) return;
-  const moving = [card, ...(card.parentId ? [] : membersOf(room, card))];
-  if (card.parentId) delete card.parentId;
+  // A card already in another group leaves it properly first: a card left behind on its own must lose the group's name.
+  if (card.parentId) detach(room, card);
+  const moving = [card, ...membersOf(room, card)];
   for (const c of moving) {
     // Coins already placed (if the GM stepped back from the tribute) follow the cards into the group.
     for (const [name, v] of Object.entries(c.votes)) {
