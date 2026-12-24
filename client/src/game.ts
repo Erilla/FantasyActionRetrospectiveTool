@@ -118,6 +118,9 @@ const typing = () => {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
 };
 
+/** A button reached with the Tab key is pressed with Enter or Space. One clicked with the mouse leaves both to the game. */
+const onButton = () => G.tabbing && !!document.activeElement?.matches('button, summary');
+
 export function start(el: HTMLCanvasElement) {
   canvas = el;
   g = canvas.getContext('2d')!;
@@ -130,7 +133,9 @@ export function start(el: HTMLCanvasElement) {
   addEventListener('keydown', (e) => {
     if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
+    if ((k === ' ' || k === 'enter') && onButton()) return;
     keys.add(k);
+    if (/^(arrow.*|[wasd])$/.test(k)) G.tabbing = false;
     // The key opens a board and focuses its text box; stop it from also typing into that box.
     if (k === 'e' || k === 'enter') { e.preventDefault(); interact(); }
     if (k === ' ') { e.preventDefault(); attack(); }
