@@ -221,6 +221,25 @@ test('text that a dying connection swallowed is sent again, once, and never twic
   box.turnedDown({ text: 'Fix it', owner: 'Bob', cardId: 'a' });
   assert.equal(box.back(at({ phase: 'adventure' }), 100).again.length, 1);
 
+  // A card the realm gave back is not sent again, but the same words sent twice are two cards.
+  box = outbox();
+  box.sent(add, empty, 0);
+  box.sent(add, empty, 1);
+  box.givenBack({ kind: 'monster', text: add.text });
+  assert.deepEqual(box.back(empty, 100), { again: [add], late: [] });
+  box.givenBack({ kind: 'monster', text: add.text });
+  assert.deepEqual(box.back(empty, 200), { again: [], late: [] });
+  // When only the first of two is given back, the second is done with once it shows.
+  box.sent(add, empty, 0);
+  box.sent(add, empty, 1);
+  box.givenBack({ kind: 'monster', text: add.text });
+  assert.deepEqual(box.back(at({ cards: [mine('a')] }), 100).again, []);
+  box.sent(edit, at({ cards: [mine('a')] }), 0);
+  box.givenBack({ kind: 'monster', id: 'b', text: edit.text });
+  assert.equal(box.back(at({ cards: [mine('a')] }), 100).again.length, 1, 'another card');
+  box.givenBack({ kind: 'monster', id: 'a', text: edit.text });
+  assert.deepEqual(box.back(at({ phase: 'vote', cards: [mine('a')] }), 200), { again: [], late: [] });
+
   // The party moved on meanwhile: the player is told what was lost, once.
   box = outbox();
   box.sent(add, empty, 0);

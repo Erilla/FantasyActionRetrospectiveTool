@@ -203,6 +203,9 @@ export type Refusal = 'missing' | 'taken' | 'unreadable' | 'invalid' | 'name' | 
 /** A quest as it was typed, and the card it is for. */
 export interface Pledge { text: string; owner: string; cardId: string | null }
 
+/** A card as it was typed, or with an `id` the new words for that one, which the realm did not take. */
+export interface Returned { kind: CardKind; id?: string; text: string }
+
 export type ClientMsg =
   /**
    * Joins an existing realm, or with `create` founds a new one (and never joins an existing one).
@@ -255,8 +258,11 @@ export type ServerMsg =
   /** [id, x, y, dir, moving] for every hero in the realm. */
   | { t: 'pos'; p: [number, number, number, number, number][] }
   | { t: 'fx'; fx: Fx }
-  /** `quest` is what was typed for a proposal that someone else had already accepted. */
-  | { t: 'error'; msg: string; quest?: Pledge }
+  /**
+   * `quest` is what was typed for a proposal that someone else had already accepted, and `card` a card that came too
+   * late or found the realm full. `msg` says what is wrong by itself: older pages show nothing else.
+   */
+  | { t: 'error'; msg: string; quest?: Pledge; card?: Returned }
   /** The join was turned down and nothing changed. */
   | { t: 'refused'; why: Refusal; room: string; msg: string }
   /** The server moves your hero (into or out of the duel ring); the client takes the new spot as its own. */

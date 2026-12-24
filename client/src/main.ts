@@ -174,7 +174,10 @@ function onMessage(msg: ServerMsg) {
       break;
     case 'error':
       if (msg.quest) typed.turnedDown(msg.quest);
-      ui.toast(msg.quest ? `${msg.msg}${ui.giveBack(msg.quest)}` : msg.msg);
+      if (msg.card) typed.givenBack(msg.card);
+      // What did not go through may be quoted, so that one stays long enough to read.
+      if (msg.card) ui.toast(`${msg.msg}${ui.giveBackCard(msg.card)}`, 10);
+      else ui.toast(msg.quest ? `${msg.msg}${ui.giveBack(msg.quest)}` : msg.msg);
       break;
     case 'refused':
       onRefused(msg);

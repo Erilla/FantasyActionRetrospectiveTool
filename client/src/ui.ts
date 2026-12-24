@@ -1,6 +1,6 @@
 import {
   ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
-  type ActionView, type CardKind, type CardView, type Coin, type HeroClass, type Phase, type Pledge, type RoomView, type StatKey,
+  type ActionView, type CardKind, type CardView, type Coin, type HeroClass, type Phase, type Pledge, type Returned, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
 import { clean, fit, size } from '../../shared/text';
@@ -569,6 +569,25 @@ function renderPanel(room: RoomView) {
     listEl.append(h('h3', {}, 'Quest log: what the party has pledged to do'), questLog(room));
   }
   if (cardForm) cardForm.hidden = room.phase !== 'gather';
+}
+
+/**
+ * The realm turned down a card, or new words for one. The text is kept as a draft where it was written, unless
+ * something newer was begun there. Returns what to tell the player about it.
+ */
+export function giveBackCard({ kind, id, text }: Returned): string {
+  const room = G.room, said = clean(text, MAX_TEXT);
+  if (room) drafts.tidy(room);
+  const key = id ? draftKey.text(id) : draftKey.card(kind);
+  const other = drafts.get(key);
+  const kept = !!room && (!id || room.cards.some((c) => c.id === id)) && (!other || clean(other.text, MAX_TEXT) === said);
+  if (kept && !other) drafts.set(key, { text, owner: '' });
+  if (id) return ` This was not saved: ${said}`;
+  if (!kept) return ` This was not added: ${said}`;
+  const box = open === kind ? cardForm?.querySelector('textarea') : null;
+  if (box && !box.value.trim()) box.value = text;
+  return room.phase === 'gather' ? ` Your card was not added. It is back in its box at the ${KIND[kind].title}.`
+    : ` Your card was not added. Only you can see it, and it will be back in its box at the ${KIND[kind].title} if the Game Master returns to the gather.`;
 }
 
 /**
