@@ -258,6 +258,21 @@ const moodCounts = (room: Room) => {
   return counts;
 };
 
+/**
+ * Everyone's tallies. Nobody may see whose mood stone is whose, and a tally that goes up in the same update as the
+ * stones in the well would say so: until the chronicle, how many stones a hero has dropped is told to that hero only.
+ */
+function statsFor(room: Room, conn: Conn): Stats {
+  if (room.phase === 'chronicle') return room.stats;
+  const out: Stats = byName();
+  for (const [name, all] of Object.entries(room.stats)) {
+    const { moods, ...rest } = all;
+    if (name === conn.name) out[name] = all;
+    else if (Object.keys(rest).length) out[name] = rest;
+  }
+  return out;
+}
+
 function view(room: Room, conn: Conn): RoomView {
   const reveal = room.phase !== 'gather';
   const showVotes = room.phase === 'adventure' || room.phase === 'chronicle';
@@ -292,7 +307,7 @@ function view(room: Room, conn: Conn): RoomView {
     mood: moodCounts(room),
     myMood: room.mood[conn.name] ?? 0,
     felled: Object.fromEntries(Object.keys(room.felled).map((i) => [i, blowsOn(room, Number(i))]).filter(([, n]) => n)),
-    stats: room.stats,
+    stats: statsFor(room, conn),
     duel: duelView(room),
     challenge: incoming(room, conn),
     challenging: outgoing(room, conn),
@@ -925,7 +940,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (!Number.isInteger(v) || v < 1 || v > MOODS.length) return;
       room.mood[conn.name] = v;
       bump(room, conn.name, 'moods');
-      fxAll(room, { k: 'poke', by: conn.id, what: 'splash' });
+      // Everyone hears the splash; nobody is told whose it was.
+      fxAll(room, { k: 'poke', by: 0, what: 'splash' });
       break;
     }
     default:
