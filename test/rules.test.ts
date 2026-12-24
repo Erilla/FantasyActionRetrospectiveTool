@@ -143,6 +143,26 @@ test('tallies reach everyone even when the realm is saved before they are sent',
   }
 });
 
+test('nothing done in the Chronicle changes the awards; after stepping back it counts again', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'STILL', 'Aldric');
+  const emotes = () => gm.view.stats.Aldric?.emotes ?? 0;
+  gm.send({ t: 'emote', e: 1 });
+  await gm.sees('the first emote counted', () => emotes() === 1);
+  await moveTo('chronicle', gm);
+  const told = JSON.stringify(gm.view.stats);
+  gm.send({ t: 'emote', e: 1 });
+  gm.send({ t: 'mood', v: 3 });
+  await gm.sees('the stone in the well', (v) => v.mood[2] === 1);
+  // Longer than tallies take to be sent.
+  await new Promise((r) => setTimeout(r, 3500));
+  await gm.settle();
+  assert.equal(JSON.stringify(gm.view.stats), told);
+  await moveTo('adventure', gm);
+  gm.send({ t: 'emote', e: 1 });
+  await gm.sees('the next emote counted', () => emotes() === 2);
+});
+
 test('a card dragged from one group to another leaves the first one tidy', { timeout: 30_000 }, async (t) => {
   const server = await startServer(t);
   const gm = await found(t, server, 'GROUPS', 'Aldric');
