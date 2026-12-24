@@ -781,14 +781,32 @@ function flame(x: number, y: number, big: boolean, boost = 0) {
 }
 
 const rect = (colour: string, x: number, y: number, w: number, h: number) => { g.fillStyle = colour; g.fillRect(Math.round(x), Math.round(y), w, h); };
-/** Someone else's card in the gather: drawn greyed and ghostly, with a little padlock at (lx, ly) when given. */
-const veiled = (on: boolean, draw: () => void, lx?: number, ly?: number) => () => {
-  if (!on) { draw(); return; }
-  g.save();
-  g.filter = 'grayscale(1)';
-  g.globalAlpha = 0.55;
-  draw();
-  g.restore();
+/** Greyed pictures, by what they show. */
+const ghosts = new Map<string, HTMLCanvasElement>();
+/** A greyed picture is painted with its (x, y) here, which leaves room for the biggest card and its shadow. */
+const GHOST = { w: 48, h: 48, x: 24, y: 40 };
+/**
+ * Someone else's card in the gather: drawn greyed and ghostly, with a little padlock at (lx, ly) when given.
+ * `key` says what the picture shows. A canvas filter is slow, and slower for every stroke made through it, so each
+ * picture is painted through it once and kept: with a dozen cards about, doing that every frame left a page without
+ * a graphics card drawing 7 frames a second.
+ */
+const veiled = (on: boolean, key: string, x: number, y: number, draw: (x: number, y: number) => void, lx?: number, ly?: number) => () => {
+  if (!on) { draw(x, y); return; }
+  let ghost = ghosts.get(key);
+  if (!ghost) {
+    ghost = document.createElement('canvas');
+    ghost.width = GHOST.w; ghost.height = GHOST.h;
+    const world = g;
+    g = ghost.getContext('2d')!;
+    g.imageSmoothingEnabled = false;
+    g.filter = 'grayscale(1)';
+    g.globalAlpha = 0.55;
+    draw(GHOST.x, GHOST.y);
+    g = world;
+    ghosts.set(key, ghost);
+  }
+  g.drawImage(ghost, Math.round(x) - GHOST.x, Math.round(y) - GHOST.y);
   if (lx === undefined || ly === undefined) return;
   rect(INK, lx - 1, ly - 1, 7, 9);
   rect('#c9c2b4', lx, ly, 5, 3); rect(INK, lx + 1, ly + 1, 3, 2);
@@ -1267,17 +1285,17 @@ function render() {
       const veil = unrevealed(room, card);
       grp.members.slice(0, 2).forEach((m, k) => {
         const mx = x + (k ? 5 : -5), my = y - 3;
-        if (card.kind === 'treasure') sprites.push({ y: my, draw: veiled(veil, () => drawChest(g, mx, my, true, 0.75)) });
-        else if (card.slain) sprites.push({ y: my, draw: veiled(veil, () => drawGrave(g, mx, my, 0.75)) });
-        else sprites.push({ y: my, draw: veiled(veil, () => drawMonster(g, m.id, mx, my - (Math.floor(clock * 3 + i + k + 1) % 2), 1)) });
+        if (card.kind === 'treasure') sprites.push({ y: my, draw: veiled(veil, 'chest|0.75', mx, my, (x, y) => drawChest(g, x, y, true, 0.75)) });
+        else if (card.slain) sprites.push({ y: my, draw: veiled(veil, 'grave|0.75', mx, my, (x, y) => drawGrave(g, x, y, 0.75)) });
+        else sprites.push({ y: my, draw: veiled(veil, `monster|1|${m.id}`, mx, my - (Math.floor(clock * 3 + i + k + 1) % 2), (x, y) => drawMonster(g, m.id, x, y, 1)) });
       });
       if (card.kind === 'treasure') {
-        sprites.push({ y, draw: veiled(veil, () => drawChest(g, x, y, true), x + 7, y - 14) });
+        sprites.push({ y, draw: veiled(veil, 'chest', x, y, (x, y) => drawChest(g, x, y, true), x + 7, y - 14) });
       } else if (card.slain) {
-        sprites.push({ y, draw: veiled(veil, () => drawGrave(g, x, y)) });
+        sprites.push({ y, draw: veiled(veil, 'grave', x, y, (x, y) => drawGrave(g, x, y)) });
       } else {
         const bob = Math.floor(clock * 3 + i) % 2;
-        sprites.push({ y, draw: veiled(veil, () => drawMonster(g, card.id, x, y - bob, 1.5), x + 9, y - 22) });
+        sprites.push({ y, draw: veiled(veil, `monster|${card.id}`, x, y - bob, (x, y) => drawMonster(g, card.id, x, y, 1.5), x + 9, y - 22) });
       }
       considerTip(card, x, y, 13, tip);
     }
@@ -1285,7 +1303,7 @@ function render() {
     sprites.push({
       y: BOARD_PIN_Y,
       draw: () => {
-        for (const [px, py, accepted, extra, veil] of pins) veiled(veil, () => {
+        for (const [px, py, accepted, extra, veil] of pins) veiled(veil, `note|${accepted}|${extra}`, px, py, (px, py) => {
           // a company of quests is a little stack of notes
           for (let k = extra; k > 0; k--) { rect(INK, px - 1 + k, py - 1 - k, 7, 8); rect('#efe2bd', px + k, py - k, 5, 6); }
           rect(INK, px - 1, py - 1, 7, 8); rect('#fff6dc', px, py, 5, 6); rect('#b9a37a', px + 1, py + 2, 3, 1); rect('#b9a37a', px + 1, py + 4, 2, 1);
