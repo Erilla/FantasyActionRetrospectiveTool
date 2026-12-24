@@ -112,6 +112,8 @@ and hears what you do.
 The Chronicle ends with **Tavern Tales**: playful awards for how the party
 played (Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with
 every hero's numbers beneath. Heroes who tie share the award.
+The numbers stand still once the Chronicle opens: nothing done there counts, unless
+the Game Master steps back.
 
 ## Running it
 

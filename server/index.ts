@@ -237,13 +237,16 @@ function coinsLeft(room: Room, name: string): Purse {
 
 /** Tallies changed without anyone being told: the next sweep tells everyone, and saves. */
 const tallied = (room: Room) => { room.dirty = room.untold = true; };
+/** Once the Chronicle is told its awards stand: nothing done there counts, unless the party steps back. */
+const counting = (room: Room) => room.phase !== 'chronicle';
 /** Adds to a hero's tally. */
 function bump(room: Room, name: string, key: StatKey, n = 1) {
-  if (!name || !n) return;
+  if (!name || !n || !counting(room)) return;
   const s = (room.stats[name] ??= {});
   s[key] = (s[key] ?? 0) + n;
 }
 function best(room: Room, name: string, key: StatKey, n: number) {
+  if (!counting(room)) return;
   const s = (room.stats[name] ??= {});
   if (n > (s[key] ?? 0)) s[key] = n;
 }
@@ -653,7 +656,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (inDuel(room, conn) !== inRing(x, y)) return;
       // Distance walked; a big jump (the first position, a reconnect) isn't walking.
       const d = Math.hypot(x - conn.x, y - conn.y);
-      if (conn.placed && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); tallied(room); }
+      if (conn.placed && counting(room) && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); tallied(room); }
       conn.placed = true;
       conn.x = x; conn.y = y;
       conn.dir = [1, 2, 3].includes(msg.dir) ? msg.dir : 0; conn.moving = !!msg.moving;
@@ -1026,7 +1029,7 @@ setInterval(() => {
   for (const room of rooms.values()) {
     let flat = false;
     for (const c of room.conns.values()) if (c.beer && c.beer.until <= now) { c.beer = null; flat = true; }
-    // fresh tallies reach everyone (the Chronicle's awards stay current) and get saved
+    // fresh tallies reach everyone and get saved
     if (flat || room.untold || room.dirty) sync(room);
   }
 }, 3000);
