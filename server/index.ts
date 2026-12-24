@@ -72,7 +72,9 @@ interface RoomData {
 /** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
 interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
 interface Room extends RoomData {
-  conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number; dirty: boolean;
+  conns: Map<number, Conn>; saveTimer?: NodeJS.Timeout; lastGong: number;
+  /** Whether there are changes not yet on disk, and tallies not yet sent to everyone. Saving doesn't send them. */
+  dirty: boolean; untold: boolean;
   duel: Duel | null;
   /** Challenges waiting for an answer, by the challenger's id. */
   challenges: Map<number, { to: number; until: number }>;
@@ -110,7 +112,7 @@ function newRoom(code: string): Room {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0,
     lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [],
-    conns: new Map(), lastGong: 0, dirty: false, duel: null, challenges: new Map(),
+    conns: new Map(), lastGong: 0, dirty: false, untold: false, duel: null, challenges: new Map(),
   };
 }
 
@@ -184,7 +186,7 @@ function replaceFile(from: string, to: string) {
 function writeRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = undefined;
-  const { conns: _c, saveTimer: _s, lastGong: _g, dirty: _d, duel: _u, challenges: _h, ...data } = room;
+  const { conns: _c, saveTimer: _s, lastGong: _g, dirty: _d, untold: _t, duel: _u, challenges: _h, ...data } = room;
   room.dirty = false;
   try {
     fs.mkdirSync(DATA, { recursive: true });
@@ -231,6 +233,8 @@ function coinsLeft(room: Room, name: string): Purse {
   return left;
 }
 
+/** Tallies changed without anyone being told: the next sweep tells everyone, and saves. */
+const tallied = (room: Room) => { room.dirty = room.untold = true; };
 /** Adds to a hero's tally. */
 function bump(room: Room, name: string, key: StatKey, n = 1) {
   if (!name || !n) return;
@@ -324,6 +328,7 @@ const send = (conn: Conn, msg: ServerMsg) => {
   if (conn.ws.readyState === conn.ws.OPEN) conn.ws.send(JSON.stringify(msg));
 };
 function sync(room: Room) {
+  room.untold = false;
   for (const c of room.conns.values()) send(c, { t: 'state', s: view(room, c) });
   saveRoom(room);
 }
@@ -481,7 +486,7 @@ function endDuel(room: Room, win: Conn | null, lose: Conn | null, how: DuelEnd) 
   }
   for (const [k, c] of [d.a, d.b].entries()) if (room.conns.get(c.id) === c) place(c, RING_EXIT[k]);
   fxAll(room, { k: 'duelEnd', win: win?.name ?? null, lose: lose?.name ?? null, how });
-  room.dirty = true;
+  tallied(room);
 }
 
 /** A hero leaving the realm drops out of any duel or challenge. */
@@ -627,7 +632,7 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (inDuel(room, conn) !== inRing(x, y)) return;
       // Distance walked; a big jump (the first position, a reconnect) isn't walking.
       const d = Math.hypot(x - conn.x, y - conn.y);
-      if (conn.placed && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); room.dirty = true; }
+      if (conn.placed && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); tallied(room); }
       conn.placed = true;
       conn.x = x; conn.y = y;
       conn.dir = [1, 2, 3].includes(msg.dir) ? msg.dir : 0; conn.moving = !!msg.moving;
@@ -803,7 +808,7 @@ function handle(conn: Conn, msg: ClientMsg) {
     }
     case 'emote':
       bump(room, conn.name, 'emotes');
-      room.dirty = true;
+      tallied(room);
       return fxAll(room, { k: 'emote', by: conn.id, e: Number(msg.e) | 0 });
     case 'poke': {
       const now = Date.now();
@@ -858,7 +863,7 @@ function handle(conn: Conn, msg: ClientMsg) {
         case 'gong': bump(room, conn.name, 'gongs'); fxAll(room, { k: 'poke', by: conn.id, what: 'gong' }); break;
         default: return fxAll(room, { k: 'poke', by: conn.id, what: msg.what });
       }
-      room.dirty = true;
+      tallied(room);
       return;
     }
     case 'chop': {
@@ -974,7 +979,7 @@ setInterval(() => {
     let flat = false;
     for (const c of room.conns.values()) if (c.beer && c.beer.until <= now) { c.beer = null; flat = true; }
     // fresh tallies reach everyone (the Chronicle's awards stay current) and get saved
-    if (flat || room.dirty) sync(room);
+    if (flat || room.untold || room.dirty) sync(room);
   }
 }, 3000);
 

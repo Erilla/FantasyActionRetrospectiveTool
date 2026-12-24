@@ -125,3 +125,20 @@ test('a hero is told which quests they may remove, and only those can be', { tim
   cora.send({ t: 'delAction', id: cora.view.actions[0].id });
   await gm.sees('no quest', (v) => v.actions.length === 0);
 });
+
+test('tallies reach everyone even when the realm is saved before they are sent', { timeout: 60_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'TALLY', 'Aldric');
+  const brynn = await join(t, server, 'TALLY', 'Brynn');
+  await gm.addCard('monster', 'Bugs');
+  await moveTo('muster', gm, brynn);
+  await moveTo('vote', gm, brynn);
+  // More than once: the tallies go out every three seconds, and that may happen to fall before the save.
+  for (let n = 1; n <= 3; n++) {
+    brynn.send({ t: 'emote', e: 1 });
+    // Only the voter is told about a vote, but it saves the realm.
+    brynn.send({ t: 'vote', id: gm.card('Bugs').id, coin: 'copper', d: 1 });
+    await saved(server, 'TALLY', (s) => s.stats.Brynn?.emotes === n);
+    await gm.sees(`${n} emotes`, (v) => v.stats.Brynn?.emotes === n);
+  }
+});
