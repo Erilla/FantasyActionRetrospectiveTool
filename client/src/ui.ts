@@ -783,17 +783,25 @@ function renderGm(room: RoomView) {
   }
   el.hidden = false;
   const at = PHASES.indexOf(room.phase);
-  const kids: Kid[] = [h('span', { class: 'pix dim', style: 'font-size:7px' }, 'Game Master')];
-  if (at > 0) kids.push(h('button', { onclick: steady(() => G.send({ t: 'phase', phase: PHASES[at - 1] })) }, `< ${PHASE[PHASES[at - 1]].name}`));
-  if (room.phase === 'adventure' && room.topicOrder.length) {
-    const i = room.topicOrder.indexOf(room.topicId ?? '');
-    kids.push(h('button', { disabled: i <= 0, onclick: steady(() => G.send({ t: 'topic', d: -1 })) }, '< Topic'));
-    kids.push(h('button', { class: 'primary', disabled: i >= room.topicOrder.length - 1, onclick: steady(() => G.send({ t: 'topic', d: 1 })) }, 'Next topic >'));
-  }
-  if (at < PHASES.length - 1) {
-    kids.push(h('button', { class: room.phase === 'adventure' ? '' : 'primary', onclick: steady(() => G.send({ t: 'phase', phase: PHASES[at + 1] })) }, `${PHASE[PHASES[at + 1]].name} >`));
-  }
-  el.replaceChildren(...kids.filter((k): k is Node | string => !!k));
+  const label = (text: string) => h('span', { class: 'pix dim label' }, text);
+  const i = room.topicOrder.indexOf(room.topicId ?? ''), last = room.topicOrder.length - 1;
+  const topics = room.phase === 'adventure' && last >= 0;
+  const stage = [
+    at > 0 && h('button', { title: `Take the whole party back to the ${PHASE[PHASES[at - 1]].name}`, onclick: steady(() => G.send({ t: 'phase', phase: PHASES[at - 1] })) }, `< ${PHASE[PHASES[at - 1]].name}`),
+    // Green is the way on: through the topics first, then to the Chronicle.
+    at < PHASES.length - 1 && h('button', { class: topics && i < last ? '' : 'primary', title: `Take the whole party on to the ${PHASE[PHASES[at + 1]].name}`, onclick: steady(() => G.send({ t: 'phase', phase: PHASES[at + 1] })) }, `${PHASE[PHASES[at + 1]].name} >`),
+  ];
+  el.classList.toggle('rows', topics);
+  if (!topics) { el.replaceChildren(label('Game Master'), ...stage.filter((k) => k !== false)); return; }
+  // Moving between topics and moving the whole party to another stage are kept apart.
+  const foe = room.cards.find((c) => c.id === room.topicId && c.kind === 'monster' && !c.slain);
+  el.replaceChildren(
+    h('div', { class: 'row' }, label('Topic'),
+      h('button', { title: 'Back to the topic before', disabled: i <= 0, onclick: steady(() => G.send({ t: 'topic', d: -1 })) }, '< Back'),
+      // Always there, so that the buttons beside it never move under the mouse.
+      h('button', { title: foe ? 'Slay this monster at once, to move on' : 'There is no monster to slay', disabled: !foe, onclick: steady(() => { if (foe) G.send({ t: 'slay', id: foe.id }); }) }, 'Slay'),
+      h('button', { class: 'primary', title: 'On to the next topic', disabled: i >= last, onclick: steady(() => G.send({ t: 'topic', d: 1 })) }, 'Next >')),
+    h('div', { class: 'row' }, label('Stage'), ...stage.filter((k) => k !== false)));
 }
 
 // ---------- duels ----------

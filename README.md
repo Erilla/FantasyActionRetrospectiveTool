@@ -50,7 +50,8 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    - A *treasure* is celebrated: cheer with SPACE.
    - A *proposed quest* can be accepted into the quest log with an owner.
    - Quests (actions) are optional on every topic. Pledging one against a
-     monster lands a heavy blow, but blows alone will also slay it.
+     monster lands a heavy blow, but blows alone will also slay it. To move on
+     sooner, the Game Master can press **Slay**; that counts towards no award.
    - Quests are only added here, from the topic card; the Quest Board shows the
      log so it can be ticked off.
 5. **Chronicle.** A summary of the retro, with each group's cards listed
