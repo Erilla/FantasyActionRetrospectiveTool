@@ -800,10 +800,13 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (inDuel(room, conn)) return tell(conn, 'Finish the duel before changing class.');
       conn.cls = msg.cls;
       break;
-    case 'claimGm':
+    case 'claimGm': {
       if ([...room.conns.values()].some((c) => c.name === room.gm)) return;
+      const was = room.gm;
       room.gm = conn.name;
+      for (const c of room.conns.values()) tell(c, `${conn.name} takes the GM staff while ${was} is away.`);
       break;
+    }
     case 'giveGm': {
       const heir = room.conns.get(Number(msg.to));
       if (!isGm || !heir || heir === conn) return;
