@@ -3,15 +3,18 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { ClientMsg } from '../shared/types.ts';
+import type { ClientMsg, RoomView } from '../shared/types.ts';
 import { found, join, refused, saved, startServer, tempDataDir, type Hero, type TestServer } from './helpers.ts';
 
 const hashOf = (realm: string, hero: Hero) => createHash('sha256').update(`${realm}:${hero.token}`).digest('hex');
 const files = (server: TestServer) => fs.readdirSync(server.dataDir);
 /** Waits until the hero's place in the realm has been given up. */
 const leaves = async (hero: Hero, watcher: Hero) => {
+  const here = (v: RoomView) => v.players.some((p) => p.name === hero.name);
+  // Not having heard of them yet looks the same as their being gone.
+  await watcher.sees(hero.name, here);
   hero.disconnect();
-  await watcher.sees(`${hero.name} gone`, (v) => !v.players.some((p) => p.name === hero.name));
+  await watcher.sees(`${hero.name} gone`, (v) => !here(v));
 };
 
 test('a taken hero name is refused while that hero is online, the Game Master included', { timeout: 30_000 }, async (t) => {
@@ -109,6 +112,7 @@ test('whoever takes the staff cannot lock the old Game Master out of their hero'
   brynn.send({ t: 'claimGm' });
   await brynn.sees('the staff', (v) => v.gm === 'Brynn');
   brynn.send({ t: 'release', name: 'Aldric' });
+  await brynn.settle();
   const impostor = await join(t, server, 'STAFF', 'Aldric');
   const back = await join(t, server, 'STAFF', 'Aldric', gm.token);
   assert.equal(await impostor.closed, 4000);
@@ -129,7 +133,7 @@ test('the Game Master can hand the staff to a hero who is here; nobody else can'
   cora.send({ t: 'giveGm', to: cora.view.you.id });
   back.send({ t: 'giveGm', to: aldric });
   brynn.send({ t: 'giveGm', to: 9999 });
-  await brynn.settle(back, cora);
+  for (const hero of [cora, back, brynn]) await hero.settle(brynn);
   assert.equal(brynn.view.gm, 'Brynn');
 
   brynn.send({ t: 'giveGm', to: aldric });
@@ -149,6 +153,7 @@ test('no secret or hash reaches any client', { timeout: 30_000 }, async (t) => {
   await refused(t, server, 'HUSH', 'Brynn');
   await leaves(brynn, gm);
   gm.send({ t: 'release', name: 'Brynn' });
+  await gm.settle();
   const again = await join(t, server, 'HUSH', 'Brynn');
   await again.settle(gm);
   await saved(server, 'HUSH', (save) => save.heroes.some((h: { hashes: string[] }) => h.hashes.length === 2));

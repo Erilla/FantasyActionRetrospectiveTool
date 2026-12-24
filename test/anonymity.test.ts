@@ -61,6 +61,7 @@ test('everyone who added a card gets the same bonus, once, when the gather ends'
   const gm = await found(t, first, 'BONUS', 'Aldric');
   const names = ['Finn', 'Eira', 'Dain', 'Cora', 'Brynn'];
   const [finn, eira, dain, cora, brynn] = await Promise.all(names.map((n) => join(t, first, 'BONUS', n)));
+  await gm.sees('everyone', (v) => v.players.length === 6);
   // Not in the order of their names, so the order of the level-ups can be told apart from the order of the cards.
   await finn.addCard('monster', 'By Finn, who then leaves');
   await eira.addCard('monster', 'By Eira, who then burns it');
@@ -182,6 +183,7 @@ test('nothing sent to the others says whose mood stone is whose', { timeout: 30_
   await gm.sees('a sunny stone', (v) => v.mood[4] === 1);
   assert.deepEqual(gm.fx.slice(from[1]), [{ k: 'poke', by: 0, what: 'splash' }, { k: 'poke', by: 0, what: 'splash' }]);
   for (const view of gm.states.slice(from[0])) assert.deepEqual(Object.keys(view.stats), ['Aldric']);
+  await brynn.sees('both stones', (v) => v.mood[0] === 1 && v.mood[4] === 1);
   assert.equal(brynn.view.stats.Brynn.moods, 1, 'your own is no secret from you');
   // The award for it is given at the end, when the stones are all in.
   await moveTo('chronicle', gm, brynn, cora);
