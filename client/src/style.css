@@ -223,6 +223,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
   #hud-top { top: auto; bottom: 120px; left: 10px; right: 10px; }
   #hud-right { width: 170px; }
   #hud-tl { width: 190px; }
+  #hud-tl .row { flex-wrap: wrap; }
   #topic form { grid-template-columns: 1fr; }
 }
 
