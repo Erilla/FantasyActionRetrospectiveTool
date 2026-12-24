@@ -430,6 +430,7 @@ function renderPanel(room: RoomView) {
     const picked = getSelection();
     if (picked && !picked.isCollapsed && listEl.contains(picked.anchorNode)) return;
     const numbers = !!listEl.querySelector<HTMLDetailsElement>('details.stats')?.open;
+    const across = listEl.querySelector('.stats table')?.scrollLeft ?? 0;
     const md = chronicle(room);
     const won = awards(room);
     const download = () => {
@@ -446,6 +447,8 @@ function renderPanel(room: RoomView) {
         h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, a.who), h('span', { class: 'dim' }, a.text))))) : '',
       statTable(room, numbers),
       h('pre', { class: 'chronicle' }, md));
+    const table = listEl.querySelector('.stats table');
+    if (table) table.scrollLeft = across;
     return;
   }
   if (open === 'log') {
