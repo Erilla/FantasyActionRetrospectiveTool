@@ -7,6 +7,7 @@ import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
+import { answer, landing, trail, type Answer } from './walk';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
   BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, follow, renderMap, slotPos, zoneAt,
@@ -111,6 +112,8 @@ const GROW_TIME = 0.9, GHOST_TIME = 9;
 const flies = GLOWS.flatMap((g, k) => Array.from({ length: 5 }, (_, i) => ({ hx: g.x, hy: g.y, seed: k * 7 + i, ox: 0, oy: 0 })));
 let shake = 0, jolt = 0, flash = 0, lastAttack = 0, lastSent = '';
 let clock = 0;
+/** The last click on the ground, what came of it and when, for the little effect that answers it. */
+let clicked: (Answer & { at: number }) | null = null;
 /** Where the mouse is over the game, in screen pixels. */
 let mouse: { x: number; y: number } | null = null;
 
@@ -167,6 +170,8 @@ export function start(el: HTMLCanvasElement) {
     if (myDuel() && !inRing(wx, wy)) return hooks.onLeaveRing();
     if (G.room?.phase === 'adventure' && Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) < 34 && nearBoss()) return attack();
     me.path = findPath(me.x, me.y, wx, wy);
+    const said = answer(me.path, me, { x: wx, y: wy });
+    clicked = said && { ...said, at: clock };
   });
 
   setInterval(() => {
@@ -195,6 +200,8 @@ export function walkTo(tx: number, ty: number) {
   return me.path.length;
 }
 export const arrived = () => me.path.length === 0 && !me.moving;
+/** Where your hero is walking to by themself, if they are. */
+export const heading = () => landing(me.path);
 /** Where your hero's feet are, in pixels. */
 export const myPos = () => ({ x: Math.round(me.x), y: Math.round(me.y) });
 /** The place the hero is standing in, if any. */
@@ -691,10 +698,11 @@ function update(dt: number) {
   me.moving = !!(dx || dy);
   if (me.moving) {
     const nx = me.x + dx, ny = me.y + dy;
-    let moved = false;
-    if (!blocked(nx, me.y)) { me.x = nx; moved = true; }
-    if (!blocked(me.x, ny)) { me.y = ny; moved = true; }
-    if (!moved) me.path = [];
+    const { x, y } = me;
+    if (!blocked(nx, me.y)) me.x = nx;
+    if (!blocked(me.x, ny)) me.y = ny;
+    // Stuck: hardly any of the step was taken. (A step straight into a wall is free to go nowhere along it.)
+    if (Math.hypot(me.x - x, me.y - y) < Math.hypot(dx, dy) * 0.05) me.path = [];
     me.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 2) : dy < 0 ? 3 : 0;
   }
   // A duellist leaning on the fence is trying to leave: after a moment, ask once per push whether to forfeit.
@@ -1067,6 +1075,48 @@ function drawMark(m: Mark) {
   g.globalAlpha = 1;
 }
 
+const WALK = '#fffbe0';
+/** On the ground, for you alone: where a click is taking your hero, the way still to go, and a ripple as it is chosen. */
+function drawWalk() {
+  const to = heading();
+  if (!to) return;
+  for (const d of trail(me.path, me)) { rect(INK, d.x - 2, d.y - 2, 4, 4); rect(WALK, d.x - 1, d.y - 1, 2, 2); }
+  const since = clicked?.ok && clicked.x === to.x && clicked.y === to.y ? clock - clicked.at : 9;
+  // the corners close in on the spot, then breathe
+  const out = still.matches ? 0 : since < 0.2 ? Math.ceil((1 - since / 0.2) * 5) : Math.floor(clock * 2.5) % 2;
+  const x = Math.round(to.x), y = Math.round(to.y), w = 7 + out, h = 4 + out;
+  const shape = (colour: string, grow: number) => {
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const cx = x + sx * w, cy = y + sy * h;
+      rect(colour, Math.min(cx, cx - sx * 3) - grow, cy - grow, 4 + grow * 2, 1 + grow * 2);
+      rect(colour, cx - grow, Math.min(cy, cy - sy * 2) - grow, 1 + grow * 2, 3 + grow * 2);
+    }
+    rect(colour, x - 1 - grow, y - grow, 3 + grow * 2, 1 + grow * 2);
+    rect(colour, x - grow, y - 1 - grow, 1 + grow * 2, 3 + grow * 2);
+  };
+  shape(INK, 1);
+  shape(WALK, 0);
+  if (since < 0.4 && !still.matches) {
+    const r = 5 + since * 35;
+    g.globalAlpha = 1 - since / 0.4;
+    for (let k = 0; k < 16; k++) rect('#ffffff', x + Math.cos((k * Math.PI) / 8) * r, y + Math.sin((k * Math.PI) / 8) * r * 0.55, 1, 1);
+    g.globalAlpha = 1;
+  }
+}
+
+/** A small cross over whatever was clicked, when there is no way there. */
+function drawRefusal() {
+  if (!clicked || clicked.ok) return;
+  const since = clock - clicked.at;
+  if (since > 0.6) return;
+  const x = Math.round(clicked.x) + (still.matches || since > 0.24 ? 0 : [1, -1][Math.floor(since * 16) % 2]), y = Math.round(clicked.y);
+  g.globalAlpha = Math.min(1, (0.6 - since) * 5);
+  for (const [colour, grow] of [[INK, 1], ['#ff6a5a', 0]] as const) {
+    for (let k = -3; k <= 3; k++) for (const s of [-1, 1]) rect(colour, x + k - grow, y + k * s - grow, 2 + grow * 2, 1 + grow * 2);
+  }
+  g.globalAlpha = 1;
+}
+
 /** A wooden signpost, lettered in screen pixels so the words stay sharp. */
 function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1395,6 +1445,8 @@ function render() {
   }
   if (Math.random() < 0.05) particles.push({ x: CHIMNEY.x + Math.random() * 6, y: CHIMNEY.y, vx: 3 + Math.random() * 4, vy: -12, colour: Math.random() < 0.5 ? '#f0ece4' : '#d6d0c8', life: 1.6, float: true });
 
+  drawWalk();
+
   const closed = shut();
   const sprites: Sprite[] = [];
   const labels: { x: number; y: number; text: string; colour: string; level?: number; cultist?: boolean; id?: number }[] = [];
@@ -1619,6 +1671,7 @@ function render() {
   if (room?.bunting) bunting(lx0, front + 3, lx1, front + 3, 8);
   // the time of day shades the world; attacks, sparks, hit points and text stay bright
   drawLighting(g, { scale, ox, oy, w: canvas.width, h: canvas.height }, lightsFor(room, closed), sparks);
+  drawRefusal();
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
   notes.forEach(drawNote);
@@ -1702,6 +1755,9 @@ function lightsFor(room: typeof G.room, closed: boolean): Light[] {
     const lit = !!room?.lamps[p.i ?? 0];
     out.push({ x: p.x, y: p.y - 27, r: lit ? 56 : 42, a: lit ? 1 : 0.75, kind: 'warm' });
   }
+  // a faint gleam, so that the marker can be found at night
+  const to = heading();
+  if (to) out.push({ ...to, r: 22, a: 0.9, kind: 'cool' });
   if (!closed) {
     const lx0 = TAVERN.x0 * T + 8, lx1 = TAVERN.x1 * T + 8, front = TAVERN.y1 * T - 2;
     for (const k of [0.15, 0.5, 0.85]) out.push({ x: lx0 + (lx1 - lx0) * k, y: front, r: 46, a: 0.8, kind: 'warm' });

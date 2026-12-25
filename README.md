@@ -104,6 +104,8 @@ panel; your level and XP stay with you. The class can't change mid-duel.
 
 Controls: WASD or arrow keys (or click/tap) to move, E to open a place or use
 something nearby, SPACE to strike or cheer, 1–4 for emotes, Esc to close a panel.
+After a click, a marker on the ground shows where your hero will stop, with dots along the
+way; a small cross means there is no way there. Only you see them.
 
 ### Things to do around the realm
 
