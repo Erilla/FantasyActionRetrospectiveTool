@@ -16,6 +16,7 @@ storage('localStorage', {});
 storage('sessionStorage', {});
 const { chronicle } = await import('../client/src/ui.ts');
 const { firstToChoose, spread } = await import('../client/src/labels.ts');
+import type { LabelBox } from '../client/src/labels.ts';
 const { outbox } = await import('../client/src/outbox.ts');
 const { local, secret, session, takeRefusal } = await import('../client/src/store.ts');
 afterEach(() => { storage('localStorage', {}); storage('sessionStorage', {}); });
@@ -299,4 +300,20 @@ test('the export carries the day on the clock of whoever exports it', () => {
     mock.timers.reset();
     process.env.TZ = own;
   }
+});
+
+test('names keep off the monster, the signs and your hero', () => {
+  const monster = { x: 384, y: 260, w: 78, h: 78 };
+  const over = (a: LabelBox, b: LabelBox) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && a.y > b.y - b.h && b.y > a.y - a.h;
+  const at = (box: LabelBox, [dx, dy]: [number, number]) => ({ ...box, x: box.x + dx, y: box.y + dy });
+  for (const y of [262, 268, 276, 284]) for (const x of [360, 384, 400]) {
+    // the name of a hero whose feet are at (x, y)
+    const mine = { x, y: y - 31, w: 82, h: 10 };
+    const [shift] = spread([mine], [], [monster]);
+    assert.ok(!over(at(mine, shift), monster), `standing at ${x},${y}`);
+    const body = { x, y, w: 14, h: 27 };
+    assert.ok(!over(at(mine, shift), body), 'nor over the hero it belongs to');
+    assert.deepEqual(spread([mine], [shift], [monster]), [shift], 'and it stays there');
+  }
+  assert.deepEqual(spread([{ x: 100, y: 100, w: 80, h: 10 }], [], [monster]), [[0, 0]], 'far away nothing moves');
 });

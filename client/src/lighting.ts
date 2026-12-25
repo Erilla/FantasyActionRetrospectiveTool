@@ -83,8 +83,11 @@ function glowSprite(kind: Light['kind']) {
 
 export interface View { scale: number; ox: number; oy: number; w: number; h: number }
 
+/** How much of the shade is kept off the signs, so that they can be read at any hour. */
+const SIGN_LIT = 0.8;
+
 /** Shades the world drawn so far for the time of day. `lights` glow at dusk and night; `sparks` (fireflies, stars) shine on top. */
-export function drawLighting(g: CanvasRenderingContext2D, view: View, lights: Light[], sparks: { x: number; y: number; a: number; star?: boolean }[]) {
+export function drawLighting(g: CanvasRenderingContext2D, view: View, lights: Light[], sparks: { x: number; y: number; a: number; star?: boolean }[], signs: { x: number; y: number; w: number; h: number }[] = []) {
   const s = sky;
   const plain = s.washA < 0.005 && s.glow < 0.01 && s.top.every((v) => v > 254.5) && s.bottom.every((v) => v > 254.5);
   if (plain) return;
@@ -115,6 +118,10 @@ export function drawLighting(g: CanvasRenderingContext2D, view: View, lights: Li
       m.drawImage(glowSprite(l.kind), x - r, y - r, r * 2, r * 2);
     }
   }
+  m.globalCompositeOperation = 'source-over';
+  m.globalAlpha = SIGN_LIT;
+  m.fillStyle = '#ffffff';
+  for (const b of signs) m.fillRect((b.x * scale + ox) / D, (b.y * scale + oy) / D, (b.w * scale) / D, (b.h * scale) / D);
   g.imageSmoothingEnabled = true;
   g.globalCompositeOperation = 'multiply';
   g.drawImage(map, 0, 0, mw * D, mh * D);
