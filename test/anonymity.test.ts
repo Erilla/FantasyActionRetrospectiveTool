@@ -96,7 +96,7 @@ test('everyone who added a card gets the same bonus, once, when the gather ends'
   assert.deepEqual(xpOf(gm2), { Aldric: 0, Brynn: CARD_BONUS, Dain: CARD_BONUS });
 
   // The record of who has been paid (and so who wrote something) stays on the server.
-  const known = new Set(['code', 'phase', 'gm', 'gmOnline', 'players', 'cards', 'actions', 'topicOrder', 'topicId', 'away', 'you', 'lamps', 'mood', 'myMood', 'felled', 'stats', 'duel', 'challenge', 'challenging']);
+  const known = new Set(['code', 'phase', 'gm', 'gmOnline', 'players', 'cards', 'actions', 'topicOrder', 'topicId', 'away', 'you', 'lamps', 'mood', 'myMood', 'felled', 'stats', 'duel', 'challenge', 'challenging', 'duck', 'sword']);
   for (const hero of [gm, brynn, dain, gm2, brynn2, dain2]) {
     for (const view of hero.states) assert.deepEqual(Object.keys(view).filter((k) => !known.has(k)), [], 'an unexpected field: check that it gives nobody away, then add it here');
     for (const raw of hero.raw) assert.ok(!raw.includes('bonuses'));
