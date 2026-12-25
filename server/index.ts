@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, PULL_TIME, SPIRIT_TIME, TIMER_MAX, levelOf, readyIn,
+  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, PULL_TIME, SPIRIT_TIME, TAKEN_OVER, TIMER_MAX, levelOf, readyIn,
   type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
@@ -129,8 +129,8 @@ interface Room extends RoomData {
   lostAt: number;
 }
 interface Conn {
-  /** `browser` is the hash of the secret it joined its realm with. */
-  id: number; ws: WebSocket; name: string; browser: string; cls: HeroClass; room: Room | null;
+  /** `browser` is the hash of the secret it joined its realm with, and `tab` the page of that browser. */
+  id: number; ws: WebSocket; name: string; browser: string; tab: string; cls: HeroClass; room: Room | null;
   x: number; y: number; dir: number; moving: boolean; lastAttack: number; lastPoke: number; lastChop: number; lastToast: number;
   /** Whether a real position has arrived yet (the first one isn't counted as walking). */
   placed: boolean;
@@ -865,15 +865,19 @@ function handle(conn: Conn, msg: ClientMsg) {
     // Whoever is here as this hero makes way, and so does whatever else this browser is playing here.
     const makesWay = (c: Conn) => c === conn || c.name === name || c.browser === hash;
     if ([...room.conns.values()].filter((c) => !makesWay(c)).length >= MAX_HEROES) return refuse(conn, 'full', code);
+    const tab = typeof msg.tab === 'string' ? msg.tab.slice(0, 64) : '';
+    // A page that lost its connection and comes back by itself gives way to one the player has opened since.
+    if (msg.again === true && [...room.conns.values()].some((c) => c !== conn && makesWay(c) && c.tab !== tab)) return conn.ws.close(TAKEN_OVER, 'Playing elsewhere');
     room.heroes = heroes;
     leave(conn);
     for (const other of room.conns.values()) {
-      if (makesWay(other)) { dropOut(room, other); other.room = null; room.conns.delete(other.id); other.ws.close(4000, 'Joined from elsewhere'); }
+      if (makesWay(other)) { dropOut(room, other); other.room = null; room.conns.delete(other.id); other.ws.close(TAKEN_OVER, 'Joined from elsewhere'); }
     }
     // Only now: leaving a duel is still noted down under the old name.
     for (const old of entry.forget) forget(room, old, name);
     conn.name = name;
     conn.browser = hash;
+    conn.tab = tab;
     conn.cls = CLASSES.includes(msg.cls) ? msg.cls : 'knight';
     conn.room = room;
     conn.joinedAt = Date.now();
@@ -1288,7 +1292,7 @@ wss.on('connection', (ws, req) => {
   const address = addressOf(req);
   address.conns += 1;
   const id = nextConn++;
-  const conn: Conn = { id, ws, name: '', browser: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastPull: 0, skipped: 0, joinedAt: 0, movedAt: 0, chickenUntil: 0, chickenRested: 0, famous: null, steps: { id, x: 384, y: 360, moving: false, trail: [], trod: 0 }, lastWarned: 0, snubs: new Map(), silent: 0,
+  const conn: Conn = { id, ws, name: '', browser: '', tab: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastPull: 0, skipped: 0, joinedAt: 0, movedAt: 0, chickenUntil: 0, chickenRested: 0, famous: null, steps: { id, x: 384, y: 360, moving: false, trail: [], trod: 0 }, lastWarned: 0, snubs: new Map(), silent: 0,
     allowance: { all: allowance(LIMITS.all), heavy: allowance(LIMITS.heavy) }, entries: allowances(CONN_LIMITS), address };
   open.add(conn);
   ws.on('pong', () => { conn.silent = 0; });
