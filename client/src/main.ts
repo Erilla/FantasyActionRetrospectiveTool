@@ -175,7 +175,6 @@ function onMessage(msg: ServerMsg) {
         history.replaceState(null, '', `?room=${msg.s.code}`);
         $('title').hidden = true;
         $('hud').hidden = false;
-        arrange(() => ui.update(G.room!));
         game.start($<HTMLCanvasElement>('game'));
       }
       if (lastPhase && lastPhase !== msg.s.phase && (lastPhase === 'gather' || msg.s.phase === 'gather')) {
@@ -254,6 +253,7 @@ game.hooks.onNearRing = ui.setNearRing;
 ui.uiHooks.challenge = (to) => game.challenge(to);
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();
+arrange(() => ui.update(G.room!));
 Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, heading: game.heading, pos: game.myPos, room: () => G.room, arena: game.arenaStage, tune: tuneNow } });
 
 const LETTERS = [...'ABCDEFGHJKLMNPQRSTUVWXYZ'];

@@ -67,6 +67,8 @@ export type DuelEnd = 'ko' | 'forfeit' | 'left' | 'time' | 'closed';
 
 /** The bar and the Proving Grounds are shut during the gather, and the arena is under construction, so the party spends it adding cards. */
 export const closedIn = (phase: Phase | undefined) => phase === 'gather';
+/** Whether a hero nearby is offered as an opponent. While topics are faced or the chronicle is read it would be in the way; C still works. */
+export const offersDuel = (phase: Phase | undefined) => phase === 'muster' || phase === 'vote';
 /** What a hero is told when they try a place that is shut. */
 export const CLOSED = {
   bar: 'The bar opens after the gather.',

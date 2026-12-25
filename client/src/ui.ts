@@ -1,5 +1,5 @@
 import {
-  ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, readyCount, readyIn, xpForLevel,
+  ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, offersDuel, levelOf, readyCount, readyIn, xpForLevel,
   type ActionView, type CardKind, type CardView, type ClientMsg, type Coin, type HeroClass, type Phase, type Pledge, type Returned, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
@@ -173,7 +173,7 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
     el.hidden = false;
     return;
   }
-  if (!zone && foe && room && !room.duel && !closedIn(room.phase)) {
+  if (!zone && foe && room && !room.duel && !room.challenge && !room.challenging && offersDuel(room.phase)) {
     el.textContent = `C — challenge ${foe.name} to a duel`;
     el.hidden = false;
     return;
@@ -887,7 +887,9 @@ function renderBanner(room: RoomView) {
     el.replaceChildren(h('b', {}, trouble.title), trouble.text);
     return;
   }
-  el.hidden = room.phase === 'adventure' && !!room.topicId;
+  // A duellist has the scoreboard to read instead.
+  const fighting = !!room.duel && (room.duel.a === room.you.id || room.duel.b === room.you.id);
+  el.hidden = fighting || (room.phase === 'adventure' && !!room.topicId);
   const empty = room.phase === 'adventure' && !room.topicId;
   const { name, hint, more } = PHASE[room.phase];
   // Asked for in one stage, the rest is shown for that stage only.
@@ -931,7 +933,7 @@ export function renderTopic(room: RoomView) {
       h('div', { class: 'row between' },
         h('span', { class: 'kind' }, `Topic ${n}/${room.topicOrder.length} · ${KIND[card.kind].one}${group.members.length ? ` ${groupLabel(group)}` : ''}`),
         h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`))),
-      h('div', { class: 'text' }, group.title),
+      h('div', { class: `text${group.title.length > 120 ? ' long' : ''}` }, group.title),
       group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : '',
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
@@ -1041,7 +1043,7 @@ let challengeClock: HTMLElement | null = null;
 let timerClock: HTMLElement | null = null;
 /** Whether the "leave the ring?" question is up. */
 let leaving = false;
-/** Whether your hero is close enough to the ring to watch: onlookers further off get a one-line notice. */
+/** Whether you can see the ring from where your hero stands: the others get a one-line notice. */
 let nearRing = false;
 export function setNearRing(near: boolean) { nearRing = near; if (G.room) renderDuel(G.room); }
 const secsLeft = (ms: number) => Math.max(0, Math.ceil((ms - (performance.now() - viewAt)) / 1000));
@@ -1060,10 +1062,11 @@ function renderTimer(room: RoomView) {
   tickClocks();
 }
 
-/** The bout in the Proving Grounds: a scoreboard for the duellists and anyone near the ring, a one-line notice for the rest. */
+/** The bout in the Proving Grounds: a scoreboard for the duellists and anyone who can see the ring, a one-line notice for the rest. */
 function renderDuel(room: RoomView) {
   const el = $('duel'), far = $('duel-far');
   const d = room.duel;
+  $('hud').classList.toggle('fighting', !!d && (d.a === room.you.id || d.b === room.you.id));
   if (!d) { el.hidden = far.hidden = true; duelKey = ''; duelDyn = null; return; }
   const fighting = d.a === room.you.id || d.b === room.you.id;
   const full = fighting || nearRing;

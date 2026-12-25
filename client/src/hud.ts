@@ -52,6 +52,14 @@ export function rectOf(...els: Element[]): Rect[] {
 /** The boxes along the top and the right that the topic card stays clear of. */
 export const upperBoxes = () => rectOf(el('hud-tl'), ...el('hud-top').children, ...el('hud-right').children);
 
+/** The boxes along the bottom. */
+export const lowerBoxes = () => rectOf(...el('hud-dock').children);
+/** Every box over the world, in screen pixels: a name must not run in under one. */
+export function allBoxes(): Rect[] {
+  // an open board takes the place of the topic card
+  return rectOf(...el('hud').querySelectorAll(`#hud-upper .box, #hud-dock .box, .roll, .hero-more, ${el('panel').hidden ? '#topic' : '#panel'}`));
+}
+
 /** Tells the style sheet the sizes it can't work out: how much room the boxes in the corners leave for the rest. */
 function settle() {
   if (el('hud').hidden) return;

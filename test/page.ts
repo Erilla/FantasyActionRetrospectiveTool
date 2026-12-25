@@ -30,6 +30,8 @@ export class El {
   focus() { doc.activeElement = this; }
   blur() { doc.activeElement = null; }
   setSelectionRange() {}
+  /** Nothing is laid out here, so nothing takes up any room. */
+  getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   /** Events bubble, as they do in a browser, until something stops them. */
   fire(name: string, more: object = {}) {
     let stopped = false;
@@ -37,7 +39,7 @@ export class El {
     for (let el: El | null = this; el && !stopped; el = el.parent) for (const fn of el.heard[name] ?? []) fn(e);
   }
 }
-export const page: Record<string, El> = Object.fromEntries(['topic', 'toasts', 'panel', 'prompt'].map((id) => [id, new El('div')]));
+export const page: Record<string, El> = Object.fromEntries(['topic', 'toasts', 'panel', 'prompt', 'hud', 'hud-tl', 'hud-top', 'hud-right', 'hud-dock'].map((id) => [id, new El('div')]));
 const doc = { activeElement: null as El | null, createElement: (tag: string) => new El(tag), getElementById: (id: string) => page[id] };
 /** What the tab's storage holds. */
 export const saved = new Map<string, string>();

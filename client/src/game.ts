@@ -1,13 +1,13 @@
-import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase, type RoomView } from '../../shared/types';
+import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME, DUEL_HP, closedIn, offersDuel, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase, type RoomView } from '../../shared/types';
 import { characters } from '../../shared/text';
-import { firstToChoose, spread, type Shift } from './labels';
+import { firstToChoose, lettered, overlap, spread, type LabelBox, type Shift } from './labels';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
-import { cardSpot, layout, rectOf, upperBoxes } from './hud';
+import { allBoxes, cardSpot, layout, lowerBoxes, rectOf, upperBoxes } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
@@ -328,7 +328,7 @@ export function interact() {
   else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
   else if (zone?.id === 'arena') attack();
   else if (myBeer()) sip();
-  else if (foeNear && !shut()) challenge();
+  else if (foeNear && offersDuel(G.room?.phase)) challenge();
 }
 
 /** Sips left in the tankard a hero holds. */
@@ -719,8 +719,12 @@ function footsteps() {
 }
 
 let pushOut = 0, asked = false, nearRing = false;
-/** Within about a screen of the Proving Grounds, where the bout can be watched. */
+/** Near enough to the Proving Grounds to watch the bout, if the middle of the ring is on the screen too. */
 const NEAR_RING = 12 * T;
+function ringInView() {
+  const x = ((RING.x0 + RING.x1 + 1) / 2) * T - camX, y = ((RING.y0 + RING.y1 + 1) / 2) * T - camY;
+  return x > 0 && y > 0 && x < canvas.width / scale && y < canvas.height / scale;
+}
 export const isNearRing = () => nearRing;
 function update(dt: number) {
   let dx = 0, dy = 0;
@@ -822,7 +826,7 @@ function update(dt: number) {
   if (room && !myDuel() && inRing(me.x, me.y) && clock - placedAt > 2) place(...RING_EXIT[0]);
 
   const ringDist = Math.hypot(Math.max(RING.x0 * T - me.x, 0, me.x - (RING.x1 + 1) * T), Math.max(RING.y0 * T - me.y, 0, me.y - (RING.y1 + 1) * T));
-  if ((ringDist < NEAR_RING) !== nearRing) { nearRing = !nearRing; hooks.onNearRing(nearRing); }
+  if ((ringDist < NEAR_RING && ringInView()) !== nearRing) { nearRing = !nearRing; hooks.onNearRing(nearRing); }
 
   const z = zoneAt(me.x, me.y);
   const s = spotAt();
@@ -1156,6 +1160,9 @@ function drawRefusal() {
   g.globalAlpha = 1;
 }
 
+/** Where the signs on the screen are, in map pixels: names keep off them and the dark spares them. */
+let signBoxes: LabelBox[] = [];
+
 /** A wooden signpost, lettered in screen pixels so the words stay sharp. */
 function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1169,6 +1176,7 @@ function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
   const w = Math.ceil(Math.max(tw, sw)) + 10 * s, h = tf + sf + 8 * s, legs = 5 * s;
   const bx = Math.round(sign.x * s + ox), by = Math.round(sign.y * s + oy);
   const x = bx - Math.round(w / 2), y = by - legs - h;
+  signBoxes.push({ x: sign.x, y: sign.y - legs / s, w: w / s, h: h / s });
   for (const lx of [x + 4 * s, x + w - 6 * s]) { rect(INK, lx - s, y + h, 4 * s, legs); rect('#8a5a2e', lx, y + h, 2 * s, legs - s); }
   rect(INK, x, y, w, h);
   rect('#c9772f', x + s, y + s, w - 2 * s, h - 2 * s);
@@ -1413,6 +1421,7 @@ function drawPlaque(x: number, y: number, text: string) {
   const w = Math.ceil(g.measureText(text).width) + 6 * s, h = fs + 5 * s;
   const bx = Math.round(x * s + ox), by = Math.round(y * s + oy);
   const left = bx - Math.round(w / 2), top = by - h;
+  signBoxes.push({ x, y, w: w / s, h: h / s });
   rect(INK, left, top, w, h);
   rect('#f8e2ab', left + s, top + s, w - 2 * s, h - 2 * s);
   rect('#c0392b', left + s, top + s, w - 2 * s, s);
@@ -1446,8 +1455,45 @@ function closedSprites(sprites: Sprite[]) {
   sprites.push({ y: (TAVERN.y0 + 1) * T + 15, draw: () => drawPlaque(mid, (TAVERN.y0 + 1) * T + 6, 'CLOSED') });
 }
 
-/** How far each hero's name is shifted to stay clear of the others, and where it is heading. */
-const nudges = new Map<number, { x: number; y: number; to: Shift }>();
+/** The forest goes on past the top edge of the world, for as far as the camera does. */
+function drawBeyond(top: number) {
+  const rows = 2 * T;
+  for (let y = -rows; y > top - rows; y -= rows) {
+    g.drawImage(map, 0, 0, map.width, rows, 0, y, map.width, rows);
+  }
+  for (let up = Math.ceil(-top / rows) * rows; up > 0; up -= rows) for (const p of props) if (p.y < rows) blit(g, p.img, p.x, p.y - up);
+}
+
+/** How far each hero's name is shifted to stay clear of the others, where it is heading, and how plainly it shows. */
+const nudges = new Map<number, { x: number; y: number; to: Shift; a: number }>();
+/** How far the camera is past the top edge of the world, and how far it is lifted for the topic card. */
+let past = 0, lift = 0;
+const ease = (from: number, to: number) => (Math.abs(to - from) < 0.2 ? to : from + (to - from) * 0.15);
+
+/** A name with its level, ready to be drawn faded: letters and outline fade as one. */
+const tags = lettered<HTMLCanvasElement>(document.fonts);
+function nameTag(name: string, level: number, colour: string) {
+  const font = `${scale * 4}px "Press Start 2P", monospace`;
+  return tags(`${scale}|${level}|${colour}|${name}`, font, name, () => drawNameTag(font, name, level, colour));
+}
+function drawNameTag(font: string, name: string, level: number, colour: string) {
+  const badge = levelBadgeWidth(level) * scale;
+  const c = document.createElement('canvas');
+  let t = c.getContext('2d')!;
+  t.font = font;
+  c.width = Math.ceil(badge + 2 * scale + t.measureText(name).width) + 4;
+  c.height = 12 * scale;
+  t = c.getContext('2d')!;
+  drawLevelBadge(t, level, 2, c.height - scale * 5);
+  t.font = font;
+  t.textBaseline = 'bottom';
+  const x = badge + 2 * scale + 2, y = c.height - 3 * scale;
+  t.fillStyle = INK;
+  for (const [ax, ay] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, -2], [-2, 2], [2, 2]]) t.fillText(name, x + ax, y + ay);
+  t.fillStyle = colour;
+  t.fillText(name, x, y);
+  return c;
+}
 
 function render() {
   const room = G.room;
@@ -1455,13 +1501,26 @@ function render() {
   const mapW = MW * T, mapH = MH * T;
   camX = vw >= mapW ? (mapW - vw) / 2 : Math.max(0, Math.min(mapW - vw, me.x - vw / 2));
   camY = vh >= mapH ? (mapH - vh) / 2 : Math.max(0, Math.min(mapH - vh, me.y - 8 - vh / 2));
+  // Near the top of the world, go past its edge rather than leave your hero behind the boxes along the top.
+  const boxes = allBoxes(), heroX = (me.x - camX) * scale;
+  const overHero = (b: { left: number; right: number }) => b.left < heroX + 30 * scale && b.right > heroX - 30 * scale;
+  if (vh < mapH) {
+    const roof = Math.max(0, ...upperBoxes().filter(overHero).map((b) => b.bottom)) / scale;
+    past = ease(past, Math.min(0, Math.max(me.y - 8 - vh / 2, me.y - 54 - roof)));
+    if (camY === 0) camY = past;
+  }
   // In the arena, lift the view so the topic card has room above whatever stands there.
   const facing = room?.cards.find((c) => c.id === room.topicId);
   topicMembers = facing ? room!.cards.filter((c) => c.parentId === facing.id).length : 0;
+  let raise = 0;
   if (facing && topicEl && vh < mapH && Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 130) {
     const want = BOSS.y - topicHeight(facing.kind) - (cardHeight + cardAbove + 24) / scale;
-    camY = Math.max(0, Math.min(camY, Math.max(want, me.y + 12 - vh)));
+    // not so far that your hero, or the name under their feet, ends up behind the boxes along the bottom
+    const floor = Math.min(innerHeight, ...lowerBoxes().filter(overHero).map((b) => b.top)) / scale;
+    raise = Math.min(0, Math.max(want, me.y + 16 - floor) - camY);
   }
+  lift = ease(lift, raise);
+  camY += lift;
   const sx = shake > 0 ? (Math.random() - 0.5) * 4 : 0, sy = shake > 0 ? (Math.random() - 0.5) * 4 : 0;
   ox = Math.round((-camX + sx) * scale);
   oy = Math.round((-camY + sy) * scale);
@@ -1471,6 +1530,7 @@ function render() {
   g.fillRect(0, 0, canvas.width, canvas.height);
   g.setTransform(scale, 0, 0, scale, ox, oy);
   g.imageSmoothingEnabled = false;
+  if (camY < 0) drawBeyond(camY);
   g.drawImage(map, 0, 0);
   // the arena's floor, as far as its building has got
   const stage = arenaStage();
@@ -1488,6 +1548,7 @@ function render() {
 
   const closed = shut();
   const sprites: Sprite[] = [];
+  signBoxes = [];
   const labels: { x: number; y: number; text: string; colour: string; level?: number; cultist?: boolean; id?: number }[] = [];
   const bars: { x: number; y: number; hp: number; mine: boolean }[] = [];
   let tip: { x: number; y: number; text: string } | null = null;
@@ -1709,7 +1770,7 @@ function render() {
   }
   if (room?.bunting) bunting(lx0, front + 3, lx1, front + 3, 8);
   // the time of day shades the world; attacks, sparks, hit points and text stay bright
-  drawLighting(g, { scale, ox, oy, w: canvas.width, h: canvas.height }, lightsFor(room, closed), sparks);
+  drawLighting(g, { scale, ox, oy, w: canvas.width, h: canvas.height }, lightsFor(room, closed), sparks, signBoxes.map((b) => ({ x: b.x - b.w / 2, y: b.y - b.h, w: b.w, h: b.h })));
   drawRefusal();
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
@@ -1745,27 +1806,52 @@ function render() {
   const names = labels.filter((l) => l.id !== undefined);
   const rank = (l: typeof names[number]) => (l.id === room?.you.id ? 0 : l.text === room?.gm ? 1 : 2);
   names.sort((a, b) => firstToChoose({ rank: rank(a), y: a.y, id: a.id! }, { rank: rank(b), y: b.y, id: b.id! }));
-  const boxes = names.map((l) => ({ x: l.x, y: l.y, w: levelBadgeWidth(l.level!) + 4 + g.measureText(l.text).width / scale, h: 10 }));
-  const shifts = spread(boxes, names.map((l) => nudges.get(l.id!)?.to));
+  const spaces: LabelBox[] = names.map((l) => ({ x: l.x, y: l.y, w: levelBadgeWidth(l.level!) + 4 + g.measureText(l.text).width / scale, h: 10 }));
+  const bodies: LabelBox[] = names.map((l) => ({ x: l.x, y: l.y + 31, w: 14, h: 27 }));
+  const last = names.map((l) => nudges.get(l.id!)?.to);
+  const moved = (i: number, [dx, dy]: Shift) => ({ ...spaces[i], x: spaces[i].x + dx, y: spaces[i].y + dy });
+  const onScreen = boxes.map((b): LabelBox => ({ x: ((b.left + b.right) / 2 - ox) / scale, y: (b.bottom - oy) / scale, w: (b.right - b.left) / scale, h: (b.bottom - b.top) / scale }));
+  const topicTop = topic && !topic.slain ? topicHeight(topic.kind) : 0;
+  const foe: LabelBox[] = topicTop ? [{ x: BOSS.x, y: BOSS.y + 4, w: topicTop + 8, h: topicTop + 8 }] : [];
+  // Yours finds a clear place first. The others keep off it, and off your hero.
+  const mine = names[0]?.id === room?.you.id ? 1 : 0;
+  const shifts = spread(spaces.slice(0, mine), last, [...foe, ...signBoxes, ...onScreen]);
+  shifts.push(...spread(spaces.slice(mine), last.slice(mine), [...foe, ...signBoxes, ...bodies.slice(0, mine), ...shifts.map((s, i) => moved(i, s))]));
+  const covers = (box: LabelBox, others: LabelBox[]) => others.reduce((sum, o) => sum + overlap(box, o), 0);
+  const plain = names.map((l, i) => {
+    const at = moved(i, shifts[i]);
+    if (i < mine) return 1;
+    if (covers(at, foe) || covers(at, onScreen)) return 0;
+    if (Math.abs(mwx - l.x) < 9 && mwy > l.y && mwy < l.y + 33) return 1;
+    // no room left for it beside those that chose before
+    if (covers(at, shifts.slice(0, i).map((s, k) => moved(k, s))) > 4) return 0;
+    return covers(at, bodies.filter((_, k) => k !== i)) > 12 || covers(at, signBoxes) ? 0.4 : 1;
+  });
   names.forEach((l, i) => {
-    const n = nudges.get(l.id!) ?? { x: 0, y: 0, to: shifts[i] };
+    const n = nudges.get(l.id!) ?? { x: 0, y: 0, to: shifts[i], a: plain[i] };
     n.to = shifts[i];
     n.x += (n.to[0] - n.x) * 0.2; n.y += (n.to[1] - n.y) * 0.2;
+    n.a = Math.abs(plain[i] - n.a) < 0.02 ? plain[i] : n.a + (plain[i] - n.a) * 0.15;
     nudges.set(l.id!, n);
     l.x += n.x; l.y += n.y;
   });
   if (nudges.size > names.length) for (const id of nudges.keys()) if (!names.some((l) => l.id === id)) nudges.delete(id);
-  for (const l of labels) {
+  // the plainest last, and yours on top of them all
+  const plainness = (l: typeof labels[number]) => (l.id === undefined ? 1 : l.id === room?.you.id ? 2 : nudges.get(l.id)!.a);
+  for (const l of labels.sort((a, b) => plainness(a) - plainness(b))) {
     if (l.level === undefined) { text(l.text, l.x, l.y, l.colour); continue; }
+    const a = Math.min(1, plainness(l));
+    if (a < 0.03) continue;
     // the level badge sits in front of the name; the pair is centred over the hero
-    const bw = levelBadgeWidth(l.level), gap = 2 * scale, nw = g.measureText(l.text).width;
-    const left = Math.round(l.x * scale + ox - (bw * scale + gap + nw) / 2);
-    drawLevelBadge(l.level, left, Math.round(l.y * scale + oy) - (fontPx >> 1));
-    const nx = (left + bw * scale + gap + nw / 2 - ox) / scale;
+    const draw = (colour: string, dx: number, alpha: number) => {
+      const tag = nameTag(l.text, l.level!, colour);
+      g.globalAlpha = alpha * a;
+      g.drawImage(tag, Math.round((l.x + dx) * scale + ox - tag.width / 2), Math.round(l.y * scale + oy) + 3 * scale - tag.height);
+    };
     // a cultist's name wavers: now and then it dims and slips aside, leaving a purple echo
     const slip = l.cultist && !still.matches && Math.sin(clock * 2.3 + l.x * 0.01) + Math.sin(clock * 17) > 1.35;
-    if (slip) { g.globalAlpha = 0.6; text(l.text, nx + 0.7, l.y, '#a45ee0'); g.globalAlpha = 0.8; }
-    text(l.text, slip ? nx - 0.4 : nx, l.y, l.colour);
+    if (slip) draw('#a45ee0', 0.7, 0.6);
+    draw(l.colour, slip ? -0.4 : 0, slip ? 0.8 : 1);
     g.globalAlpha = 1;
   }
   if (spirit) {
@@ -1951,8 +2037,8 @@ const levelTier = (level: number) => (level >= 10 ? 2 : level >= 5 ? 1 : 0);
 /** Badge width in world pixels: 4 per digit, plus padding and outline. */
 const levelBadgeWidth = (level: number) => String(level).length * 4 + 3;
 
-/** A small pixel coin with the level in it, drawn in screen space; left edge at sx, vertically centred on cy. */
-function drawLevelBadge(level: number, sx: number, cy: number) {
+/** A small pixel coin with the level in it, in screen pixels; left edge at sx, vertically centred on cy. */
+function drawLevelBadge(g: CanvasRenderingContext2D, level: number, sx: number, cy: number) {
   const s = scale, w = levelBadgeWidth(level), hgt = 9, y0 = cy - Math.round((hgt * s) / 2);
   const [fill, hi, sh] = BADGE_TIERS[levelTier(level)];
   const px = (c: string, x: number, y: number, pw: number, ph: number) => { g.fillStyle = c; g.fillRect(sx + x * s, y0 + y * s, pw * s, ph * s); };

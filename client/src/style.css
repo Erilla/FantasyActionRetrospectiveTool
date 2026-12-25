@@ -120,7 +120,10 @@ button.x { padding: 4px 7px; }
 .ready-btn { width: 100%; margin: 0 0 9px; }
 #duel-far { padding: 5px 8px; font-size: 11px; opacity: 0.9; }
 #duel-far[hidden] { display: none; }
-#duel-far b.pix { font-size: 8px; font-weight: normal; }
+#duel-far b.pix { font-size: 8px; font-weight: normal; white-space: nowrap; overflow-wrap: normal; }
+/* the ring is at the right of the world, where the party list would hide the hero you fight */
+#hud.fighting :is(.roll, .ready-btn, .party-head button) { display: none; }
+#hud.fighting .party-head { margin-bottom: 0; }
 #duel-far .dim { font-size: 11px; }
 #ask { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(380px, calc(var(--w) - 24px)); z-index: 6; border-color: var(--gold); display: grid; gap: 8px; text-align: center; box-shadow: 0 0 0 100vmax rgba(20, 12, 4, 0.35), 0 8px 0 rgba(0, 0, 0, 0.3); }
 #ask[hidden] { display: none; }
@@ -234,7 +237,16 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #topic .kind { font: 8px/1.6 var(--pixel); color: var(--dim); white-space: nowrap; }
 #topic > .row:first-child { flex-wrap: wrap; }
 #topic .kind + span { flex: 1; min-width: 130px; text-align: right; }
-#topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: 9em; overflow-y: auto; }
+#topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: max(4.5em, calc(var(--h) * .24)); overflow-y: auto; }
+#topic .text.long { font-size: 13px; }
+/* a shadow at the edge says there is more that way */
+#topic :is(.text, ul.members) { background:
+  linear-gradient(var(--panel) 30%, transparent) top / 100% 28px no-repeat local,
+  linear-gradient(to top, var(--panel) 30%, transparent) bottom / 100% 28px no-repeat local,
+  linear-gradient(transparent 1px, rgba(58, 31, 16, .4) 1px, transparent) top / calc(100% - 4px) 11px no-repeat scroll,
+  linear-gradient(to top, transparent 1px, rgba(58, 31, 16, .4) 1px, transparent) bottom / calc(100% - 4px) 11px no-repeat scroll; }
+/* an open board covers the arena, and would leave scraps of the card showing round it */
+#hud:has(#panel:not([hidden])) #topic, #hud:has(#ask:not([hidden])) #prompt { visibility: hidden; }
 #topic form { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; align-items: end; }
 #topic form input, #topic form select { margin: 0; }
 #topic form input[required] { grid-column: 1 / -1; }
@@ -278,6 +290,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 [data-size=phone] #gm { justify-content: stretch; }
 [data-size=phone] #prompt { justify-self: center; width: auto; margin: 0; }
 [data-size=phone] #topic form { grid-template-columns: 1fr; }
+[data-size=phone] #topic .text { max-height: max(4.5em, calc(var(--h) * .21)); }
 
 #join .row input { margin-top: 0; }
 #join #reroll { flex: none; padding: 10px; }
@@ -323,6 +336,12 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .cards .t, #topic .text, #topic li, #ask .text, .awards li span, .stats td, pre.chronicle, .party li > span:first-child, #duel .who, .tag, input, textarea { unicode-bidi: plaintext; }
 .toast, #prompt, #topic li, #ask, .awards li, #challenge, #duel-far, #gm { overflow-wrap: anywhere; }
 .awards li > * { min-width: 0; }
+/* on a phone the buttons of a card, and the names of an award, get a line of their own */
+[data-size=phone] .cards li { flex-wrap: wrap; }
+[data-size=phone] .cards li > .t { flex: 1 1 70%; }
+[data-size=phone] .cards li > .side { flex: 1 0 100%; max-width: 100%; }
+[data-size=phone] .awards li { grid-template-columns: 1fr auto; }
+[data-size=phone] .awards li > span:nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
 .cards .side .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 /* a hero who has heard the whispers */
