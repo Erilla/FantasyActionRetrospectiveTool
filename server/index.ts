@@ -90,7 +90,8 @@ interface Room extends RoomData {
   challenges: Map<number, { to: number; until: number }>;
 }
 interface Conn {
-  id: number; ws: WebSocket; name: string; cls: HeroClass; room: Room | null;
+  /** `browser` is the hash of the secret it joined its realm with. */
+  id: number; ws: WebSocket; name: string; browser: string; cls: HeroClass; room: Room | null;
   x: number; y: number; dir: number; moving: boolean; lastAttack: number; lastPoke: number; lastChop: number; lastToast: number;
   /** Whether a real position has arrived yet (the first one isn't counted as walking). */
   placed: boolean;
@@ -341,6 +342,25 @@ const awayHeroes = (room: Room) => {
   const online = new Set([...room.conns.values()].map((c) => c.name));
   return room.heroes.filter((h) => !h.open && !online.has(h.name)).map((h) => h.name);
 };
+
+/**
+ * Whether a hero has done anything in the retro that counts: a card, a coin, a quest, a mood stone, XP, or a turn to
+ * the whispers, which there is no going back on. Walking about, waving and the like do not, nor does holding the staff.
+ */
+const leftTrace = (room: Room, name: string) =>
+  room.xp[name] > 0 || !!room.mood[name] || room.cultists.includes(name)
+  || room.cards.some((c) => c.author === name || (name in c.votes && COINS.some((k) => c.votes[name][k] > 0)))
+  || room.actions.some((a) => a.by === name || a.owner === name || a.paid?.names.includes(name));
+
+/** Removes every mention of a hero who has left no trace (see `leftTrace`). `heir` gets the staff, if they held it. */
+function forget(room: Room, name: string, heir: string) {
+  if (room.gm === name) room.gm = heir;
+  delete room.xp[name];
+  delete room.stats[name];
+  for (const card of room.cards) delete card.votes[name];
+  for (const bonus of ['wrote', 'card', 'tribute'] as const) room.bonuses[bonus] = room.bonuses[bonus].filter((n) => n !== name);
+  for (const c of room.conns.values()) c.snubs.delete(name);
+}
 
 function duelView(room: Room): RoomView['duel'] {
   const d = room.duel;
@@ -599,11 +619,12 @@ function duelHit(room: Room, conn: Conn) {
   return true;
 }
 
-const REFUSALS: Record<Refusal, (code: string) => string> = {
+const REFUSALS: Record<Refusal, (code: string, hero?: string) => string> = {
   missing: (code) => `No realm with that code: ${code}`,
   taken: (code) => `There is already a realm with that code: ${code}`,
   unreadable: (code) => `Realm ${code} exists, but its saved retro could not be read. Nothing has been changed. Ask whoever runs this server to look at it.`,
   name: () => 'That hero name is taken in this realm. Pick another.',
+  hero: (code, hero) => `You already play ${hero} in realm ${code}, and one browser can play only one hero in a realm. Join as ${hero} to go on.`,
   invalid: () => 'A realm code (3–8 letters or digits) and a hero name are needed.',
   full: (code) => `Realm ${code} is full: it holds ${MAX_HEROES} heroes at once.`,
   foundings: () => 'Too many new realms have been founded from here. Wait a minute, then try again.',
@@ -615,7 +636,7 @@ const REFUSALS: Record<Refusal, (code: string) => string> = {
  */
 const outdated = new Set<Conn>();
 const tellOutdated = (conn: Conn) => tell(conn, 'This page is out of date. Refresh it to join the realm.');
-const refuse = (conn: Conn, why: Refusal, code: string) => send(conn, { t: 'refused', why, room: code, msg: REFUSALS[why](code) });
+const refuse = (conn: Conn, why: Refusal, code: string, hero?: string) => send(conn, { t: 'refused', why, room: code, msg: REFUSALS[why](code, hero), hero });
 
 /** A coordinate from a client, kept on the map. */
 const within = (v: unknown, max: number) => Math.max(0, Math.min(max, Number(v) || 0));
@@ -663,16 +684,21 @@ function handle(conn: Conn, msg: ClientMsg) {
     const known = new Set([...room.heroes.map((h) => h.name), ...Object.keys(room.xp), room.gm, ...room.cards.map((c) => c.author)]);
     // Tried on a copy: whether there is room for a hero depends on which one it turns out to be.
     const heroes = structuredClone(room.heroes);
-    const name = admit(heroes, known, typed, hash, isGlitch(msg.name));
-    if (!name) return refuse(conn, 'name', code);
-    // Someone rejoining as a hero who is still here takes that hero's place, and one changing heroes leaves theirs.
-    if ([...room.conns.values()].filter((c) => c !== conn && c.name !== name).length >= MAX_HEROES) return refuse(conn, 'full', code);
+    const entry = admit(heroes, known, typed, hash, isGlitch(msg.name), (n) => leftTrace(room, n));
+    if ('why' in entry) return refuse(conn, entry.why, code, entry.why === 'hero' ? entry.hero : undefined);
+    const { name } = entry;
+    // Whoever is here as this hero makes way, and so does whatever else this browser is playing here.
+    const makesWay = (c: Conn) => c === conn || c.name === name || c.browser === hash;
+    if ([...room.conns.values()].filter((c) => !makesWay(c)).length >= MAX_HEROES) return refuse(conn, 'full', code);
     room.heroes = heroes;
     leave(conn);
     for (const other of room.conns.values()) {
-      if (other.name === name) { dropOut(room, other); other.room = null; room.conns.delete(other.id); other.ws.close(4000, 'Joined from elsewhere'); }
+      if (makesWay(other)) { dropOut(room, other); other.room = null; room.conns.delete(other.id); other.ws.close(4000, 'Joined from elsewhere'); }
     }
+    // Only now: leaving a duel is still noted down under the old name.
+    for (const old of entry.forget) forget(room, old, name);
     conn.name = name;
+    conn.browser = hash;
     conn.cls = CLASSES.includes(msg.cls) ? msg.cls : 'knight';
     conn.room = room;
     room.conns.set(conn.id, conn);
@@ -1035,7 +1061,7 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws, req) => {
   const address = addressOf(req);
   address.conns += 1;
-  const conn: Conn = { id: nextConn++, ws, name: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(), silent: 0,
+  const conn: Conn = { id: nextConn++, ws, name: '', browser: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(), silent: 0,
     allowance: { all: allowance(LIMITS.all), heavy: allowance(LIMITS.heavy) }, entries: allowances(CONN_LIMITS), address };
   open.add(conn);
   ws.on('pong', () => { conn.silent = 0; });

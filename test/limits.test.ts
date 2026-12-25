@@ -121,10 +121,12 @@ test('a realm holds a hundred heroes, and one of them can always rejoin', { time
   await gm.sees('a full realm', (v) => v.players.length === 100);
   const token = randomUUID();
   assert.equal(await refused(t, server, 'CROWD', 'One too many', { token }), 'full');
-  // Nor does being in it already as one hero make room for another.
-  assert.equal(await refused(t, server, 'CROWD', 'One too many', { token: last.token }), 'full');
-  await join(t, server, 'CROWD', last.name, last.token);
+  // One of them can also put a mistyped name right, which takes no more room.
+  const renamed = await join(t, server, 'CROWD', 'Hero the last', last.token);
   assert.equal(await last.closed, 4000);
+  await join(t, server, 'CROWD', renamed.name, renamed.token);
+  assert.equal(await renamed.closed, 4000);
+  assert.equal(await refused(t, server, 'CROWD', 'One too many', { token }), 'full');
 
   gm.disconnect();
   await last.closed;

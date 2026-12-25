@@ -59,7 +59,7 @@ let lastPhase: Phase | null = null;
 /** What was typed and sent but not yet seen in the realm, and whether this connection has shown the realm yet. */
 const typed = outbox();
 let greeted = false;
-/** Whether this hero went on to be played in another window, which this one leaves alone. */
+/** Whether the player went on in another window, as this hero or another of theirs; this one leaves it alone. */
 let elsewhere = false;
 /** Seconds since the server was last heard from. In a realm it says where everyone is ten times a second. */
 let quiet = 0;
@@ -99,7 +99,7 @@ function connect() {
     if (e.code !== 4000) return lost();
     joined = null;
     elsewhere = true;
-    ui.setTrouble({ title: 'Playing in another window', text: 'This hero is now being played in another window or tab, so this one has stopped. Refresh this page to play here instead.' });
+    ui.setTrouble({ title: 'Playing in another window', text: 'Another window or tab has taken over, so this one has stopped. Refresh this page to play here instead.' });
   };
 }
 function sendJoin() {
@@ -117,7 +117,7 @@ G.send = (msg: ClientMsg) => {
   // Walking about is not worth a word; anything else was meant to do something.
   if (started && msg.t !== 'move' && performance.now() - toldAt > 1500) {
     toldAt = performance.now();
-    ui.toast(elsewhere ? 'This hero is being played in another window. Refresh this page to play here.' : 'Not connected, so that was not sent. Try again in a moment.');
+    ui.toast(elsewhere ? 'Another window has taken over from this one. Refresh this page to play here.' : 'Not connected, so that was not sent. Try again in a moment.');
   }
   return false;
 };
@@ -266,10 +266,15 @@ function onRefused(msg: Refused) {
 function showRefused(msg: Refused) {
   roomInput.value = msg.room;
   refusedBox.querySelector('p')!.textContent = msg.msg;
-  foundButton.hidden = msg.why !== 'missing';
-  foundButton.textContent = `Start a new realm: ${msg.room}`;
-  foundButton.onclick = () => { if (form.reportValidity()) void enter(msg.room, { create: true }); };
+  const { hero } = msg;
+  foundButton.hidden = msg.why !== 'missing' && !hero;
+  foundButton.textContent = hero ? `Continue as ${hero}` : `Start a new realm: ${msg.room}`;
+  foundButton.onclick = () => {
+    if (hero) nameInput.value = hero;
+    if (form.reportValidity()) void enter(msg.room, { create: !hero });
+  };
   refusedBox.hidden = false;
+  if (hero) return foundButton.focus();
   (msg.why === 'name' ? nameInput : roomInput).select();
 }
 for (const box of [nameInput, roomInput]) box.addEventListener('input', () => { refusedBox.hidden = true; });

@@ -198,13 +198,23 @@ it: the browser keeps a random secret in its local storage, and the realm keeps
 only a hash of it (never sent to anyone). Joining with a name that is taken, or
 one that differs only in capitals, spaces or punctuation, is refused.
 
+A browser plays one hero in a realm, so that nobody votes twice. Joining under
+another name is refused, and the join form offers to continue as the hero it has.
+A mistyped name can still be put right: until the hero has added a card, spent a
+coin, pledged or been given a quest, dropped a mood stone, earned XP or heard the
+whispers, joining under another name replaces them, and passes on the GM staff if
+they held it. The same browser can be different heroes in different realms.
+This can't stop a determined person with a private window or a second browser.
+
 Someone who changes device or clears their browser loses their secret. Once
 their hero has left (one whose connection has gone silent is dropped after some
 twenty seconds), the Game Master can press **Release** beside the name under
 "Away" in the party list, and the next browser to join with that name plays the
 hero, cards and XP included. The whole party is told, because that next browser
 could be anyone's, the Game Master's too. The hero's earlier browser goes on
-working. If the Game Master is the one away, anyone can take the GM staff first,
+working. If the next browser already had a hero, it gives that one up: their cards
+and votes stay, and they wait under "Away" until they are released too.
+If the Game Master is the one away, anyone can take the GM staff first,
 and the whole party is told.
 
 The Game Master can hand the role to anyone who is here, such as the original
@@ -213,7 +223,8 @@ Game Master once they are back: hover over them in the party list and press
 **Hide**.
 
 Realms saved before names were protected still load; each of their heroes
-belongs to the first browser to join with that name.
+belongs to the first browser to join with that name. If one browser already has
+several heroes in a saved realm, it can still join as each, but only as one at a time.
 
 Each connection may send only so many messages a second, far more than anyone
 playing does, so that one runaway browser can't slow the realm for everybody.
