@@ -8,7 +8,11 @@ export const settings = {
   music: local.get('rq.music') === '1',
 };
 
+/** Whether another window has taken over, so that this one makes no sound at all. */
+let hushed = false;
+
 function audio() {
+  if (hushed) return null;
   if (!ctx) {
     try { ctx = new AudioContext(); } catch { return null; }
   }
@@ -185,6 +189,13 @@ export function applyMusic() {
   clearInterval(timer);
   timer = undefined;
   if (settings.music && audio()) timer = window.setInterval(tick, 260);
+}
+
+/** Silences this window at once, whatever is still sounding, or lets it be heard again as the settings say. */
+export function hush(on: boolean) {
+  hushed = on;
+  if (on) { void ctx?.close(); ctx = null; }
+  applyMusic();
 }
 
 export function toggle(which: 'sfx' | 'music') {

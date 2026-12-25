@@ -222,6 +222,11 @@ whispers, joining under another name replaces them, and passes on the GM staff i
 they held it. The same browser can be different heroes in different realms.
 This can't stop a determined person with a private window or a second browser.
 
+Only one window plays at a time. Opening the realm in a second tab stops the first,
+which is covered with a message and a **Play here instead** button. What was half
+written there is kept. A stopped window never takes the hero back by itself, and nor
+does one that lost its connection if another has been opened since.
+
 Someone who changes device or clears their browser loses their secret. Once
 their hero has left (one whose connection has gone silent is dropped after some
 twenty seconds), the Game Master can press **Release** beside the name under

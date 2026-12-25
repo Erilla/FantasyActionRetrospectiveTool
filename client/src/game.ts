@@ -143,9 +143,11 @@ export function start(el: HTMLCanvasElement) {
   topicEl = document.getElementById('topic');
   timerEl = document.getElementById('timer');
   resize();
-  addEventListener('resize', resize);
+  // Resizing wipes the picture, which nothing else would draw again while this window is stopped.
+  addEventListener('resize', () => { resize(); if (G.stopped) render(); });
 
   addEventListener('keydown', (e) => {
+    if (G.stopped) return;
     if (!e.repeat && code(typing() || myDuel() ? null : e.key)) G.send({ t: 'chicken' });
     if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -175,23 +177,42 @@ export function start(el: HTMLCanvasElement) {
   });
 
   setInterval(() => {
+    if (G.stopped) return;
     const msg = { t: 'move' as const, x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving };
     const key = JSON.stringify(msg);
     if (key !== lastSent) { lastSent = key; G.send(msg); }
   }, 100);
 
-  let last = performance.now();
-  const frame = (now: number) => {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    clock += dt;
-    update(dt);
-    advanceLight(G.room?.phase, dt);
-    if (night() > 0.8 && Math.random() < dt * 0.2) cricket();
-    render();
-    requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
+  resume();
+}
+
+let last = 0, nextFrame = 0;
+function frame(now: number) {
+  const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
+  last = now;
+  clock += dt;
+  update(dt);
+  advanceLight(G.room?.phase, dt);
+  if (night() > 0.8 && Math.random() < dt * 0.2) cricket();
+  render();
+  nextFrame = requestAnimationFrame(frame);
+}
+
+/** Another window has taken over: the realm stands still, and the hero lets go of every key and forgets where it was going. */
+export function halt() {
+  cancelAnimationFrame(nextFrame);
+  keys.clear();
+  mouse = null;
+  me.path = [];
+  me.moving = false;
+  if (canvas) render();
+}
+/** Sets the realm going, or going again after `halt`. */
+export function resume() {
+  if (!canvas) return;
+  cancelAnimationFrame(nextFrame);
+  last = performance.now();
+  nextFrame = requestAnimationFrame(frame);
 }
 
 /** Sends the hero walking to a tile; also handy from the browser console and in tests. */

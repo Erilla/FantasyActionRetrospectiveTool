@@ -247,3 +247,45 @@ test('the rule is for one realm: the same browser may be someone else in another
   await heldTo(t, server, 'HERE', 'Bea', ada.token, 'Ada');
   await heldTo(t, server, 'THERE', 'Ada', ada.token, 'Bea');
 });
+
+test('only the player takes over from another tab: one that reconnects by itself gives way', { timeout: 45_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'TABS', 'Aldric');
+  const token = randomUUID();
+  /** One tab's connection. `again`: it reconnects by itself, and nobody pressed anything. */
+  const open = async (tab: string | undefined, again: boolean, name = 'Bea') => {
+    const conn = await connect(t, server);
+    conn.send({ t: 'join', room: 'TABS', name, cls: 'mage', token, ...(tab && { tab }), ...(again && { again }) });
+    return conn;
+  };
+  const letIn = async (conn: Hero) => { await conn.sees('the realm', (v) => v.you.name === 'Bea'); return conn; };
+  const first = await letIn(await open('one', false));
+  // The server may not know yet that a tab's old connection is dead: the same tab still gets back in.
+  const back = await letIn(await open('one', true));
+  assert.equal(await first.closed, 4000);
+
+  const second = await letIn(await open('two', false));
+  assert.equal(await back.closed, 4000);
+  // By itself the first tab does not get back, not even as another hero who could still replace this one.
+  for (const name of ['Bea', 'Cai']) {
+    const kept = await open('one', true, name);
+    assert.equal(await kept.closed, 4000);
+    assert.equal(kept.states.length + kept.refusals.length, 0);
+  }
+  const unnamed = await open(undefined, true);
+  assert.equal(await unnamed.closed, 4000);
+  await second.settle(gm);
+  assert.deepEqual(names(gm), ['Aldric', 'Bea']);
+
+  // The button does, as often as it is pressed.
+  let playing = second;
+  for (const tab of ['one', 'two', 'one']) {
+    const next = await letIn(await open(tab, false));
+    assert.equal(await playing.closed, 4000);
+    playing = next;
+  }
+  // With nobody else playing, reconnecting is what it always was.
+  playing.disconnect();
+  await gm.sees('Bea go', () => names(gm).length === 1);
+  await letIn(await open('two', true));
+});

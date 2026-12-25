@@ -255,12 +255,17 @@ export interface Pledge { text: string; owner: string; cardId: string | null }
 /** A card as it was typed, or with an `id` the new words for that one, which the realm did not take. */
 export interface Returned { kind: CardKind; id?: string; text: string }
 
+/** The code a connection is closed with when the player goes on in another window. */
+export const TAKEN_OVER = 4000;
+
 export type ClientMsg =
   /**
    * Joins an existing realm, or with `create` founds a new one (and never joins an existing one).
    * `token` is this browser's secret: it proves a returning hero is the same person.
+   * `tab` tells one open page from another. A page that reconnects by itself says `again`: it then never takes over
+   * from another page, and is closed with TAKEN_OVER instead.
    */
-  | { t: 'join'; room: string; name: string; cls: HeroClass; token: string; create?: boolean }
+  | { t: 'join'; room: string; name: string; cls: HeroClass; token: string; create?: boolean; tab?: string; again?: boolean }
   | { t: 'move'; x: number; y: number; dir: number; moving: boolean }
   | { t: 'addCard'; kind: CardKind; text: string }
   | { t: 'delCard'; id: string }
