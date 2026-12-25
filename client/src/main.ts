@@ -252,7 +252,7 @@ game.hooks.onNearRing = ui.setNearRing;
 ui.uiHooks.challenge = (to) => game.challenge(to);
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();
-Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: game.myPos, room: () => G.room, arena: game.arenaStage, tune: tuneNow } });
+Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, heading: game.heading, pos: game.myPos, room: () => G.room, arena: game.arenaStage, tune: tuneNow } });
 
 const LETTERS = [...'ABCDEFGHJKLMNPQRSTUVWXYZ'];
 const rollCode = () => Array.from({ length: 5 }, () => pick(LETTERS)).join('');
