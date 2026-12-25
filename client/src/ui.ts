@@ -5,7 +5,8 @@ import {
 import { FELL_HITS } from '../../shared/map';
 import { clean, fit, size } from '../../shared/text';
 import { draftKey, drafts } from './drafts';
-import { local } from './store';
+import { local, session } from './store';
+import { layout } from './hud';
 import { G } from './state';
 import { applyMusic, settings, sfx, toggle } from './audio';
 import type { Spot, Zone } from './world';
@@ -63,10 +64,20 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; hin
   monster: { title: 'Monster Lair', q: 'What monsters did we meet?', add: 'Unleash monster', hint: 'Something that went badly…', one: 'Monster' },
   quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
-const PHASE: Record<Phase, { name: string; hint: string }> = {
-  gather: { name: 'Gather', hint: 'Walk to each place and add cards: what went well at the Treasure Trove (north-west), what went badly at the Monster Lair (north-east), what to start doing at the Quest Board (south). Cards are anonymous; others\' are dimmed until the muster. The bar and the Proving Grounds open then, the arena for the adventure.' },
-  muster: { name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it: monsters form packs, treasures hoards and quests companies. The arena is half built: it opens for the adventure.' },
-  vote: { name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time: 1 gold (worth 5), 3 silver (2 each), 5 copper (1 each). Click a coin you spent to take it back. Nobody sees who spent what. The arena opens for the adventure.' },
+/** What to do now, and what else there is to know about a stage. */
+const PHASE: Record<Phase, { name: string; hint: string; more?: string }> = {
+  gather: {
+    name: 'Gather', hint: 'Walk to each place and add cards: the Treasure Trove (north-west), the Monster Lair (north-east) and the Quest Board (south).',
+    more: 'What went well goes to the Trove, what went badly to the Lair, and what to start doing to the Board. Cards are anonymous; others\' are dimmed until the muster. The bar and the Proving Grounds open then, the arena for the adventure.',
+  },
+  muster: {
+    name: 'Muster', hint: 'Everything is revealed. In each place, drag a card onto another just like it.',
+    more: 'Monsters form packs, treasures hoards and quests companies. The arena is half built: it opens for the adventure.',
+  },
+  vote: {
+    name: 'Tribute', hint: 'Visit each place and spend your coins on what most deserves the party\'s time.',
+    more: '1 gold (worth 5), 3 silver (2 each), 5 copper (1 each). Click a coin you spent to take it back. Nobody sees who spent what. The arena opens for the adventure.',
+  },
   adventure: { name: 'Adventure', hint: 'Face each topic in the arena, richest first. Quests are optional: pledge one only where it helps.' },
   chronicle: { name: 'Chronicle', hint: 'The tale is told. Read the chronicle and copy it to keep.' },
 };
@@ -100,17 +111,35 @@ let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
 let topicDyn: { card: string; bar?: HTMLElement; status: HTMLElement; linked: HTMLElement; owner: HTMLDataListElement; form: HTMLFormElement; toggle: HTMLElement; accepting: boolean } | null = null;
 
-export function toast(msg: string, seconds = 3.2) {
+/** How many notices show at once, and how many ordinary ones may wait behind them: later, they would be old news. */
+const SHOWN = 2, WAITING = 3;
+interface Notice { msg: string; seconds: number; keep: boolean }
+let waiting: Notice[] = [];
+/**
+ * Shows a notice, or has it wait until there is room. `keep` marks one that must be seen, such as an error or
+ * anything the player typed: those go first and are never dropped, and in a rush the oldest of the others are.
+ */
+export function toast(msg: string, seconds = 3.2, keep = false) {
   // Said again while it still shows, it starts over and doesn't pile up.
   for (const old of $('toasts').children) if (old.textContent === msg) old.remove();
-  const el = h('div', { class: 'toast', style: `animation-duration:${seconds}s` }, msg);
-  $('toasts').append(el);
-  setTimeout(() => el.remove(), seconds * 1000 + 100);
+  const was = waiting.find((n) => n.msg === msg);
+  if (was) { was.keep ||= keep; was.seconds = Math.max(was.seconds, seconds); } else waiting.push({ msg, seconds, keep });
+  const others = waiting.filter((n) => !n.keep);
+  waiting = [...waiting.filter((n) => n.keep), ...others.slice(-WAITING - Math.max(0, SHOWN - $('toasts').children.length))];
+  showNext();
+}
+function showNext() {
+  while (waiting.length && $('toasts').children.length < SHOWN) {
+    const { msg, seconds } = waiting.shift()!;
+    const el = h('div', { class: 'toast', style: `animation-duration:${seconds}s` }, msg);
+    $('toasts').append(el);
+    setTimeout(() => { el.remove(); showNext(); }, seconds * 1000 + 100);
+  }
 }
 
 /** Copies text and says so. Over plain http a browser offers no clipboard at all, which counts as a failed copy. */
 async function copy(text: string, done: string, failed: string) {
-  try { await navigator.clipboard.writeText(text); } catch { return toast(failed); }
+  try { await navigator.clipboard.writeText(text); } catch { return toast(failed, 6, true); }
   toast(done);
 }
 
@@ -519,7 +548,7 @@ function renderPanel(room: RoomView) {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
     listEl.replaceChildren(
-      h('div', { class: 'row', style: 'margin-bottom:10px' },
+      h('div', { class: 'row takeaway' },
         h('button', { class: 'primary', onclick: () => copy(md, 'Copied as Markdown', 'Could not copy; select the text instead') }, 'Copy as Markdown'),
         h('button', { onclick: download }, 'Download .md'),
         h('span', { class: 'dim' }, 'A plain retrospective: cards, votes, actions, mood and Tavern Tales.')),
@@ -598,7 +627,7 @@ export function tellUnfinished(was: Phase | null, room: RoomView) {
   if (room.phase === 'gather' || (was && was !== 'gather')) return;
   drafts.tidy(room);
   const at = KINDS.filter((kind) => drafts.get(draftKey.card(kind))).map((kind) => `the ${KIND[kind].title}`);
-  if (at.length) toast(`The gather is over, and what you were writing at ${listed(at)} was not added. Only you can see it, and it will be back in its box if the Game Master returns to the gather.`, 10);
+  if (at.length) toast(`The gather is over, and what you were writing at ${listed(at)} was not added. Only you can see it, and it will be back in its box if the Game Master returns to the gather.`, 10, true);
 }
 
 /** Playful awards for what heroes got up to; an award nobody earned is left out. */
@@ -786,27 +815,32 @@ function drawParty(room: RoomView) {
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
   const busy = !!room.duel || !!room.challenging || closedIn(room.phase);
   const why = closedIn(room.phase) ? CLOSED.ring : room.duel ? `The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}` : room.challenging ? `Waiting for ${room.challenging.name} to answer` : '';
-  const folded = local.get('rq.party') === '0';
+  // Where there is little room it is folded away until asked for, and the two choices are kept apart.
+  const small = layout().size !== 'full', key = small ? 'rq.party.small' : 'rq.party';
+  const folded = small ? local.get(key) !== '1' : local.get(key) === '0';
   const isGm = room.gm === room.you.name;
   $('hud-tr').replaceChildren(
     h('div', { class: 'row between party-head' },
       h('span', { class: 'pix' }, `Party: ${room.players.length}${room.away.length ? `, ${room.away.length} away` : ''}`),
-      h('button', { class: 'mini tiny', 'aria-expanded': String(!folded), title: folded ? 'Show the party list' : 'Fold the party list away', onclick: () => { local.set('rq.party', folded ? '1' : '0'); renderParty(G.room!); } }, folded ? 'Show' : 'Hide')),
+      h('button', { class: 'mini tiny', 'aria-expanded': String(!folded), title: folded ? 'Show the party list' : 'Fold the party list away', onclick: () => { local.set(key, folded ? '1' : '0'); renderParty(G.room!); } }, folded ? 'Show' : 'Hide')),
     readyIn(room.phase) ? readyButton(room) : '',
     // The buttons beside a hero show while the mouse is over them, or a key has reached them.
-    folded ? '' : h('ul', { class: 'party' }, ...room.players.map((p) =>
+    h('div', { class: 'roll', hidden: small && folded }, folded ? '' : h('ul', { class: 'party' }, ...room.players.map((p) =>
       h('li', { class: `${p.id === room.you.id ? 'me' : ''} ${asking === `gm ${p.id}` ? 'asking' : ''}` },
-        h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.cultist ? h('span', { class: 'whispered' }, p.name) : p.name, p.name === room.gm && h('small', {}, ' (GM)')),
+        h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.cultist ? h('span', { class: 'whispered' }, p.name) : p.name),
+        p.name === room.gm && h('b', { class: 'gm-tag', title: 'Game Master' }, 'GM'),
         p.ready && h('span', { class: 'ready', role: 'img', 'aria-label': 'Ready', title: `${p.name} is ready for the next stage` }, '✓'),
         classBadge(p.cultist ? 'cultist' : p.cls),
         p.id !== room.you.id && h('span', { class: 'acts' },
           isGm && askButton(`gm ${p.id}`, 'Make GM', `Hand the Game Master's staff to ${p.name}`, () => G.send({ t: 'giveGm', to: p.id })),
           h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
     ...(folded ? [] : awayList(room)),
-    h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music')));
+    h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music'))));
   for (const [was, top] of scrolled) for (const el of document.querySelectorAll('.party')) if (el.className === was) el.scrollTop = top;
 }
 
+/** Whether the classes are unfolded, where they fold away. */
+let picking = false;
 function renderPurse(room: RoomView) {
   const me = room.players.find((p) => p.id === room.you.id);
   const xp = me?.xp ?? 0, level = levelOf(xp);
@@ -824,10 +858,12 @@ function renderPurse(room: RoomView) {
     return pic;
   };
   $('hud-bl').replaceChildren(
-    h('div', { class: 'row between' }, h('span', { class: 'pix', style: 'font-size:8px' }, `Level ${level}`), h('span', { class: 'dim' }, `${xp} / ${to} XP`)),
+    h('div', { class: 'row between' }, h('span', { class: 'pix level' }, `Level ${level}`), h('span', { class: 'dim xp' }, `${xp} / ${to} XP`)),
     h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(((xp - from) / (to - from)) * 100)}%` })),
     purse,
-    me?.cultist ? h('div', { class: 'row cultist' }, picture(me.cls), h('span', {}, h('b', { class: 'pix' }, 'Cultist'), h('br'), 'The whispers don\'t let go: you can\'t change class now.'))
+    // Folded away behind a button where there is little room.
+    h('button', { class: 'mini pick', 'data-key': 'pick', 'aria-expanded': String(picking), onclick: () => { picking = !picking; renderPurse(G.room!); } }, picking ? 'Close' : 'Hero'),
+    h('div', { class: `hero-more ${picking ? 'open' : ''}` }, me?.cultist ? h('div', { class: 'row cultist' }, picture(me.cls), h('span', {}, h('b', { class: 'pix' }, 'Cultist'), h('br'), 'The whispers don\'t let go: you can\'t change class now.'))
     : h('div', { class: 'classes' }, ...CLASSES.map((c) => {
       const pic = picture(c);
       return h('button', {
@@ -836,7 +872,7 @@ function renderPurse(room: RoomView) {
         onclick: () => { local.set('rq.cls', c); G.send({ t: 'setClass', cls: c }); },
       }, pic);
     })),
-    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, `${me?.cultist ? '' : 'Click a hero to change class. '}Move: WASD, arrows or click. Emote: 1–4.`));
+    h('div', { class: 'dim', style: 'margin-top:6px;font-size:11px' }, `${me?.cultist ? '' : 'Click a hero to change class. '}Move: WASD, arrows or click. Emote: 1–4.`)));
 }
 
 /** What is wrong with the connection: it stands in the banner until it is put right. */
@@ -853,14 +889,19 @@ function renderBanner(room: RoomView) {
   }
   el.hidden = room.phase === 'adventure' && !!room.topicId;
   const empty = room.phase === 'adventure' && !room.topicId;
-  el.replaceChildren(h('b', {}, PHASE[room.phase].name), empty ? 'There are no cards to face. The Game Master can move on.' : PHASE[room.phase].hint);
+  const { name, hint, more } = PHASE[room.phase];
+  // Asked for in one stage, the rest is shown for that stage only.
+  const all = session.get('rq.more') === room.phase;
+  el.replaceChildren(...[h('b', {}, name), empty ? 'There are no cards to face. The Game Master can move on.' : hint,
+    !!more && all && h('div', { class: 'more' }, more),
+    !!more && h('button', { class: 'mini', 'data-key': 'more', 'aria-expanded': String(all), onclick: () => { session.set('rq.more', all ? '' : room.phase); renderBanner(G.room!); } }, all ? 'Less' : 'More')].filter((k): k is HTMLElement | string => !!k));
 }
 
 export function renderTopic(room: RoomView) {
   const box = $('topic');
   const card = room.cards.find((c) => c.id === room.topicId);
   drafts.tidy(room);
-  if (topicDyn && topicDyn.card !== card?.id && drafts.get(topicDyn.card)) toast('Your unfinished quest is kept with the topic you left.');
+  if (topicDyn && topicDyn.card !== card?.id && drafts.get(topicDyn.card)) toast('Your unfinished quest is kept with the topic you left.', 4, true);
   if (!card) { box.hidden = true; topicKey = ''; topicDyn = null; return; }
   box.hidden = false;
   const group = groupOf(room, card);

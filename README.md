@@ -79,6 +79,10 @@ party on or stops anyone doing anything:
   heroes who are here. Everyone starts the next stage not ready. It says only what
   the hero said, and nothing about their cards or coins.
 
+The boxes on the screen grow with the window. In a small one the party list folds away behind **Show** and the
+classes behind **Hero**, and an open board has the screen to itself. The stage's box says what to do now; **More**
+gives the rest.
+
 The Chronicle can be copied or downloaded as Markdown. It is written as a plain
 retrospective, without the game's wording: what went well, what went badly and
 what to start doing (each with its points, its grouped cards and any linked

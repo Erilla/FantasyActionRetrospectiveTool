@@ -7,6 +7,7 @@ import { outbox } from './outbox';
 import { local, savedClass, secret, session, takeRefusal, type Refused } from './store';
 import * as game from './game';
 import * as ui from './ui';
+import { arrange } from './hud';
 import { hush, sfx, tuneNow } from './audio';
 import { heroSprite } from './sprites';
 
@@ -78,7 +79,7 @@ function lost() {
   if (G.stopped) ui.coverWaits();
   else if (started) {
     ui.setTrouble({ title: 'Connection lost', text: 'Trying to get back to the realm. What you see may be out of date, and what you do now is not sent.' });
-    ui.toast('Connection lost. Reconnecting…');
+    ui.toast('Connection lost. Reconnecting…', 3.2, true);
   } else {
     foundButton.hidden = true;
     refusedBox.querySelector('p')!.textContent = 'The server is not answering. Trying again…';
@@ -136,7 +137,7 @@ G.send = (msg: ClientMsg) => {
   // Walking about is not worth a word; anything else was meant to do something.
   if (started && !G.stopped && msg.t !== 'move' && performance.now() - toldAt > 1500) {
     toldAt = performance.now();
-    ui.toast('Not connected, so that was not sent. Try again in a moment.');
+    ui.toast('Not connected, so that was not sent. Try again in a moment.', 4, true);
   }
   return false;
 };
@@ -167,13 +168,14 @@ function onMessage(msg: ServerMsg) {
         ui.setTrouble(null);
         const { again, late } = typed.back(msg.s, performance.now());
         for (const m of again) ws?.send(JSON.stringify(m));
-        for (const text of late) ui.toast(`The connection dropped before this arrived, and it is too late to add it now: ${text}`);
+        for (const text of late) ui.toast(`The connection dropped before this arrived, and it is too late to add it now: ${text}`, 10, true);
       }
       if (first && !started) {
         started = true;
         history.replaceState(null, '', `?room=${msg.s.code}`);
         $('title').hidden = true;
         $('hud').hidden = false;
+        arrange(() => ui.update(G.room!));
         game.start($<HTMLCanvasElement>('game'));
       }
       if (lastPhase && lastPhase !== msg.s.phase && (lastPhase === 'gather' || msg.s.phase === 'gather')) {
@@ -197,8 +199,8 @@ function onMessage(msg: ServerMsg) {
       if (msg.quest) typed.turnedDown(msg.quest);
       if (msg.card) typed.givenBack(msg.card);
       // What did not go through may be quoted, so that one stays long enough to read.
-      if (msg.card) ui.toast(`${msg.msg}${ui.giveBackCard(msg.card)}`, 10);
-      else ui.toast(msg.quest ? `${msg.msg}${ui.giveBack(msg.quest)}` : msg.msg);
+      if (msg.card) ui.toast(`${msg.msg}${ui.giveBackCard(msg.card)}`, 10, true);
+      else ui.toast(msg.quest ? `${msg.msg}${ui.giveBack(msg.quest)}` : msg.msg, msg.quest ? 8 : 4, true);
       break;
     case 'refused':
       onRefused(msg);
@@ -227,7 +229,7 @@ function onMessage(msg: ServerMsg) {
           closed: '',
         }[fx.how]);
       }
-      if (fx.k === 'timeUp') { sfx.timeUp(); ui.toast('The hourglass has run out: time is up!', 6); }
+      if (fx.k === 'timeUp') { sfx.timeUp(); ui.toast('The hourglass has run out: time is up!', 6, true); }
       if (fx.k === 'phase') {
         sfx.phase();
         // The bar and the Proving Grounds open once the gather is over, and shut if the party goes back to it (the arena opens for the adventure: see game.ts).
