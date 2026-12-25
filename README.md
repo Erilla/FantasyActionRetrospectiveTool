@@ -104,6 +104,8 @@ panel; your level and XP stay with you. The class can't change mid-duel.
 
 Controls: WASD or arrow keys (or click/tap) to move, E to open a place or use
 something nearby, SPACE to strike or cheer, 1–4 for emotes, Esc to close a panel.
+After a click, a marker on the ground shows where your hero will stop, with dots along the
+way; a small cross means there is no way there. Only you see them.
 
 ### Things to do around the realm
 
@@ -219,6 +221,11 @@ coin, pledged or been given a quest, dropped a mood stone, earned XP or heard th
 whispers, joining under another name replaces them, and passes on the GM staff if
 they held it. The same browser can be different heroes in different realms.
 This can't stop a determined person with a private window or a second browser.
+
+Only one window plays at a time. Opening the realm in a second tab stops the first,
+which is covered with a message and a **Play here instead** button. What was half
+written there is kept. A stopped window never takes the hero back by itself, and nor
+does one that lost its connection if another has been opened since.
 
 Someone who changes device or clears their browser loses their secret. Once
 their hero has left (one whose connection has gone silent is dropped after some

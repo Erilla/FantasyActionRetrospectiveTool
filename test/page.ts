@@ -6,12 +6,14 @@ export class El {
   hidden = false;
   className = '';
   style = {};
+  dataset: Record<string, string> = {};
   selectionStart = null;
   selectionEnd = null;
   draggable = false;
   classList = { add() {}, remove() {}, toggle() {} };
   heard: Record<string, ((e: object) => void)[]> = {};
   constructor(readonly tag: string) {}
+  get tagName() { return this.tag.toUpperCase(); }
   get children() { return this.kids.filter((k): k is El => typeof k !== 'string'); }
   get options() { return this.querySelectorAll('option'); }
   get textContent(): string { return this.kids.map((k) => typeof k === 'string' ? k : k.textContent).join(''); }
