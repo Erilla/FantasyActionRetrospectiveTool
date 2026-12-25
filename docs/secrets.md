@@ -21,6 +21,21 @@ Everyone in the realm sees each of these happen, except the scarecrow's.
   line breaks. Going straight somewhere never counts, however neatly: the way must be half as long again as it need be.
 - **The full round.** When everyone in the realm (at least three) holds a beer and all of them toast within five
   seconds, the barkeep joins in, and the bar is hung with bunting until the stage ends.
+- **The old code.** Press up, up, down, down, left, right, left, right, B, A and your hero is a chicken for thirty
+  seconds, and can't be one again for thirty more. It is only a look. It can't be done in a duel, and a duel ends it.
+- **Famous names.** Gandalf wears a grey hat (unless he has won the crown), and Arthur brings out the sword at the first
+  pull. Capitals, spaces and punctuation in the name don't matter, and it goes by the name the hero has now.
+- **"It works on my machine".** A monster whose card says so, in any capitals or punctuation, wears a tiny hard hat when
+  it stands in the arena, and so does a pack with such a card in it. The card's words at that moment decide; the name of
+  a pack does not count.
+- **Secret awards.** These join the Tavern Tales when someone has earned them, and are settled with the rest at the Chronicle:
+  - *Pacifist*: was in the realm while a living monster stood in the arena, and never struck one. Pledging a quest
+    against a monster strikes it.
+  - *Afraid of the Dark*: lit six lamps or more, and at least twice as many as anyone else. It takes the place of the
+    Lamplighter, which goes to whoever lit the most when nobody is that far ahead.
+  - *Once and Future Hero*: pulled the sword from the stone.
+  - *Fowl Play*: provoked the duck the most times.
+  - *Head of the Conga*: led the most congas, counted by who was in front as the dance began.
 - **The whispers.** Glitch text, in any box, makes a cultist of whoever typed it, for the rest of the retro.
 
 Nobody sings or dances in the Adventure, where the party is talking, and there are fifteen seconds between songs, and
@@ -29,6 +44,8 @@ A song or a conga waits six seconds for someone whose connection dropped.
 
 ## For whoever looks after the code
 
-The server decides all of it but the scarecrow: see "secrets" in `server/index.ts`. How things move is in
-`client/src/secrets.ts`, who sings and dances is worked out in `server/revels.ts`, and the pictures are in `client/src/sprites.ts`. The tests start the server with `LUCK` (a
-fixed roll from 0, the luckiest, up to 1) and `DUCK_MS` (how long the duck stays ashore, and rests); leave both unset otherwise.
+The server decides all of it but the scarecrow and the hard hat, which every page works out from the cards: see "secrets" in `server/index.ts`. How things move is in
+`client/src/secrets.ts`, with the old code and the words that earn a hard hat. Who sings and dances is worked out in
+`server/revels.ts`, famous names in `server/heroes.ts`, the awards in `client/src/ui.ts`, and the pictures are in
+`client/src/sprites.ts`. The tests start the server with `LUCK` (a fixed roll from 0, the luckiest, up to 1), `DUCK_MS`
+(how long the duck stays ashore, and rests) and `CHICKEN_MS` (the same for a chicken); leave them unset otherwise.

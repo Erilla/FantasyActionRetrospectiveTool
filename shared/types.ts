@@ -33,7 +33,9 @@ export const BEER_TIME = 60_000;
 export type StatKey =
   | 'beers' | 'sips' | 'cheers' | 'monsterDmg' | 'kills' | 'bigHit' | 'dummyDmg' | 'logs' | 'stones' | 'gongs' | 'lamps'
   | 'crops' | 'moods' | 'emotes' | 'treasureCheers' | 'distance' | 'trees' | 'rocks' | 'gems'
-  | 'duelWins' | 'duelLosses' | 'duelDmg';
+  | 'duelWins' | 'duelLosses' | 'duelDmg'
+  /** For the secret awards: whether they were there with a living monster in front, times they set off the duck, pulled the sword, or led a conga. */
+  | 'faced' | 'ducks' | 'swords' | 'congas';
 export type Stats = Record<string, Partial<Record<StatKey, number>>>;
 /** How many lamp posts light the square and its roads. */
 export const LAMP_COUNT = 6;
@@ -142,6 +144,10 @@ export interface PlayerView {
   cultist: boolean;
   /** Pulled the sword from the stone. */
   crown: boolean;
+  /** Looks like a chicken for a while. Nothing else about them changes. */
+  chicken: boolean;
+  /** Is called Gandalf. */
+  greyHat: boolean;
 }
 
 export interface RoomView {
@@ -277,6 +283,8 @@ export type ClientMsg =
   | { t: 'chop'; i: number }
   /** Pull at the sword in the stone. */
   | { t: 'pull' }
+  /** Turn into a chicken for a while. */
+  | { t: 'chicken' }
   /** Drop a mood stone in the well: 1 (stormy) to 5 (sunny). */
   | { t: 'mood'; v: number }
   /** Challenge hero `to` to a duel; answer one with `answer`; strike in a duel; give up a duel. */

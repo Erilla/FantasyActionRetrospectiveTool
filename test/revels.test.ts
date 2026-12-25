@@ -165,6 +165,7 @@ describe('revels', { concurrency: 3 }, () => {
     assert.deepEqual(await dance(heroes, 9500), ids);
     assert.deepEqual([heard(heroes[3], 'conga'), heroes[3].states.some((v) => v.conga.join() === ids.slice(0, 3).join())], [1, true]);
     await gm.sees('the end of it', (v) => !v.conga.length);
+    assert.deepEqual(heroes.map((h) => gm.view.stats[h.name]?.congas), [1, undefined, undefined, undefined], 'whoever led it is remembered');
   });
 
   test('when everyone toasts together the barkeep joins in, and the bunting stays up for the stage', { timeout: 60_000 }, async (t) => {
