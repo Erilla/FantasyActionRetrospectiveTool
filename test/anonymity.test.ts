@@ -32,7 +32,9 @@ test('adding, editing or burning a card changes nothing but the cards', { timeou
   const brynn = await join(t, server, 'HUSH', 'Brynn');
   const cora = await join(t, server, 'HUSH', 'Cora');
   const party = [gm, brynn, cora];
-  for (const hero of party) await hero.sees('the party', (v) => v.players.length === 3);
+  // One who has said they are ready stays so, whatever they then do to their cards.
+  brynn.send({ t: 'ready', yes: true, phase: 'gather' });
+  for (const hero of party) await hero.sees('the party', (v) => v.players.length === 3 && v.players.some((p) => p.ready));
 
   const check = async (what: string, act: () => void, fx: unknown[]) => {
     for (const seen of await witness(brynn, party, act)) {
@@ -96,7 +98,7 @@ test('everyone who added a card gets the same bonus, once, when the gather ends'
   assert.deepEqual(xpOf(gm2), { Aldric: 0, Brynn: CARD_BONUS, Dain: CARD_BONUS });
 
   // The record of who has been paid (and so who wrote something) stays on the server.
-  const known = new Set(['code', 'phase', 'gm', 'gmOnline', 'players', 'cards', 'actions', 'topicOrder', 'topicId', 'away', 'you', 'lamps', 'mood', 'myMood', 'felled', 'stats', 'duel', 'challenge', 'challenging', 'duck', 'sword', 'song', 'conga', 'bunting']);
+  const known = new Set(['code', 'phase', 'gm', 'gmOnline', 'players', 'cards', 'actions', 'topicOrder', 'topicId', 'away', 'you', 'lamps', 'mood', 'myMood', 'felled', 'stats', 'duel', 'challenge', 'challenging', 'duck', 'sword', 'song', 'conga', 'bunting', 'timer']);
   for (const hero of [gm, brynn, dain, gm2, brynn2, dain2]) {
     for (const view of hero.states) assert.deepEqual(Object.keys(view).filter((k) => !known.has(k)), [], 'an unexpected field: check that it gives nobody away, then add it here');
     for (const raw of hero.raw) assert.ok(!raw.includes('bonuses'));

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, PULL_TIME, SPIRIT_TIME, levelOf,
+  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, PULL_TIME, SPIRIT_TIME, TIMER_MAX, levelOf, readyIn,
   type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
@@ -101,6 +101,10 @@ interface RoomData {
   crown: string;
   /** The bar is decked out until the stage ends. */
   bunting: boolean;
+  /** The Game Master's timer: when it runs out by this server's clock, and whether everyone has been told that it has. */
+  timer: { until: number; rung: boolean } | null;
+  /** Heroes who said they are ready for the next stage, here or not. */
+  ready: string[];
 }
 /** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
 interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
@@ -169,7 +173,7 @@ function newRoom(code: string): Room {
   return {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0,
-    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', bunting: false,
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', bunting: false, timer: null, ready: [],
     conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, duel: null, challenges: new Map(),
     duck: null, duckRested: 0, regrowAt: 0, lastGhost: 0,
     song: false, songRested: 0, file: null, conga: [], congaAt: 0, congaRested: 0, lostAt: 0,
@@ -214,6 +218,10 @@ function parseRoom(code: string, json: string): Room {
   room.sword = sword && choppable(sword.i) === 'rock' ? { i: sword.i, out: !!sword.out } : null;
   if (typeof room.crown !== 'string') room.crown = '';
   room.bunting = room.bunting === true;
+  // Realms saved before the timer have neither. One that ran out while the realm was closed is over, but rings for nobody.
+  const until = room.timer?.until;
+  room.timer = Number.isFinite(until) ? { until: until!, rung: until! <= Date.now() } : null;
+  room.ready = Array.isArray(room.ready) ? room.ready.filter((n) => typeof n === 'string') : [];
   // Its forest was all felled, and the server stopped before it grew back (or it is from before it did).
   if (forestGone(room)) regrow(room);
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
@@ -363,7 +371,7 @@ function view(room: Room, conn: Conn): RoomView {
     phase: room.phase,
     gm: room.gm,
     gmOnline: online.some((c) => c.name === room.gm),
-    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name), crown: room.crown === c.name, chicken: !!c.chickenUntil, greyHat: c.famous === 'gandalf' })),
+    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name), crown: room.crown === c.name, chicken: !!c.chickenUntil, greyHat: c.famous === 'gandalf', ready: room.ready.includes(c.name) })),
     cards: room.cards.map((card) => {
       const mine = card.author === conn.name;
       return {
@@ -394,6 +402,7 @@ function view(room: Room, conn: Conn): RoomView {
     challenging: outgoing(room, conn),
     duck: room.duck?.after.id ?? null,
     sword: room.sword,
+    timer: room.timer && { ms: Math.max(0, room.timer.until - Date.now()), up: room.timer.until <= Date.now() },
     song: room.song,
     conga: room.conga,
     bunting: room.bunting,
@@ -426,6 +435,7 @@ function forget(room: Room, name: string, heir: string) {
     // The award for it goes along, if it was won in time to count.
     if (room.stats[name]?.swords) (room.stats[heir] ??= {}).swords = 1;
   }
+  room.ready = room.ready.filter((n) => n !== name);
   delete room.xp[name];
   delete room.stats[name];
   for (const card of room.cards) delete card.votes[name];
@@ -537,6 +547,8 @@ function setPhase(room: Room, phase: Phase) {
   }
   room.phase = phase;
   room.bunting = false;
+  room.timer = null;
+  room.ready = [];
   // The party is there to talk.
   if (phase === 'adventure') { room.song = false; room.file = null; room.conga = []; }
   if (phase === 'adventure') prepareTopic(room);
@@ -981,6 +993,30 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (!isGm || !PHASES.includes(msg.phase)) return;
       setPhase(room, msg.phase);
       break;
+    case 'timer': {
+      if (!isGm) return;
+      if (msg.act === 'cancel') {
+        if (!room.timer) return;
+        room.timer = null;
+        break;
+      }
+      if (!Number.isInteger(msg.secs) || msg.secs < 1 || msg.secs > TIMER_MAX) return;
+      const now = Date.now();
+      let from = now;
+      if (msg.act === 'extend') {
+        if (!room.timer) return;
+        // Once time is up, more of it counts from now.
+        from = Math.max(now, room.timer.until);
+      } else if (msg.act !== 'start') return;
+      room.timer = { until: Math.min(now + TIMER_MAX * 1000, from + msg.secs * 1000), rung: false };
+      break;
+    }
+    case 'ready':
+      // One sent just as the stage changed was about the stage before.
+      if (typeof msg.yes !== 'boolean' || msg.phase !== room.phase || !readyIn(room.phase) || room.ready.includes(conn.name) === msg.yes) return;
+      room.ready = room.ready.filter((n) => n !== conn.name);
+      if (msg.yes) room.ready.push(conn.name);
+      break;
     case 'topic':
       if (!isGm || room.phase !== 'adventure') return;
       room.topicIndex = Math.max(0, Math.min(room.topicOrder.length - 1, room.topicIndex + (msg.d === 1 ? 1 : -1)));
@@ -1297,12 +1333,16 @@ setInterval(() => {
   }
 }, 3000);
 
-// Songs and dances begin and end, chickens are heroes again, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
+// The timer runs out, songs and dances begin and end, chickens are heroes again, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
+    // With nobody here to hear it, the timer runs out in silence.
+    if (!room.conns.size && room.timer && room.timer.until <= now) room.timer.rung = true;
     if (!room.conns.size && !room.regrowAt) { room.song = false; room.file = null; room.conga = []; continue; }
     let changed = revel(room, now);
+    // It only says so: moving on is up to the Game Master.
+    if (room.timer && !room.timer.rung && room.timer.until <= now) { room.timer.rung = true; fxAll(room, { k: 'timeUp' }); changed = true; }
     for (const c of room.conns.values()) if (c.chickenUntil && c.chickenUntil <= now) { unchicken(c); changed = true; }
     if (room.duck && room.duck.until <= now) { duckHome(room); changed = true; }
     if (room.regrowAt && room.regrowAt <= now) { regrow(room); fxAll(room, { k: 'regrow' }); changed = true; }

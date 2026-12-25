@@ -67,6 +67,18 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    beneath it. It opens for everyone on arrival; until then only the Game
    Master can peek at it with **Chronicle**.
 
+Two things help the Game Master keep the retro to time. Neither ever moves the
+party on or stops anyone doing anything:
+
+- **Timer.** In any stage the Game Master can start a countdown of 2, 5 or 10
+  minutes, add more time, or cancel it. Everyone sees the time left, and a notice
+  and a soft chime (if their sound is on) when it runs out. Changing stage clears it.
+- **I'm ready.** In the Gather, Muster and Tribute each hero can press this above
+  the party list when they are done, and press it again to take it back. A tick
+  shows who is ready, and the Game Master sees a count such as "5 of 8 ready", of the
+  heroes who are here. Everyone starts the next stage not ready. It says only what
+  the hero said, and nothing about their cards or coins.
+
 The Chronicle can be copied or downloaded as Markdown. It is written as a plain
 retrospective, without the game's wording: what went well, what went badly and
 what to start doing (each with its points, its grouped cards and any linked
@@ -168,7 +180,7 @@ npm test
 Needs Node.js 22 (the app itself runs on 20). The tests in `test/` start the real server on
 a free port with a temporary save folder, and play through it over WebSocket: one
 full retro, the rules for the bar and duels, who may join, saving and restarting, lost
-connections, what the messages give away about cards, votes and moods, and every kind of
+connections, what the messages give away about cards, votes and moods, the timer and who is ready, and every kind of
 odd, broken or hostile input. They take
 under a minute and leave nothing behind. The clean-shutdown test is skipped on Windows,
 which can't send Node a SIGTERM.

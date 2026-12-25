@@ -73,7 +73,7 @@ let canvas: HTMLCanvasElement;
 let g: CanvasRenderingContext2D;
 let map: HTMLCanvasElement;
 let props: Prop[] = [];
-let topicEl: HTMLElement | null = null;
+let topicEl: HTMLElement | null = null, timerEl: HTMLElement | null = null;
 let scale = 3;
 let camX = 0, camY = 0, ox = 0, oy = 0;
 let zone: Zone | null = null;
@@ -138,6 +138,7 @@ export function start(el: HTMLCanvasElement) {
   props = buildProps();
   map = renderMap(props);
   topicEl = document.getElementById('topic');
+  timerEl = document.getElementById('timer');
   resize();
   addEventListener('resize', resize);
 
@@ -1804,7 +1805,10 @@ function placeTopicCard(topic: CardView | undefined) {
   const x = (BOSS.x - camX) * scale, y = (BOSS.y - topicHeight(topic.kind) - camY) * scale;
   const left = Math.max(w / 2 + 8, Math.min(innerWidth - w / 2 - 8, x));
   // The style sheet lifts the card 12 pixels more, off whatever it points at.
-  const top = Math.max(h + 20, Math.min(innerHeight - 8, y));
+  // On a narrow screen it would lie over the Game Master's timer, so there it stays below it.
+  const clock = timerEl?.hidden === false ? timerEl.getBoundingClientRect() : null;
+  const above = clock && clock.left < left + w / 2 ? clock.bottom : 0;
+  const top = Math.max(above + h + 20, Math.min(innerHeight - 8, y));
   topicEl.style.left = `${Math.round(left)}px`;
   topicEl.style.top = `${Math.round(top)}px`;
   topicEl.classList.toggle('adrift', Math.abs(left - x) > 4 || Math.abs(top - y) > 4);

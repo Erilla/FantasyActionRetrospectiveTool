@@ -206,6 +206,7 @@ function onMessage(msg: ServerMsg) {
           closed: '',
         }[fx.how]);
       }
+      if (fx.k === 'timeUp') { sfx.timeUp(); ui.toast('The hourglass has run out: time is up!', 6); }
       if (fx.k === 'phase') {
         sfx.phase();
         // The bar and the Proving Grounds open once the gather is over, and shut if the party goes back to it (the arena opens for the adventure: see game.ts).

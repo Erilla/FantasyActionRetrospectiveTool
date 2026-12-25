@@ -1,6 +1,6 @@
 import {
-  ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
-  type ActionView, type CardKind, type CardView, type Coin, type HeroClass, type Phase, type Pledge, type Returned, type RoomView, type StatKey,
+  ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, readyCount, readyIn, xpForLevel,
+  type ActionView, type CardKind, type CardView, type ClientMsg, type Coin, type HeroClass, type Phase, type Pledge, type Returned, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
 import { clean, fit, size } from '../../shared/text';
@@ -768,6 +768,16 @@ function keepingFocus(draw: () => void) {
   if (!had.isConnected) alike(what)[n]?.focus({ preventScroll: true });
 }
 
+/** Says you are ready for the next stage, or takes it back. It is there even while the party list is folded away. */
+function readyButton(room: RoomView) {
+  const ready = !!room.players.find((p) => p.id === room.you.id)?.ready;
+  return h('button', {
+    class: `ready-btn ${ready ? 'primary' : ''}`, 'data-key': 'ready', 'aria-pressed': String(ready),
+    title: ready ? 'You said you are ready for the next stage. Click to take it back.' : 'Tell the party you are done with this stage. You can take it back, and nothing moves on by itself.',
+    onclick: steady(() => G.send({ t: 'ready', yes: !ready, phase: room.phase })),
+  }, ready ? 'Ready! (undo)' : "I'm ready");
+}
+
 const renderParty = (room: RoomView) => keepingFocus(() => drawParty(room));
 function drawParty(room: RoomView) {
   const scrolled = [...document.querySelectorAll('.party')].map((el) => [el.className, el.scrollTop] as const);
@@ -782,10 +792,12 @@ function drawParty(room: RoomView) {
     h('div', { class: 'row between party-head' },
       h('span', { class: 'pix' }, `Party: ${room.players.length}${room.away.length ? `, ${room.away.length} away` : ''}`),
       h('button', { class: 'mini tiny', 'aria-expanded': String(!folded), title: folded ? 'Show the party list' : 'Fold the party list away', onclick: () => { local.set('rq.party', folded ? '1' : '0'); renderParty(G.room!); } }, folded ? 'Show' : 'Hide')),
+    readyIn(room.phase) ? readyButton(room) : '',
     // The buttons beside a hero show while the mouse is over them, or a key has reached them.
     folded ? '' : h('ul', { class: 'party' }, ...room.players.map((p) =>
       h('li', { class: `${p.id === room.you.id ? 'me' : ''} ${asking === `gm ${p.id}` ? 'asking' : ''}` },
         h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.cultist ? h('span', { class: 'whispered' }, p.name) : p.name, p.name === room.gm && h('small', {}, ' (GM)')),
+        p.ready && h('span', { class: 'ready', role: 'img', 'aria-label': 'Ready', title: `${p.name} is ready for the next stage` }, '✓'),
         classBadge(p.cultist ? 'cultist' : p.cls),
         p.id !== room.you.id && h('span', { class: 'acts' },
           isGm && askButton(`gm ${p.id}`, 'Make GM', `Hand the Game Master's staff to ${p.name}`, () => G.send({ t: 'giveGm', to: p.id })),
@@ -950,8 +962,8 @@ function renderGm(room: RoomView) {
     // Green is the way on: through the topics first, then to the Chronicle.
     at < PHASES.length - 1 && h('button', { class: topics && i < last ? '' : 'primary', title: `Take the whole party on to the ${PHASE[PHASES[at + 1]].name}`, onclick: steady(() => G.send({ t: 'phase', phase: PHASES[at + 1] })) }, `${PHASE[PHASES[at + 1]].name} >`),
   ];
-  el.classList.toggle('rows', topics);
-  if (!topics) { el.replaceChildren(label('Game Master'), ...stage.filter((k) => k !== false)); return; }
+  const stages = h('div', { class: 'row' }, label('Stage'), ...stage, readyIn(room.phase) && readyTally(room));
+  if (!topics) { el.replaceChildren(stages, timerRow(room, label('Timer'))); return; }
   // Moving between topics and moving the whole party to another stage are kept apart.
   const foe = room.cards.find((c) => c.id === room.topicId && c.kind === 'monster' && !c.slain);
   el.replaceChildren(
@@ -960,7 +972,22 @@ function renderGm(room: RoomView) {
       // Always there, so that the buttons beside it never move under the mouse.
       h('button', { title: foe ? 'Slay this monster at once, to move on' : 'There is no monster to slay', disabled: !foe, onclick: steady(() => { if (foe) G.send({ t: 'slay', id: foe.id }); }) }, 'Slay'),
       h('button', { class: 'primary', title: 'On to the next topic', disabled: i >= last, onclick: steady(() => G.send({ t: 'topic', d: 1 })) }, 'Next >')),
-    h('div', { class: 'row' }, label('Stage'), ...stage.filter((k) => k !== false)));
+    stages, timerRow(room, label('Timer')));
+}
+
+/** How many of the heroes who are here have said they are ready. */
+function readyTally(room: RoomView) {
+  const { ready, of } = readyCount(room);
+  return h('span', { class: `tag tally ${ready === of ? 'good' : ''}`, title: 'Heroes here who say they are done with this stage. You choose when to move on.' }, `${ready} of ${of} ready`);
+}
+
+/** The Game Master's timer: how long to set it for, or while there is one, more time or an end to it. */
+function timerRow(room: RoomView, label: HTMLElement) {
+  const act = (text: string, title: string, msg: ClientMsg) => h('button', { 'data-key': `timer ${text}`, title, onclick: steady(() => G.send(msg)) }, text);
+  return h('div', { class: 'row' }, label, ...(room.timer ? [
+    ...[1, 5].map((m) => act(`+${m} min`, `Give the party ${m} more minute${m === 1 ? '' : 's'}`, { t: 'timer', act: 'extend', secs: m * 60 })),
+    act(room.timer.up ? 'Clear' : 'Cancel', room.timer.up ? 'Put the timer away' : 'Stop the timer and put it away', { t: 'timer', act: 'cancel' }),
+  ] : [2, 5, 10].map((m) => act(`${m} min`, `Start a ${m}-minute timer that everyone can see. It never changes the stage by itself.`, { t: 'timer', act: 'start', secs: m * 60 }))));
 }
 
 // ---------- duels ----------
@@ -970,6 +997,7 @@ let viewAt = 0;
 let duelKey = '', challengeKey = '';
 let duelDyn: { hp: HTMLElement[]; nums: HTMLElement[]; clock: HTMLElement } | null = null;
 let challengeClock: HTMLElement | null = null;
+let timerClock: HTMLElement | null = null;
 /** Whether the "leave the ring?" question is up. */
 let leaving = false;
 /** Whether your hero is close enough to the ring to watch: onlookers further off get a one-line notice. */
@@ -977,6 +1005,19 @@ let nearRing = false;
 export function setNearRing(near: boolean) { nearRing = near; if (G.room) renderDuel(G.room); }
 const secsLeft = (ms: number) => Math.max(0, Math.ceil((ms - (performance.now() - viewAt)) / 1000));
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+/** The Game Master's timer, for everyone, until it is cancelled or the stage changes. */
+function renderTimer(room: RoomView) {
+  const el = $('timer'), { timer } = room;
+  el.hidden = !timer;
+  if (!timer) { timerClock = null; return; }
+  timerClock = h('b', { class: 'pix' });
+  el.classList.toggle('up', timer.up);
+  el.replaceChildren(...(timer.up
+    ? [h('b', { class: 'pix' }, "Time's up!"), h('div', { class: 'dim' }, 'The Game Master decides when to move on.')]
+    : [h('div', { class: 'row between' }, h('span', { class: 'pix' }, 'Time left'), timerClock)]));
+  tickClocks();
+}
 
 /** The bout in the Proving Grounds: a scoreboard for the duellists and anyone near the ring, a one-line notice for the rest. */
 function renderDuel(room: RoomView) {
@@ -998,7 +1039,7 @@ function renderDuel(room: RoomView) {
         h('div', { class: 'dim' }, 'Duelling south of the farm'));
       duelDyn = { hp: [], nums: [], clock };
     }
-    tickDuel();
+    tickClocks();
     return;
   }
   if (key !== duelKey || !duelDyn) {
@@ -1015,7 +1056,7 @@ function renderDuel(room: RoomView) {
     duelDyn = { hp: [a.hp, b.hp], nums: [a.num, b.num], clock };
   }
   d.hp.forEach((v, i) => { if (!duelDyn!.hp[i]) return; duelDyn!.hp[i].style.width = `${Math.round((v / DUEL_HP) * 100)}%`; duelDyn!.nums[i].textContent = `${v} / ${DUEL_HP}`; });
-  tickDuel();
+  tickClocks();
 }
 
 /** A challenge to answer, in a dialog mid-screen (buttons, or Y / N); yours waiting for an answer, up top. */
@@ -1052,7 +1093,7 @@ function renderChallenge(room: RoomView) {
           h('button', { class: 'primary', onclick: () => { leaving = false; renderChallenge(G.room!); } }, 'Stay and fight')));
     }
   }
-  tickDuel();
+  tickClocks();
 }
 
 /** A duellist leaned on the fence: ask whether they mean to give up. */
@@ -1063,9 +1104,10 @@ export function askLeave() {
   (document.querySelector('#ask button.primary') as HTMLElement | null)?.focus();
 }
 
-function tickDuel() {
+function tickClocks() {
   const room = G.room;
   if (!room) return;
+  if (timerClock && room.timer) timerClock.textContent = mmss(secsLeft(room.timer.ms));
   if (duelDyn && room.duel) duelDyn.clock.textContent = mmss(secsLeft(room.duel.ms));
   const c = room.challenge ?? room.challenging;
   if (challengeClock && c) challengeClock.textContent = `${secsLeft(c.ms)}s`;
@@ -1091,6 +1133,7 @@ export function update(room: RoomView) {
   keepingFocus(() => draw(room));
 }
 function draw(room: RoomView) {
+  renderTimer(room);
   renderDuel(room);
   renderChallenge(room);
   setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
@@ -1117,5 +1160,5 @@ export function init() {
   for (const e of ['pointerup', 'pointercancel', 'contextmenu', 'blur']) addEventListener(e, () => letGo('press'));
   // A drag ends the press it began with; Safari says nothing else about it.
   for (const e of ['dragend', 'blur']) addEventListener(e, () => { holding.press = false; letGo('drag'); });
-  setInterval(tickDuel, 250);
+  setInterval(tickClocks, 250);
 }
