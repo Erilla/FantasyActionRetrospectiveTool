@@ -132,6 +132,18 @@ test('heroes who tie for an award share it', () => {
   }
 });
 
+test('secret awards appear only for those who earned them, and none is a second prize for the same thing', () => {
+  const told = (stats: RoomView['stats']) => chronicle(room({ stats })).split('\n').filter((l) => l.startsWith('- **'));
+  assert.deepEqual(told({ Ada: { faced: 1, monsterDmg: 3 }, Bo: { faced: 1 }, Cy: {} }), ['- **Monster Slayer:** Ada, 3 damage', '- **Pacifist:** Bo, faced the monsters and never struck one']);
+  assert.deepEqual(told({ Ada: { swords: 1, ducks: 2 }, Bo: { ducks: 1, congas: 1 } }),
+    ['- **Once and Future Hero:** Ada, pulled the sword from the stone', '- **Fowl Play:** Ada, 2 ducks provoked', '- **Head of the Conga:** Bo, 1 conga led']);
+  // Lighting far more lamps than anyone else is told in place of the Lamplighter, not beside it.
+  assert.deepEqual(told({ Ada: { lamps: 12 }, Bo: { lamps: 6 } }), ['- **Afraid of the Dark:** Ada, 12 lamps lit']);
+  assert.deepEqual(told({ Ada: { lamps: 12 }, Bo: { lamps: 7 } }), ['- **Lamplighter:** Ada, 12 lamps lit']);
+  assert.deepEqual(told({ Ada: { lamps: 5 } }), ['- **Lamplighter:** Ada, 5 lamps lit']);
+  assert.deepEqual(told({ Ada: { lamps: 9 }, Bo: { lamps: 9 } }), ['- **Lamplighter:** Ada and Bo, 9 lamps lit each']);
+});
+
 test('a hero sent to a spot gets there, however slowly the page draws', () => {
   // From the square to the Treasure Trove. The game never counts a frame as longer than a twentieth of a second.
   for (const fps of [20, 25, 30, 45, 60, 144, 240]) {

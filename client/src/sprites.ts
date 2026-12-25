@@ -316,13 +316,60 @@ const partyHatSprite = (tint: number) => sprite(`partyhat|${tint}`, 7, 8, (g) =>
 /** A paper hat, for the `i`-th hero of a conga, on a head drawn by `drawHero` at (x, y). */
 export const drawPartyHat = (g: Ctx, x: number, y: number, dir: number, i: number) => blit(g, partyHatSprite(i % 4), Math.round(x) + (dir === 1 ? -0.5 : 0.5), Math.round(y) - 20);
 
+/** The grey hat of a wizard everyone has heard of. */
+const greyHatSprite = () => sprite('greyhat', 14, 11, (g) => {
+  const r = rect(g), [hat, dark, light] = ['#8d919c', '#666a76', '#b4b8c2'];
+  r(hat, 0, 9, 14, 2); r(dark, 1, 10, 12, 1);
+  r(hat, 3, 6, 8, 3); r(hat, 4, 4, 7, 2); r(hat, 6, 2, 5, 2); r(hat, 8, 1, 4, 1); r(hat, 10, 0, 3, 1);
+  r(light, 4, 5, 1, 3); r(light, 6, 3, 1, 2); r(dark, 3, 8, 8, 1); r(dark, 9, 4, 1, 3);
+});
+/** That hat, on a head drawn by `drawHero` at (x, y). */
+const drawGreyHat = (g: Ctx, x: number, y: number, dir: number) => blit(g, greyHatSprite(), Math.round(x) + (dir === 1 ? -0.5 : 0.5), Math.round(y) - 18);
+
+function paintChicken(g: Ctx, dir: number, frame: number, flap: boolean) {
+  const r = rect(g), [white, shade, red, beak] = ['#fbf6ea', '#d8cdb8', '#e0453a', '#f09a30'];
+  const step = frame === 1 ? 1 : frame === 3 ? -1 : 0;
+  if (dir === 1) {
+    r(beak, 6 + step, 12, 1, 3); r(beak, 5 + step, 14, 2, 1); r(beak, 9 - step, 12, 1, 3); r(beak, 8 - step, 14, 2, 1);
+    r(white, 4, 7, 9, 5); r(white, 5, 12, 7, 1); r(white, 11, 4, 3, 5); r(shade, 13, 3, 1, 4); r(shade, 5, 11, 8, 1);
+    r(white, 2, 2, 4, 7); r(red, 2, 0, 1, 2); r(red, 4, 0, 1, 2); r(red, 2, 1, 4, 1);
+    r(beak, 0, 4, 2, 2); r(red, 2, 6, 1, 2); r(INK, 3, 4, 1, 1);
+    if (flap) { r(shade, 7, 3, 5, 2); r(shade, 8, 5, 4, 3); } else { r(shade, 7, 8, 4, 2); r(shade, 8, 10, 2, 1); }
+    return;
+  }
+  r(beak, 5, 12, 1, step > 0 ? 2 : 3); r(beak, 9, 12, 1, step < 0 ? 2 : 3);
+  r(white, 3, 6, 9, 6); r(white, 4, 12, 7, 1); r(white, 5, 2, 5, 5); r(shade, 4, 12, 7, 1);
+  if (flap) { r(shade, 0, 5, 3, 3); r(shade, 12, 5, 3, 3); } else { r(shade, 2, 7, 2, 4); r(shade, 11, 7, 2, 4); }
+  r(red, 5, 1, 5, 1); r(red, 5, 0, 1, 1); r(red, 7, 0, 1, 1); r(red, 9, 0, 1, 1);
+  if (dir === 0) { r(INK, 5, 4, 1, 1); r(INK, 9, 4, 1, 1); r(beak, 6, 4, 3, 2); r(red, 7, 6, 1, 2); } else { r(shade, 6, 8, 3, 3); r(shade, 7, 7, 1, 5); }
+}
+const chickenSprite = (dir: number, frame: number, flap: boolean): HTMLCanvasElement => {
+  const key = `chicken|${dir}|${frame}|${flap}`;
+  if (dir !== 2) return sprite(key, 15, 15, (g) => paintChicken(g, dir, frame, flap));
+  let c = cache.get(key);
+  if (!c) {
+    const src = chickenSprite(1, frame, flap), [flip, fg] = mk(src.width, src.height);
+    fg.translate(src.width, 0); fg.scale(-1, 1); fg.drawImage(src, 0, 0);
+    cache.set(key, c = flip);
+  }
+  return c;
+};
+/** Draws a hero who is a chicken for now, like `drawHero`. A crown stays on through it all. */
+export function drawChicken(g: Ctx, x: number, y: number, dir: number, moving: boolean, t: number, atk: boolean, crown: boolean) {
+  const frame = moving ? Math.floor(t * 10) % 4 : 0;
+  shadow(g, x, y, 5);
+  blit(g, chickenSprite(dir, frame, atk), x, y);
+  if (crown) blit(g, crownSprite(), Math.round(x) + (dir === 1 ? -3.5 : dir === 2 ? 3.5 : 0.5), Math.round(y) - 13);
+}
+
 /** Draws a hero with their feet centred on (x, y). dir: 0 down, 1 left, 2 right, 3 up. */
-export function drawHero(g: Ctx, x: number, y: number, cls: HeroClass, dir: number, moving: boolean, t: number, atk: boolean, seed: number, cultist = false, crown = false) {
+export function drawHero(g: Ctx, x: number, y: number, cls: HeroClass, dir: number, moving: boolean, t: number, atk: boolean, seed: number, cultist = false, crown = false, greyHat = false) {
   const frame = moving ? Math.floor(t * 8) % 4 : 0;
   shadow(g, x, y, 6);
   g.drawImage(heroSprite(cls, dir, frame, atk, seed, cultist), Math.round(x) - 11, Math.round(y) - 27);
   // it bobs with the head as they walk
   if (crown) blit(g, crownSprite(), Math.round(x) + (dir === 1 ? -0.5 : 0.5), Math.round(y) - 20 + (frame % 2));
+  else if (greyHat) drawGreyHat(g, x, y + (frame % 2), dir);
 }
 
 // ---------- monsters, chests, scrolls ----------
@@ -401,6 +448,18 @@ export function drawMonster(g: Ctx, id: string, x: number, y: number, size = 1.5
     look === 'shadow' ? '#30253a' : look === 'flash' ? '#ffffff' : undefined);
   shadow(g, x, y, size * 6);
   blit(g, img, x, y);
+}
+
+/** Where the top of each kind of monster's head is, in its 16-unit box. */
+const CROWNS = [4.6, 6, 2.6, 3.9, 2.9];
+/** A tiny hard hat, on a monster drawn by `drawMonster` at (x, y). */
+export function drawHardHat(g: Ctx, id: string, x: number, y: number, size: number) {
+  const img = sprite(`hardhat|${size}`, Math.round(8 * size), Math.round(3.6 * size), (c) => {
+    const { R, D } = unit(c, size);
+    D(4, 2.8, 3, 2.7, '#ffc62a'); R(0.3, 2.6, 7.4, 1, '#ffc62a'); R(0.3, 3.2, 7.4, 0.4, '#d08a10');
+    R(3.5, 0.1, 1, 2.6, '#ffe58a'); R(1.9, 1.2, 0.5, 1.3, '#d08a10'); R(5.6, 1.2, 0.5, 1.3, '#d08a10');
+  });
+  blit(g, img, x, y - Math.round((16 - CROWNS[hash(id) % 5]) * size));
 }
 
 export function drawChest(g: Ctx, x: number, y: number, open: boolean, size = 1) {

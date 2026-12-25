@@ -1,5 +1,5 @@
 import {
-  ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
+  ATTACK_NAME, CLASSES, CLOSED, COINS, DUEL_HP, COIN_LIMIT, COIN_VALUE, GROUP_NAME, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, closedIn, levelOf, xpForLevel,
   type ActionView, type CardKind, type CardView, type Coin, type HeroClass, type Phase, type Pledge, type Returned, type RoomView, type StatKey,
 } from '../../shared/types';
 import { FELL_HITS } from '../../shared/map';
@@ -623,6 +623,17 @@ const AWARDS: { key: StatKey; title: string; unit: (n: number) => string }[] = [
   { key: 'emotes', title: 'Chatterbox', unit: (n) => `${n} emote${n === 1 ? '' : 's'}` },
   { key: 'distance', title: 'Wanderer', unit: (n) => metres(n) },
 ];
+/** Awards for the village's secrets (docs/secrets.md). Their numbers stay out of the table, or it would give them away. */
+const SECRET_AWARDS: typeof AWARDS = [
+  { key: 'swords', title: 'Once and Future Hero', unit: (n) => (n ? 'pulled the sword from the stone' : '') },
+  { key: 'ducks', title: 'Fowl Play', unit: (n) => `${n} duck${n === 1 ? '' : 's'} provoked` },
+  { key: 'congas', title: 'Head of the Conga', unit: (n) => `${n} conga${n === 1 ? '' : 's'} led` },
+];
+/** Whether whoever lit the most lamps is well ahead: as many as there are, and twice what anyone else did. */
+function afraidOfTheDark(room: RoomView) {
+  const [most = 0, next = 0] = Object.values(room.stats).map((s) => s.lamps ?? 0).sort((a, b) => b - a);
+  return most >= LAMP_COUNT && most >= next * 2;
+}
 /** A tile of the map is a metre. */
 const metres = (px: number) => (px >= 16_000 ? `${(px / 16_000).toFixed(1)} km` : `${Math.round(px / 16)} m`);
 
@@ -632,13 +643,19 @@ const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).jo
 /** Who has the highest number for each award. Heroes whose numbers read the same share it. */
 export function awards(room: RoomView) {
   const heroes = Object.keys(room.stats).sort();
-  return AWARDS.flatMap((a) => {
+  const won = [...AWARDS, ...SECRET_AWARDS].flatMap((a) => {
     const n = Math.max(0, ...heroes.map((h) => room.stats[h][a.key] ?? 0));
     if (n <= 0 || (a.key === 'distance' && n < 16)) return [];
     const text = a.unit(Math.round(n));
     const who = heroes.filter((h) => a.unit(Math.round(room.stats[h][a.key] ?? 0)) === text);
-    return [{ title: a.title, who, text: who.length > 1 ? `${text} each` : text }];
+    // One prize for lamps is enough.
+    const title = a.key === 'lamps' && afraidOfTheDark(room) ? 'Afraid of the Dark' : a.title;
+    return [{ title, who, text: who.length > 1 ? `${text} each` : text }];
   });
+  // Realms from before anyone noted who faced a monster have no pacifists.
+  const peaceful = heroes.filter((h) => room.stats[h].faced && !room.stats[h].monsterDmg);
+  if (peaceful.length) won.push({ title: 'Pacifist', who: peaceful, text: 'faced the monsters and never struck one' });
+  return won;
 }
 
 /** Today as YYYY-MM-DD on this device's own clock. `toISOString` would give the day in UTC. */

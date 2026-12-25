@@ -10,7 +10,7 @@ import {
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
-import { admit, hashToken, type HeroKey } from './heroes.ts';
+import { admit, fameOf, hashToken, type Famous, type HeroKey } from './heroes.ts';
 import { ADDRESS_LIMITS, CONN_LIMITS, MAX_CONNS_PER_ADDRESS, addressOf, allowance, allowances, anyLeft, forgetAddresses, type Address, type Allowance, type Allowances } from './limits.ts';
 import { PARTY, byFire, march, roundFire, tread, type File, type Walker } from './revels.ts';
 import { webServer } from './web.ts';
@@ -29,6 +29,8 @@ const EMPTY_REALM_MS = Number(process.env.EMPTY_REALM_MS ?? 5 * 60_000);
 /** How many stones one hero skips before the duck has had enough, how long it follows them, and how long it then rests. */
 const DUCK_STONES = 10;
 const DUCK_MS = Number(process.env.DUCK_MS ?? 60_000);
+/** How long a hero is a chicken, and must then wait before being one again. */
+const CHICKEN_MS = Number(process.env.CHICKEN_MS ?? 30_000);
 /** The least time between two ghosts. */
 const GHOST_REST = 90_000;
 /** How long the party stands still round the fire before it sings, and how long before it can sing or dance again. */
@@ -132,6 +134,10 @@ interface Conn {
   lastChallenge: number; lastDuelHit: number; lastPull: number;
   /** Its trail and how far it has walked; when it joined, and last took a step (0 for never). */
   steps: Walker; joinedAt: number; movedAt: number;
+  /** Until when it is a chicken (0 if it isn't), and when it may next be one. */
+  chickenUntil: number; chickenRested: number;
+  /** The old tale its name is from. Worked out as it joins, so it comes and goes with the name. */
+  famous: Famous | null;
   /** Stones skipped at the pond since the duck was last ashore. */
   skipped: number;
   /** Times in a row it has been asked whether it is still there without a word back. */
@@ -357,7 +363,7 @@ function view(room: Room, conn: Conn): RoomView {
     phase: room.phase,
     gm: room.gm,
     gmOnline: online.some((c) => c.name === room.gm),
-    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name), crown: room.crown === c.name })),
+    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name), crown: room.crown === c.name, chicken: !!c.chickenUntil, greyHat: c.famous === 'gandalf' })),
     cards: room.cards.map((card) => {
       const mine = card.author === conn.name;
       return {
@@ -415,7 +421,11 @@ const leftTrace = (room: Room, name: string) =>
 /** Removes every mention of a hero who has left no trace (see `leftTrace`). `heir` gets the staff and the crown, if they had them. */
 function forget(room: Room, name: string, heir: string) {
   if (room.gm === name) room.gm = heir;
-  if (room.crown === name) room.crown = heir;
+  if (room.crown === name) {
+    room.crown = heir;
+    // The award for it goes along, if it was won in time to count.
+    if (room.stats[name]?.swords) (room.stats[heir] ??= {}).swords = 1;
+  }
   delete room.xp[name];
   delete room.stats[name];
   for (const card of room.cards) delete card.votes[name];
@@ -483,6 +493,12 @@ function payOnce(room: Room, bonus: 'card' | 'tribute', names: string[], amount:
 
 const topicCard = (room: Room) => room.cards.find((c) => c.id === room.topicOrder[room.topicIndex]);
 
+/** Notes that these heroes were there with a living monster in front, whatever they then do about it. */
+function faceMonster(room: Room, heroes: Iterable<Conn>) {
+  const card = topicCard(room);
+  if (room.phase === 'adventure' && card?.kind === 'monster' && !card.slain) for (const c of heroes) best(room, c.name, 'faced', 1);
+}
+
 function prepareTopic(room: Room) {
   const card = topicCard(room);
   if (card?.kind === 'monster' && card.maxHp === undefined) {
@@ -491,6 +507,7 @@ function prepareTopic(room: Room) {
     card.maxHp = Math.round((40 + scoreOf(card) * 8) * (1 + (size - 1) / 2));
     card.hp = card.slain ? 0 : card.maxHp;
   }
+  faceMonster(room, room.conns.values());
 }
 
 function slay(room: Room, card: Card) {
@@ -605,6 +622,8 @@ function startDuel(room: Room, a: Conn, b: Conn) {
   place(a, RING_START[0]);
   place(b, RING_START[1]);
   a.lastDuelHit = b.lastDuelHit = 0;
+  // The ring is for heroes.
+  for (const c of [a, b]) if (c.chickenUntil) unchicken(c);
   fxAll(room, { k: 'duelStart', a: a.id, b: b.id, names: [a.name, b.name] });
 }
 
@@ -687,6 +706,12 @@ function duelHit(room: Room, conn: Conn) {
 
 // ---------- secrets (see docs/secrets.md) ----------
 
+/** A hero is themself again, and stays so for a while. */
+function unchicken(conn: Conn) {
+  conn.chickenUntil = 0;
+  conn.chickenRested = Date.now() + CHICKEN_MS;
+}
+
 function duckHome(room: Room) {
   room.duck = null;
   room.duckRested = Date.now() + DUCK_MS;
@@ -697,6 +722,7 @@ function skipped(room: Room, conn: Conn) {
   if (room.duck || Date.now() < room.duckRested || Math.hypot(conn.x - POND.x, conn.y - POND.y) > 80 || ++conn.skipped < DUCK_STONES) return false;
   for (const c of room.conns.values()) c.skipped = 0;
   room.duck = { after: conn, until: Date.now() + DUCK_MS };
+  bump(room, conn.name, 'ducks');
   return true;
 }
 
@@ -725,7 +751,10 @@ function revel(room: Room, now: number) {
   room.file = now < room.congaRested ? null : march(room.file, [...room.conns.values()].filter((c) => !inDuel(room, c)).map((c) => c.steps), now, room.lostAt);
   const dancing = !!room.file?.dancing;
   if (danced && !dancing) { room.file = null; room.congaRested = now + REVEL_REST; }
-  if (dancing && !danced) fxAll(room, { k: 'conga' });
+  if (dancing && !danced) {
+    fxAll(room, { k: 'conga' });
+    bump(room, room.conns.get(room.file!.ids[0])?.name ?? '', 'congas');
+  }
   const line = dancing ? room.file!.ids : [];
   // Who is in it can change with every step, and telling everyone costs something: once a second is enough.
   if (line.join() !== room.conga.join() && (danced !== dancing || now - room.congaAt > 1000)) { room.conga = line; room.congaAt = now; news = true; }
@@ -746,8 +775,9 @@ function pull(room: Room, conn: Conn) {
   if (!sword || sword.out || now - conn.lastPull < PULL_TIME) return false;
   if (Math.hypot(conn.x - ((sword.i % MW) * T + 8), conn.y - (Math.floor(sword.i / MW) * T + 8)) > 32) return false;
   conn.lastPull = now;
-  const ok = luck() < PULL_LUCK;
-  if (ok) { sword.out = true; room.crown = conn.name; }
+  // The sword knows its own.
+  const ok = conn.famous === 'arthur' || luck() < PULL_LUCK;
+  if (ok) { sword.out = true; room.crown = conn.name; bump(room, conn.name, 'swords'); }
   fxAll(room, { k: 'pull', by: conn.id, ok });
   return ok;
 }
@@ -837,9 +867,12 @@ function handle(conn: Conn, msg: ClientMsg) {
     conn.joinedAt = Date.now();
     conn.movedAt = 0;
     conn.placed = false;
+    conn.famous = fameOf(name, heroes.find((h) => h.name === name)?.glitch || isGlitch(name));
+    conn.chickenUntil = 0;
     room.conns.set(conn.id, conn);
     if (!room.gm) room.gm = name;
     room.xp[name] ??= 0;
+    faceMonster(room, [conn]);
     if (found === 'missing') {
       // Others can join from this moment, and saving without the usual delay means a crash can't lose the realm.
       rooms.set(code, room);
@@ -1157,6 +1190,10 @@ function handle(conn: Conn, msg: ClientMsg) {
       break;
     }
     case 'pull': if (!pull(room, conn)) return; break;
+    case 'chicken':
+      if (conn.chickenUntil || Date.now() < conn.chickenRested || inDuel(room, conn)) return;
+      conn.chickenUntil = Date.now() + CHICKEN_MS;
+      break;
     case 'challenge': challenge(room, conn, Number(msg.to)); break;
     case 'answer': answer(room, conn, !!msg.yes); break;
     case 'duelHit': if (!duelHit(room, conn)) return; break;
@@ -1215,7 +1252,7 @@ wss.on('connection', (ws, req) => {
   const address = addressOf(req);
   address.conns += 1;
   const id = nextConn++;
-  const conn: Conn = { id, ws, name: '', browser: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastPull: 0, skipped: 0, joinedAt: 0, movedAt: 0, steps: { id, x: 384, y: 360, moving: false, trail: [], trod: 0 }, lastWarned: 0, snubs: new Map(), silent: 0,
+  const conn: Conn = { id, ws, name: '', browser: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastPull: 0, skipped: 0, joinedAt: 0, movedAt: 0, chickenUntil: 0, chickenRested: 0, famous: null, steps: { id, x: 384, y: 360, moving: false, trail: [], trod: 0 }, lastWarned: 0, snubs: new Map(), silent: 0,
     allowance: { all: allowance(LIMITS.all), heavy: allowance(LIMITS.heavy) }, entries: allowances(CONN_LIMITS), address };
   open.add(conn);
   ws.on('pong', () => { conn.silent = 0; });
@@ -1260,12 +1297,13 @@ setInterval(() => {
   }
 }, 3000);
 
-// Songs and dances begin and end, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
+// Songs and dances begin and end, chickens are heroes again, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
     if (!room.conns.size && !room.regrowAt) { room.song = false; room.file = null; room.conga = []; continue; }
     let changed = revel(room, now);
+    for (const c of room.conns.values()) if (c.chickenUntil && c.chickenUntil <= now) { unchicken(c); changed = true; }
     if (room.duck && room.duck.until <= now) { duckHome(room); changed = true; }
     if (room.regrowAt && room.regrowAt <= now) { regrow(room); fxAll(room, { k: 'regrow' }); changed = true; }
     for (const [from, c] of room.challenges) {

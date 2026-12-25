@@ -109,6 +109,7 @@ export const sfx = {
   splash: play(() => { hiss(0.12, 0.35, 0.1, 1400); tone(600, 0.1, 0.12, 'sine', 0.05, 180); }),
   aglow: play(() => { for (let i = 0; i < 9; i++) { hiss(i * 0.28, 0.5, 0.08, 700); tone(1200 + Math.random() * 800, i * 0.28 + 0.05, 0.3, 'triangle', 0.025, 300); } }),
   quack: ambient(() => { tone(420, 0, 0.09, 'sawtooth', 0.04, 300); tone(400, 0.13, 0.11, 'sawtooth', 0.04, 260); }),
+  cluck: ambient(() => { for (const [at, f] of [[0, 700], [0.13, 660], [0.26, 940]]) tone(f, at, 0.09, 'triangle', 0.05, f * 0.7); }),
   puff: ambient(() => hiss(0, 0.18, 0.04, 2200, 'bandpass')),
   /** Two bars of a conga drum; the whole party's tankards coming together. */
   conga: play(() => { for (const [i, hit] of [1, 0, 1, 0, 1, 0, 2, 0].entries()) if (hit) { tone(hit === 2 ? 300 : 190, i * 0.19, 0.14, 'triangle', hit === 2 ? 0.09 : 0.07, hit === 2 ? 210 : 120); hiss(i * 0.19 + 0.095, 0.04, 0.025, 5000, 'highpass'); } }),

@@ -1,12 +1,12 @@
-import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase } from '../../shared/types';
+import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase, type RoomView } from '../../shared/types';
 import { characters } from '../../shared/text';
 import { firstToChoose, spread, type Shift } from './labels';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
-import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
-import { gaze, pondDuck, stepDuck } from './secrets';
+import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
+import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
   BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, follow, renderMap, slotPos, zoneAt,
@@ -19,6 +19,10 @@ const EMOTES = ['👍', '❤️', '😂', '❓'];
 const TOPIC_HEIGHT: Record<CardKind, number> = { monster: 62, treasure: 48, quest: 48 };
 const BOSS_SIZE = 3.5;
 /** A monster pack faces the party as one bigger boss. */
+/** Whether the monster in front wears a hard hat, worked out once for each view of the realm. */
+let hatFor: RoomView | null = null, hat = false;
+const hatOn = (room: RoomView) => { if (room !== hatFor) { hatFor = room; hat = hardHat(room); } return hat; };
+const code = konami();
 const bossSize = (members: number) => BOSS_SIZE + Math.min(2, members) * 0.5;
 /** How many cards stand in the arena with the topic. */
 let topicMembers = 0;
@@ -138,6 +142,7 @@ export function start(el: HTMLCanvasElement) {
   addEventListener('resize', resize);
 
   addEventListener('keydown', (e) => {
+    if (!e.repeat && code(typing() || myDuel() ? null : e.key)) G.send({ t: 'chicken' });
     if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if ((k === ' ' || k === 'enter') && onButton()) return;
@@ -368,6 +373,19 @@ export function setPositions(list: [number, number, number, number, number][]) {
 }
 
 const heroPos = (id: number) => (id === G.room?.you.id ? me : remotes.get(id));
+
+/** Who is a chicken, as of the last frame: feathers fly when that changes. */
+const chickens = new Set<number>();
+function feathers(room: RoomView | null) {
+  for (const p of room?.players ?? []) {
+    if (!!p.chicken === chickens.has(p.id)) continue;
+    if (p.chicken) chickens.add(p.id); else chickens.delete(p.id);
+    const h = heroPos(p.id);
+    if (!h) continue;
+    if (!still.matches) burst(h.x, h.y - 10, ['#ffffff', '#fbf6ea', '#d8cdb8'], 14, 45);
+    if (p.chicken && Math.hypot(h.x - me.x, h.y - me.y) < 280) sfx.cluck();
+  }
+}
 
 function burst(x: number, y: number, colours: string[], n: number, power = 60) {
   for (let i = 0; i < n; i++) {
@@ -784,6 +802,7 @@ function drawNote(n: typeof notes[number]) {
 function revels(dt: number) {
   const room = G.room;
   setTune(room?.song ? 'fire' : 'village');
+  feathers(room);
   if (room?.song && !still.matches && clock - noteAt > 0.45) {
     noteAt = clock;
     const singers = [me, ...remotes.values()].filter((h) => atFire(h.x, h.y));
@@ -1508,7 +1527,11 @@ function render() {
         draw: () => {
           if (card.kind === 'monster') {
             if (card.slain) drawGrave(g, BOSS.x, BOSS.y, 3);
-            else drawMonster(g, card.id, BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), BOSS.y - bob * 2, bossSize(topicMembers), flash > 0 ? 'flash' : 'normal');
+            else {
+              const x = BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), y = BOSS.y - bob * 2, size = bossSize(topicMembers);
+              drawMonster(g, card.id, x, y, size, flash > 0 ? 'flash' : 'normal');
+              if (hatOn(room)) drawHardHat(g, card.id, x, y, size);
+            }
           } else if (card.kind === 'treasure') {
             drawChest(g, BOSS.x, BOSS.y, true, 3);
             if (Math.random() < 0.15) particles.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 26, vx: 0, vy: -40, colour: '#fff2a0', life: 0.6, float: true });
@@ -1531,8 +1554,9 @@ function render() {
       sprites.push({ y, draw: () => {
         const [mx, my] = mugAt({ x, y: y - hop, dir });
         if (beer && dir === 3) drawMug(mx, my, beer);
-        drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0 || arms, seed, p.cultist, p.crown);
-        if (line >= 0 && !p.crown) drawPartyHat(g, x, y - hop, dir, line);
+        if (p.chicken) drawChicken(g, x, y - hop, dir, moving, clock + p.id, swing > 0 || arms, p.crown);
+        else drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0 || arms, seed, p.cultist, p.crown, p.greyHat);
+        if (line >= 0 && !p.crown && !p.greyHat && !p.chicken) drawPartyHat(g, x, y - hop, dir, line);
         if (beer && dir !== 3) drawMug(mx, my - (swing > 0 ? 4 : 0), beer);
       } });
       if (room.duel && (room.duel.a === p.id || room.duel.b === p.id)) {

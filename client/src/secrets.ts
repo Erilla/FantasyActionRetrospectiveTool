@@ -1,5 +1,7 @@
 // How the village's secrets move and look about (see docs/secrets.md). Nothing here draws, so it can be tested alone.
 import { DUMMY, POND, RING_EXIT, T, findPath, follow, inRing } from '../../shared/map';
+import { bare } from '../../shared/text';
+import type { RoomView } from '../../shared/types';
 
 interface Point { x: number; y: number }
 
@@ -51,4 +53,26 @@ export function gaze(me: Point, others: Iterable<Point>): -1 | 0 | 1 | null {
   for (const o of others) if (from(o) < 140) return null;
   const dx = me.x - POST.x;
   return Math.abs(dx) < 10 ? 0 : dx < 0 ? -1 : 1;
+}
+
+const CODE = 'arrowup arrowup arrowdown arrowdown arrowleft arrowright arrowleft arrowright b a';
+/** Listens for the old code: tell it each key, or null for anything that breaks it off. True on the last key of it. */
+export function konami() {
+  let last: string[] = [];
+  return (key: string | null) => {
+    last = key === null ? [] : [...last, key.toLowerCase()].slice(-10);
+    if (last.join(' ') !== CODE) return false;
+    last = [];
+    return true;
+  };
+}
+
+/** Whether a card claims that it works on my machine, however it is written. */
+export const says = (text: string) =>
+  ` ${bare(text).replace(/\p{Default_Ignorable_Code_Point}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(' it works on my machine ');
+
+/** Whether the monster in the arena wears a hard hat: its card, or one in its pack, says the words. A pack's name doesn't count. */
+export function hardHat(room: RoomView) {
+  const topic = room.phase === 'adventure' ? room.cards.find((c) => c.id === room.topicId) : undefined;
+  return topic?.kind === 'monster' && room.cards.some((c) => (c === topic || c.parentId === topic.id) && says(c.text ?? ''));
 }

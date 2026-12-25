@@ -38,6 +38,12 @@ export function foldName(name: string, glitched = isGlitch(name)) {
 export const sameName = (a: string, aGlitched: boolean, b: string, bGlitched: boolean) =>
   foldName(a, aGlitched) === foldName(b, bGlitched) || ((aGlitched || bGlitched) && foldName(a, true) === foldName(b, true));
 
+/** The names the village knows from old tales. */
+export type Famous = 'gandalf' | 'arthur';
+/** Which of them a hero is called, if any, however they spell it. */
+export const fameOf = (name: string, glitched: boolean): Famous | null =>
+  (['gandalf', 'arthur'] as const).find((f) => sameName(name, glitched, f, false)) ?? null;
+
 /** The hero a browser is let in as and the ones to `forget` for it, or why it is turned away. */
 export type Admission = { name: string; forget: string[] } | { why: 'name' } | { why: 'hero'; hero: string };
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { DUMMY, MW, POND, RING_START, SPAWN, T, TREES, at, blocked, felled, findPath, freeSpot, solidTile } from '../shared/map.ts';
-import { gaze, pondDuck, stepDuck } from '../client/src/secrets.ts';
+import { gaze, konami, pondDuck, says, stepDuck } from '../client/src/secrets.ts';
 
 afterEach(() => felled.clear());
 const DT = 1 / 60;
@@ -52,6 +52,26 @@ test('the scarecrow watches only a hero who is alone with it', () => {
   assert.equal(gaze({ x: x - 300, y }, []), null);
   assert.equal(gaze({ x: x - 50, y }, [{ x: x + 40, y }]), null);
   assert.equal(gaze({ x: x - 50, y }, [{ x: x + 400, y }]), -1);
+});
+
+test('the old code is known by its last ten keys, and by nothing less', () => {
+  const code = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
+  const at = (keys: string[]) => { const heard = konami(); return keys.flatMap((k, i) => (heard(k) ? [i] : [])); };
+  assert.deepEqual(at(code), [9]);
+  assert.deepEqual(at(['ArrowUp', 'x', 'ArrowUp', ...code]), [12], 'whatever came before');
+  assert.deepEqual(at([...code, ...code]), [9, 19]);
+  assert.deepEqual(at([...code.slice(0, 8), 'B', 'A']), [9], 'capitals will do');
+  assert.deepEqual(at([...code.slice(0, 9), 'x', 'a']), []);
+  assert.deepEqual(at([...code].reverse()), []);
+  const heard = konami();
+  for (const k of code.slice(0, 9)) heard(k);
+  heard(null);
+  assert.equal(heard('a'), false, 'typing in a box in the middle of it starts it afresh');
+});
+
+test('"it works on my machine" is heard in any capitals and punctuation, but not in other words', () => {
+  for (const text of ['It works on my machine', 'IT WORKS ON MY MACHINE!!!', '"it works... on *my* machine"', 'But it works on my machine, said everyone', 'It\u00a0works  on my-machine', 'It wo\u200brks on my machine', '\uff29t works on my machine', 'I\u0336t\u0336 \u0336w\u0336o\u0336r\u0336k\u0336s\u0336 on my machine']) assert.equal(says(text), true, text);
+  for (const text of ['', 'It works', 'It works on my machines', 'It works on your machine', 'Nit works on my machine', 'It never works on my machine', 'machine my on works it']) assert.equal(says(text), false, text);
 });
 
 test('a hero whom the forest grows back round is put on open ground beside it, and nobody else is moved', () => {
