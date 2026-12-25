@@ -7,6 +7,7 @@ import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
+import { cardSpot, layout, rectOf, upperBoxes } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
@@ -74,7 +75,7 @@ let canvas: HTMLCanvasElement;
 let g: CanvasRenderingContext2D;
 let map: HTMLCanvasElement;
 let props: Prop[] = [];
-let topicEl: HTMLElement | null = null, timerEl: HTMLElement | null = null;
+let topicEl: HTMLElement | null = null;
 let scale = 3;
 let camX = 0, camY = 0, ox = 0, oy = 0;
 let zone: Zone | null = null;
@@ -158,7 +159,6 @@ export function start(el: HTMLCanvasElement) {
   props = buildProps();
   map = renderMap(props);
   topicEl = document.getElementById('topic');
-  timerEl = document.getElementById('timer');
   resize();
   // Resizing wipes the picture, which nothing else would draw again while this window is stopped.
   addEventListener('resize', () => { resize(); if (G.stopped) render(); });
@@ -1459,7 +1459,7 @@ function render() {
   const facing = room?.cards.find((c) => c.id === room.topicId);
   topicMembers = facing ? room!.cards.filter((c) => c.parentId === facing.id).length : 0;
   if (facing && topicEl && vh < mapH && Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 130) {
-    const want = BOSS.y - topicHeight(facing.kind) - (topicEl.offsetHeight + 24) / scale;
+    const want = BOSS.y - topicHeight(facing.kind) - (cardHeight + cardAbove + 24) / scale;
     camY = Math.max(0, Math.min(camY, Math.max(want, me.y + 12 - vh)));
   }
   const sx = shake > 0 ? (Math.random() - 0.5) * 4 : 0, sy = shake > 0 ? (Math.random() - 0.5) * 4 : 0;
@@ -1892,20 +1892,21 @@ const BOARD_PIN_Y = 25 * T + 31.5;
 const BUTTERFLIES = [[250, 330, '#ffd54a'], [130, 250, '#ffffff'], [470, 400, '#ff9ec0'], [560, 300, '#9ad8ff'], [300, 120, '#ffd54a'], [640, 470, '#ffffff'], [420, 110, '#c58cff']]
   .map(([x, y, colour]) => ({ x: x as number, y: y as number, colour: colour as string }));
 
+/** How tall the topic card is on the screen, and how much of the top it had to leave to other boxes. */
+let cardHeight = 0, cardAbove = 0;
 /** Keeps the topic card floating just above whatever stands in the arena. */
 function placeTopicCard(topic: CardView | undefined) {
   if (!topicEl || !topic || topicEl.hidden) return;
-  const w = topicEl.offsetWidth, h = topicEl.offsetHeight;
-  // Placed by the camera alone, so that it can be read while the screen shakes.
-  const x = (BOSS.x - camX) * scale, y = (BOSS.y - topicHeight(topic.kind) - camY) * scale;
-  const left = Math.max(w / 2 + 8, Math.min(innerWidth - w / 2 - 8, x));
-  // The style sheet lifts the card 12 pixels more, off whatever it points at.
-  // On a narrow screen it would lie over the Game Master's timer, so there it stays below it.
-  const clock = timerEl?.hidden === false ? timerEl.getBoundingClientRect() : null;
-  const above = clock && clock.left < left + w / 2 ? clock.bottom : 0;
-  const top = Math.max(above + h + 20, Math.min(innerHeight - 8, y));
-  topicEl.style.left = `${Math.round(left)}px`;
-  topicEl.style.top = `${Math.round(top)}px`;
+  const [card] = rectOf(topicEl), { ui } = layout();
+  if (!card) return;
+  cardHeight = card.bottom - card.top;
+  // Placed by the camera alone, so that it can be read while the screen shakes, and a little off whatever it points at.
+  const x = (BOSS.x - camX) * scale, y = (BOSS.y - topicHeight(topic.kind) - camY) * scale - 12 * ui;
+  const spot = cardSpot({ w: card.right - card.left, h: cardHeight }, { x, y }, { w: innerWidth, h: innerHeight }, upperBoxes());
+  const { x: left, y: top } = spot;
+  cardAbove = spot.above;
+  topicEl.style.left = `${Math.round(left) / ui}px`;
+  topicEl.style.top = `${Math.round(top) / ui}px`;
   topicEl.classList.toggle('adrift', Math.abs(left - x) > 4 || Math.abs(top - y) > 4);
 }
 

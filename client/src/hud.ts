@@ -1,0 +1,91 @@
+import { G } from './state';
+
+/**
+ * How the boxes on the screen are sized and arranged. The world is drawn bigger in a bigger window, and the boxes grow
+ * with it, in steps. Whatever is left after that decides the arrangement: `full`, `compact` where the party list and
+ * the classes fold away, or `phone` where the boxes stand above each other.
+ */
+export interface Layout { ui: number; size: 'full' | 'compact' | 'phone'; w: number; h: number }
+/** At each step the boxes must still have this much room, in their own pixels. */
+const STEPS = [3, 2.5, 2, 1.5, 1.25], ROOM = { w: 1150, h: 640 };
+export function layoutFor(width: number, height: number, canScale = true): Layout {
+  const ui = canScale ? STEPS.find((s) => width / s >= ROOM.w && height / s >= ROOM.h) ?? 1 : 1;
+  const w = width / ui, h = height / ui;
+  return { ui, size: w < 600 ? 'phone' : w < 1000 ? 'compact' : 'full', w, h };
+}
+
+export interface Rect { left: number; top: number; right: number; bottom: number }
+const hits = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+/**
+ * Where the topic card goes: the middle of its bottom edge at (x, y) if it can be, moved sideways to stay between the
+ * boxes at the sides of the screen, or below them where there is no such gap. `above` is how much of the top of the
+ * screen it had to leave free.
+ */
+export function cardSpot(card: { w: number; h: number }, want: { x: number; y: number }, view: { w: number; h: number }, boxes: Rect[]) {
+  const middle = view.w / 2, half = card.w / 2;
+  const on = (x: number, y: number): Rect => ({ left: x - half, right: x + half, top: y - card.h, bottom: y });
+  const clamp = (x: number, from: number, to: number) => Math.max(from + half, Math.min(to - half, x));
+  const y = Math.max(card.h + 8, Math.min(view.h - 8, want.y));
+  // What it could meet at this height, wherever it stood.
+  const beside = boxes.filter((b) => b.top < y && b.bottom > y - card.h);
+  const from = Math.max(8, ...beside.filter((b) => b.right <= middle).map((b) => b.right + 8));
+  const to = Math.min(view.w - 8, ...beside.filter((b) => b.left >= middle).map((b) => b.left - 8));
+  const between = clamp(want.x, from, to);
+  if (to - from >= card.w && !beside.some((b) => hits(b, on(between, y)))) return { x: between, y, above: 0 };
+  const x = clamp(want.x, 8, view.w - 8);
+  const above = Math.max(0, ...boxes.filter((b) => b.left < x + half && b.right > x - half).map((b) => b.bottom));
+  return { x, y: Math.max(above + card.h + 8, Math.min(view.h - 8, want.y)), above };
+}
+
+let now: Layout = { ui: 1, size: 'full', w: 1280, h: 720 };
+export const layout = () => now;
+
+const el = (id: string) => document.getElementById(id)!;
+/**
+ * Where something in the HUD is on the screen. Browsers disagree on whether the scale of the HUD is already in what
+ * they measure, but the HUD itself fills the window, so it shows which.
+ */
+export function rectOf(...els: Element[]): Rect[] {
+  const k = innerWidth / (el('hud').getBoundingClientRect().width || innerWidth);
+  return els.map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => ({ left: r.left * k, top: r.top * k, right: r.right * k, bottom: r.bottom * k }));
+}
+/** The boxes along the top and the right that the topic card stays clear of. */
+export const upperBoxes = () => rectOf(el('hud-tl'), ...el('hud-top').children, ...el('hud-right').children);
+
+/** Tells the style sheet the sizes it can't work out: how much room the boxes in the corners leave for the rest. */
+function settle() {
+  if (el('hud').hidden) return;
+  const { ui, size, w, h } = now;
+  const top = (...els: Element[]) => Math.max(0, ...rectOf(...els).map((r) => r.bottom / ui));
+  const height = (id: string) => Math.max(0, ...rectOf(el(id)).map((r) => (r.bottom - r.top) / ui));
+  const width = (id: string) => Math.max(0, ...rectOf(el(id)).map((r) => (r.right - r.left) / ui));
+  const gm = height('gm'), prompt = height('prompt'), dock = height('hud-dock'), middle = top(...el('hud-top').children);
+  const full = size === 'full';
+  const vars: Record<string, number> = {
+    w, h,
+    'gm-h': gm,
+    // Boards lie under the boxes along the top, and above whatever of the bottom row they are wide enough to meet.
+    'panel-t': (full ? (w < 1240 ? Math.max(middle, top(el('hud-tl'))) : middle) : top(...el('hud-upper').querySelectorAll('.box'))) + 10,
+    'panel-b': full ? Math.max(68, prompt + 24, w < 1420 && gm ? gm + 22 : 0) : dock + 20,
+    'toast-l': full ? 256 : 10,
+    'toast-r': size === 'phone' || !gm ? (full ? 256 : 10) : width('gm') + 20,
+    'toast-b': size === 'phone' ? dock + 20 : Math.max(prompt, full ? 42 : height('hud-bl')) + 24,
+  };
+  for (const [name, v] of Object.entries(vars)) el('hud').style.setProperty(`--${name}`, `${Math.round(v * 10) / 10}px`);
+}
+
+/** Keeps the arrangement right from here on; `changed` is told when it becomes another one. */
+export function arrange(changed: () => void) {
+  const fit = () => {
+    const was = now.size;
+    now = layoutFor(innerWidth, innerHeight, CSS.supports('zoom', '1.25'));
+    document.documentElement.style.setProperty('--ui', String(now.ui));
+    el('hud').dataset.size = now.size;
+    if (was !== now.size && G.room) changed();
+    settle();
+  };
+  fit();
+  addEventListener('resize', fit);
+  const watch = new ResizeObserver(settle);
+  for (const box of document.querySelectorAll('#hud-upper, #hud-upper > *, #hud-dock, #hud-dock > *, #hud-top > *')) watch.observe(box);
+}
