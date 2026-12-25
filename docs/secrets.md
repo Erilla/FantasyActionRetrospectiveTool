@@ -41,6 +41,7 @@ Everyone in the realm sees each of these happen, except the scarecrow's.
 Nobody sings or dances in the Adventure, where the party is talking, and there are fifteen seconds between songs, and
 between congas. Someone who has just arrived is not counted until they take a step or order a beer, or for twenty seconds.
 A song or a conga waits six seconds for someone whose connection dropped.
+A dancer whose steps arrive late keeps their place in the line for a second or so.
 
 ## For whoever looks after the code
 
