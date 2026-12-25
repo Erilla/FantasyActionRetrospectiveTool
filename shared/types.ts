@@ -195,10 +195,10 @@ export type Fx =
 /**
  * Why a join was turned away: `missing` (no realm has that code), `taken` (asked to found a realm that already
  * exists), `unreadable` (its save is damaged), `invalid` (not a usable code or name), `name` (the hero belongs to
- * someone else), `full` (too many heroes are in it), or `foundings` or `guesses` (too many new realms, or wrong codes,
+ * someone else), `hero` (this browser already plays another hero here), `full` (too many heroes are in it), or `foundings` or `guesses` (too many new realms, or wrong codes,
  * from one connection or address).
  */
-export type Refusal = 'missing' | 'taken' | 'unreadable' | 'invalid' | 'name' | 'full' | 'foundings' | 'guesses';
+export type Refusal = 'missing' | 'taken' | 'unreadable' | 'invalid' | 'name' | 'hero' | 'full' | 'foundings' | 'guesses';
 
 /** A quest as it was typed, and the card it is for. */
 export interface Pledge { text: string; owner: string; cardId: string | null }
@@ -263,7 +263,7 @@ export type ServerMsg =
    * late or found the realm full. `msg` says what is wrong by itself: older pages show nothing else.
    */
   | { t: 'error'; msg: string; quest?: Pledge; card?: Returned }
-  /** The join was turned down and nothing changed. */
-  | { t: 'refused'; why: Refusal; room: string; msg: string }
+  /** The join was turned down and nothing changed. With `why: 'hero'`, `hero` is the one this browser can go on as. */
+  | { t: 'refused'; why: Refusal; room: string; msg: string; hero?: string }
   /** The server moves your hero (into or out of the duel ring); the client takes the new spot as its own. */
   | { t: 'place'; x: number; y: number };
