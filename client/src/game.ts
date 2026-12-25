@@ -132,6 +132,23 @@ const typing = () => {
 /** A button reached with the Tab key is pressed with Enter or Space. One clicked with the mouse leaves both to the game. */
 const onButton = () => G.tabbing && !!document.activeElement?.matches('button, summary');
 
+/**
+ * What a click at a spot in the world does to whatever stands in the arena: strikes a monster, cheers a treasure, or
+ * nothing. The mouse cursor shows it. Only the arena may: a cursor that changed over anything else would give away
+ * what can be chopped, lit or pulled, which heroes are meant to find out.
+ */
+function clickOnTopic(wx: number, wy: number): 'strike' | 'cheer' | null {
+  const room = G.room;
+  if (room?.phase !== 'adventure' || Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) >= 34 || !nearBoss()) return null;
+  const card = room.cards.find((c) => c.id === room.topicId);
+  return card?.kind === 'monster' && !card.slain ? 'strike' : card?.kind === 'treasure' ? 'cheer' : null;
+}
+/** Every frame, since the world moves under a mouse that rests. */
+function showCursor() {
+  const over = mouse && clickOnTopic(mouse.x / scale + camX, mouse.y / scale + camY) || '';
+  if (canvas.dataset.over !== over) canvas.dataset.over = over;
+}
+
 export function start(el: HTMLCanvasElement) {
   canvas = el;
   g = canvas.getContext('2d')!;
@@ -184,6 +201,7 @@ export function start(el: HTMLCanvasElement) {
     advanceLight(G.room?.phase, dt);
     if (night() > 0.8 && Math.random() < dt * 0.2) cricket();
     render();
+    showCursor();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
