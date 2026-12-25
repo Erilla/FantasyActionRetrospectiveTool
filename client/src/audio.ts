@@ -110,6 +110,9 @@ export const sfx = {
   aglow: play(() => { for (let i = 0; i < 9; i++) { hiss(i * 0.28, 0.5, 0.08, 700); tone(1200 + Math.random() * 800, i * 0.28 + 0.05, 0.3, 'triangle', 0.025, 300); } }),
   quack: ambient(() => { tone(420, 0, 0.09, 'sawtooth', 0.04, 300); tone(400, 0.13, 0.11, 'sawtooth', 0.04, 260); }),
   puff: ambient(() => hiss(0, 0.18, 0.04, 2200, 'bandpass')),
+  /** Two bars of a conga drum; the whole party's tankards coming together. */
+  conga: play(() => { for (const [i, hit] of [1, 0, 1, 0, 1, 0, 2, 0].entries()) if (hit) { tone(hit === 2 ? 300 : 190, i * 0.19, 0.14, 'triangle', hit === 2 ? 0.09 : 0.07, hit === 2 ? 210 : 120); hiss(i * 0.19 + 0.095, 0.04, 0.025, 5000, 'highpass'); } }),
+  round: play(() => { for (let i = 0; i < 5; i++) { tone(1900 + i * 170, i * 0.07, 0.3, 'triangle', 0.035); hiss(i * 0.07, 0.05, 0.03, 4000, 'highpass'); } arp([523, 659, 784, 1047], 0.14, 0.24, 'triangle'); }),
   /** The village's secrets: a ghost, the spirit of the last tree, the forest growing back, a pull at the sword, and the crown. */
   ghost: play(() => { for (const [at, f, to] of [[0, 520, 690], [1.1, 690, 430], [2.3, 560, 380]]) tone(f, at, 1.4, 'sine', 0.035, to); hiss(0, 2.5, 0.025, 900, 'bandpass'); }),
   spirit: play(() => { hiss(0, 1.6, 0.08, 400); tone(62, 0, 1.8, 'sawtooth', 0.06, 40); tone(93, 0.2, 1.2, 'sawtooth', 0.035, 55); for (let i = 0; i < 5; i++) hiss(0.2 + i * 0.16, 0.05, 0.05, 2200, 'highpass'); }),
@@ -145,18 +148,35 @@ export function cricket() {
   for (let i = 0; i < n; i++) tone(f, i * 0.07, 0.04, 'sine', 0.012, f * 0.97);
 }
 
-// A small looping tune: melody over a bass line, sixteen steps in A minor pentatonic.
-const MELODY = [440, 0, 523, 587, 659, 0, 587, 523, 440, 0, 392, 440, 523, 0, 392, 0];
-const BASS = [110, 0, 0, 0, 131, 0, 0, 0, 98, 0, 0, 0, 131, 0, 147, 0];
+// Small looping tunes: melody over a bass line, a note a step. The village's is in A minor pentatonic; the campfire
+// song is a round in C major, sung while the whole party is there.
+const TUNES = {
+  village: {
+    melody: [440, 0, 523, 587, 659, 0, 587, 523, 440, 0, 392, 440, 523, 0, 392, 0],
+    bass: [110, 0, 0, 0, 131, 0, 0, 0, 98, 0, 0, 0, 131, 0, 147, 0],
+  },
+  fire: {
+    melody: [392, 392, 523, 0, 659, 587, 523, 0, 440, 440, 523, 0, 392, 0, 0, 0, 392, 392, 523, 0, 659, 784, 659, 0, 587, 523, 587, 659, 523, 0, 0, 0],
+    bass: [131, 0, 196, 0, 131, 0, 196, 0, 175, 0, 131, 0, 131, 0, 196, 0, 131, 0, 196, 0, 131, 0, 196, 0, 147, 0, 196, 0, 131, 0, 131, 0],
+  },
+};
+let tune: keyof typeof TUNES = 'village';
 let step = 0;
 let timer: number | undefined;
 
 function tick() {
-  const m = MELODY[step % 16], b = BASS[step % 16];
+  const { melody, bass } = TUNES[tune];
+  const m = melody[step % melody.length], b = bass[step % bass.length];
   if (m) tone(m, 0, 0.22, 'triangle', 0.03);
   if (b) tone(b, 0, 0.5, 'triangle', 0.045);
   step++;
 }
+
+/** Which tune plays, whenever music is on. Asking for the one that is playing changes nothing. */
+export function setTune(to: keyof typeof TUNES) {
+  if (to !== tune) { tune = to; step = 0; }
+}
+export const tuneNow = () => tune;
 
 export function applyMusic() {
   clearInterval(timer);

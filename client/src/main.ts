@@ -7,7 +7,7 @@ import { outbox } from './outbox';
 import { local, savedClass, secret, session, takeRefusal, type Refused } from './store';
 import * as game from './game';
 import * as ui from './ui';
-import { sfx } from './audio';
+import { sfx, tuneNow } from './audio';
 import { heroSprite } from './sprites';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -230,7 +230,7 @@ game.hooks.onNearRing = ui.setNearRing;
 ui.uiHooks.challenge = (to) => game.challenge(to);
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();
-Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: game.myPos, room: () => G.room, arena: game.arenaStage } });
+Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, pos: game.myPos, room: () => G.room, arena: game.arenaStage, tune: tuneNow } });
 
 const LETTERS = [...'ABCDEFGHJKLMNPQRSTUVWXYZ'];
 const rollCode = () => Array.from({ length: 5 }, () => pick(LETTERS)).join('');

@@ -15,10 +15,20 @@ Everyone in the realm sees each of these happen, except the scarecrow's.
 - **The sword in the stone.** Any rock may hold it (about one in eight), and there is one in a realm. It stays where it was found.
   Stand by it and press SPACE to pull (E does too, except in the lair, where E is for the board). About one pull in twenty
   brings it out, and whoever does it wears a crown in that realm from then on.
+- **The campfire song.** When everyone in the realm (at least three) stands still round the fire for two seconds, with
+  someone on every side of it, they sing: the music changes, if it is on, and they sway until someone walks off.
+- **The conga.** Three heroes or more who wind about in single file for four seconds dance, in paper hats, until the
+  line breaks. Going straight somewhere never counts, however neatly: the way must be half as long again as it need be.
+- **The full round.** When everyone in the realm (at least three) holds a beer and all of them toast within five
+  seconds, the barkeep joins in, and the bar is hung with bunting until the stage ends.
 - **The whispers.** Glitch text, in any box, makes a cultist of whoever typed it, for the rest of the retro.
+
+Nobody sings or dances in the Adventure, where the party is talking, and there are fifteen seconds between songs, and
+between congas. Someone who has just arrived is not counted until they take a step or order a beer, or for twenty seconds.
+A song or a conga waits six seconds for someone whose connection dropped.
 
 ## For whoever looks after the code
 
 The server decides all of it but the scarecrow: see "secrets" in `server/index.ts`. How things move is in
-`client/src/secrets.ts`, and the pictures are in `client/src/sprites.ts`. The tests start the server with `LUCK` (a
+`client/src/secrets.ts`, who sings and dances is worked out in `server/revels.ts`, and the pictures are in `client/src/sprites.ts`. The tests start the server with `LUCK` (a
 fixed roll from 0, the luckiest, up to 1) and `DUCK_MS` (how long the duck stays ashore, and rests); leave both unset otherwise.

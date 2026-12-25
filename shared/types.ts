@@ -176,6 +176,12 @@ export interface RoomView {
   duck: number | null;
   /** The sword in the stone, once a broken rock has revealed it: its tile, and whether it has been pulled out. */
   sword: { i: number; out: boolean } | null;
+  /** The party is singing round the campfire. */
+  song: boolean;
+  /** The heroes dancing a conga, from the front of the line to the back; empty if there is none. */
+  conga: number[];
+  /** The whole party toasted together, and the bar is decked out until the stage ends. */
+  bunting: boolean;
 }
 
 export type Fx =
@@ -206,6 +212,10 @@ export type Fx =
   | { k: 'sword'; i: number }
   /** Hero `by` pulled at the sword; `ok` if it came out. */
   | { k: 'pull'; by: number; ok: boolean }
+  /** The party strikes up a song round the fire; a line of heroes begins to dance; the whole party has toasted together. */
+  | { k: 'song' }
+  | { k: 'conga' }
+  | { k: 'round' }
   /** A duel blow from hero `by` landing on hero `on`. */
   | { k: 'duelHit'; by: number; on: number; dmg: number }
   | { k: 'duelStart'; a: number; b: number; names: [string, string] }
