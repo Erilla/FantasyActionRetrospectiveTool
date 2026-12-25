@@ -87,6 +87,13 @@ export interface DuelView {
   ms: number;
 }
 
+/** The longest the Game Master's timer can run, in seconds. */
+export const TIMER_MAX = 60 * 60;
+/** Whether heroes can say that they are ready in this stage: only where each works through it at their own pace. */
+export const readyIn = (phase: Phase) => phase === 'gather' || phase === 'muster' || phase === 'vote';
+/** How many of the heroes who are here are ready. */
+export const readyCount = (room: Pick<RoomView, 'players'>) => ({ ready: room.players.filter((p) => p.ready).length, of: room.players.length });
+
 export const MAX_GROUP_NAME = 60;
 export const MAX_TEXT = 280;
 
@@ -148,6 +155,8 @@ export interface PlayerView {
   chicken: boolean;
   /** Is called Gandalf. */
   greyHat: boolean;
+  /** Has said they are ready for the next stage. It is only what they said: nothing they did sets or clears it. */
+  ready: boolean;
 }
 
 export interface RoomView {
@@ -182,6 +191,8 @@ export interface RoomView {
   duck: number | null;
   /** The sword in the stone, once a broken rock has revealed it: its tile, and whether it has been pulled out. */
   sword: { i: number; out: boolean } | null;
+  /** The Game Master's timer: how long it has left as this was sent, and whether time is up. Nothing hangs on it. */
+  timer: { ms: number; up: boolean } | null;
   /** The party is singing round the campfire. */
   song: boolean;
   /** The heroes dancing a conga, from the front of the line to the back; empty if there is none. */
@@ -198,6 +209,8 @@ export type Fx =
   | { k: 'coin' }
   | { k: 'card'; kind: CardKind }
   | { k: 'phase'; phase: Phase }
+  /** The Game Master's timer has just run out. */
+  | { k: 'timeUp' }
   | { k: 'quest' }
   | { k: 'questDone'; owner: string }
   | { k: 'levelUp'; name: string; level: number }
@@ -259,6 +272,11 @@ export type ClientMsg =
   | { t: 'ungroup'; id: string }
   | { t: 'nameGroup'; id: string; name: string }
   | { t: 'phase'; phase: Phase }
+  /** The Game Master starts a timer of `secs` seconds (in place of any other), gives it `secs` more, or cancels it. */
+  | { t: 'timer'; act: 'start' | 'extend'; secs: number }
+  | { t: 'timer'; act: 'cancel' }
+  /** Says you are ready for the next stage, or takes it back. `phase` is the stage you mean: it may just have ended. */
+  | { t: 'ready'; yes: boolean; phase: Phase }
   | { t: 'topic'; d: 1 | -1 }
   | { t: 'attack' }
   /** The Game Master slays monster `id`, the topic in front, at once to move on. */

@@ -131,6 +131,8 @@ export const sfx = {
   slain: play(() => arp([523, 392, 330, 262, 196, 131], 0.08, 0.16, 'sawtooth')),
   cheer: play(() => arp([784, 988, 1175], 0.05, 0.1, 'triangle')),
   phase: play(() => arp([392, 523, 659, 784], 0.11, 0.2)),
+  /** The Game Master's timer has run out: three soft chimes. */
+  timeUp: play(() => { for (const [i, f] of [784, 659, 523].entries()) { tone(f, i * 0.4, 1.1, 'sine', 0.06); tone(f * 2, i * 0.4, 0.6, 'sine', 0.015); } }),
   quest: play(() => arp([523, 659, 784], 0.07, 0.14, 'triangle')),
   questDone: play(() => arp([523, 659, 784, 1047, 1319], 0.08, 0.2)),
   levelUp: play(() => arp([440, 554, 659, 880, 1109, 1319], 0.06, 0.18)),

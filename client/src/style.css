@@ -76,10 +76,11 @@ button.x { padding: 4px 7px; }
 #hud-bl { bottom: 10px; left: 10px; width: 236px; }
 #gm { bottom: 10px; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 380px; align-items: center; }
 #gm .label { font-size: 7px; }
-#gm.rows { display: grid; gap: 0; }
-#gm.rows .label { width: 38px; }
-#gm.rows .row { gap: 6px; }
-#gm.rows .row + .row { margin-top: 9px; border-top: 2px dashed #d9b877; padding-top: 9px; }
+#gm:has(.row) { display: grid; gap: 0; }
+#gm .tally { margin-left: auto; }
+#gm .row .label { width: 38px; margin: 0; }
+#gm .row { gap: 6px; }
+#gm .row + .row { margin-top: 9px; border-top: 2px dashed #d9b877; padding-top: 9px; }
 #prompt { bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 9px; padding: 11px 15px; background: var(--panel); }
 #prompt:active { transform: translateX(-50%) translateY(2px); }
 
@@ -95,6 +96,13 @@ button.x { padding: 4px 7px; }
 #banner.trouble { border-color: var(--bad); }
 #hud-top:has(.trouble) { z-index: 6; }
 #challenge { border-color: var(--gold); }
+#timer { padding: 9px 12px; }
+#timer .pix { font-size: 8px; font-weight: normal; }
+#timer b.pix { font-size: 12px; color: var(--head); }
+#timer .dim { font-size: 11px; margin-top: 4px; }
+#timer.up { border-color: var(--gold); background: #fff2c0; }
+.party .ready { flex: none; margin-left: auto; color: var(--good); font-weight: bold; }
+.ready-btn { width: 100%; margin: 0 0 9px; }
 #duel-far { padding: 5px 8px; font-size: 11px; opacity: 0.9; }
 #duel-far[hidden] { display: none; }
 #duel-far b.pix { font-size: 7px; font-weight: normal; }
@@ -121,7 +129,8 @@ button.tiny { padding: 2px 4px; font-size: 6px; }
   .party li > span:first-child { flex: 1 0 60%; }
 }
 /* a big party scrolls, clear of the Game Master's buttons */
-.party:not(.away) { max-height: max(96px, calc(100vh - 290px)); overflow-y: auto; }
+.party:not(.away) { max-height: max(96px, calc(100vh - 340px)); overflow-y: auto; }
+#hud-right:has(#timer:not([hidden])) .party:not(.away) { max-height: max(96px, calc(100vh - 390px)); }
 .party.away { max-height: 96px; overflow-y: auto; }
 #duel .kind { font-size: 7px; color: var(--dim); text-align: center; margin-bottom: 6px; }
 #duel .duelbar { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
@@ -220,7 +229,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 @keyframes pop { 0% { opacity: 0; transform: translateY(8px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
 @media (max-width: 900px) {
-  #hud-top { top: auto; bottom: 120px; left: 10px; right: 10px; }
+  #hud-top { top: auto; bottom: 130px; left: 10px; right: 10px; }
   #hud-right { width: 170px; }
   #hud-tl { width: 190px; }
   #hud-tl .row { flex-wrap: wrap; }
