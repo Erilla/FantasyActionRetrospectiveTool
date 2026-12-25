@@ -6,6 +6,7 @@ export class El {
   hidden = false;
   className = '';
   style = {};
+  dataset: Record<string, string> = {};
   selectionStart = null;
   selectionEnd = null;
   draggable = false;

@@ -1,0 +1,31 @@
+/*
+ * The mouse cursors, drawn by client/art/cursors.ts (`npm run cursors`). The two numbers are the tip, in CSS pixels.
+ * Each rule comes twice: a plain picture for browsers that don't take image-set here, then a sharp one for each screen.
+ * Text boxes keep the browser's own text cursor.
+ */
+/* Everywhere, unless something below says otherwise. */
+html, label {
+  cursor: url('./cursors/arrow-1x.png') 2 2, default;
+  cursor: image-set('./cursors/arrow-1x.png' 1x, './cursors/arrow-1.5x.png' 1.5x, './cursors/arrow-2x.png' 2x, './cursors/arrow-3x.png' 3x) 2 2, default;
+}
+/* Whatever takes a click. */
+button, summary, select, input[type=checkbox], #game[data-over=cheer] {
+  cursor: url('./cursors/point-1x.png') 10 2, pointer;
+  cursor: image-set('./cursors/point-1x.png' 1x, './cursors/point-1.5x.png' 1.5x, './cursors/point-2x.png' 2x, './cursors/point-3x.png' 3x) 10 2, pointer;
+}
+/* Cards that drag onto each other in the Muster; the buttons on them keep their own. */
+.cards li.musters {
+  cursor: url('./cursors/grab-1x.png') 15 17, grab;
+  cursor: image-set('./cursors/grab-1x.png' 1x, './cursors/grab-1.5x.png' 1.5x, './cursors/grab-2x.png' 2x, './cursors/grab-3x.png' 3x) 15 17, grab;
+}
+/* The monster in the arena, once a click strikes it. */
+#game[data-over=strike] {
+  cursor: url('./cursors/sword-1x.png') 2 2, pointer;
+  cursor: image-set('./cursors/sword-1x.png' 1x, './cursors/sword-1.5x.png' 1.5x, './cursors/sword-2x.png' 2x, './cursors/sword-3x.png' 3x) 2 2, pointer;
+}
+button:disabled {
+  cursor: url('./cursors/no-1x.png') 2 2, not-allowed;
+  cursor: image-set('./cursors/no-1x.png' 1x, './cursors/no-1.5x.png' 1.5x, './cursors/no-2x.png' 2x, './cursors/no-3x.png' 3x) 2 2, not-allowed;
+}
+/* Text worth selecting. */
+pre.chronicle { cursor: text; }
