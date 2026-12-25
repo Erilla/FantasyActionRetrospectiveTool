@@ -41,3 +41,25 @@ export function spread(boxes: LabelBox[], last: (Shift | undefined)[] = [], soli
     return best;
   });
 }
+
+/** What the page's fonts can do, as far as `lettered` needs it. */
+export type Fonts = Pick<FontFaceSet, 'load' | 'addEventListener'>;
+/**
+ * Keeps pictures with text in them. The font comes in pieces, one for each script, and a piece is fetched when it is
+ * first needed: until then the text is drawn in another font. So each new text asks for its piece, and all is drawn
+ * again once a piece has come.
+ */
+export function lettered<P>(fonts: Fonts | undefined, most = 200) {
+  const kept = new Map<string, P>();
+  fonts?.addEventListener('loadingdone', () => kept.clear());
+  return (key: string, font: string, text: string, draw: () => P): P => {
+    const was = kept.get(key);
+    if (was !== undefined) return was;
+    if (kept.size >= most) kept.clear();
+    // with no network the text stays in the other font
+    fonts?.load(font, text).catch(() => {});
+    const picture = draw();
+    kept.set(key, picture);
+    return picture;
+  };
+}

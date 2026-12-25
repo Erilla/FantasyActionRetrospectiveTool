@@ -15,8 +15,8 @@ function storage(name: 'localStorage' | 'sessionStorage', items: Record<string, 
 storage('localStorage', {});
 storage('sessionStorage', {});
 const { chronicle } = await import('../client/src/ui.ts');
-const { firstToChoose, spread } = await import('../client/src/labels.ts');
-import type { LabelBox } from '../client/src/labels.ts';
+const { firstToChoose, lettered, spread } = await import('../client/src/labels.ts');
+import type { Fonts, LabelBox } from '../client/src/labels.ts';
 const { outbox } = await import('../client/src/outbox.ts');
 const { local, secret, session, takeRefusal } = await import('../client/src/store.ts');
 afterEach(() => { storage('localStorage', {}); storage('sessionStorage', {}); });
@@ -316,4 +316,16 @@ test('names keep off the monster, the signs and your hero', () => {
     assert.deepEqual(spread([mine], [shift], [monster]), [shift], 'and it stays there');
   }
   assert.deepEqual(spread([{ x: 100, y: 100, w: 80, h: 10 }], [], [monster]), [[0, 0]], 'far away nothing moves');
+});
+
+test('a name drawn before its letters have loaded is drawn again once they have', () => {
+  const asked: string[] = [], heard: (() => void)[] = [];
+  const fonts = { load: async (_font: string, text = '') => { asked.push(text); return []; }, addEventListener: (name: string, fn: () => void) => { assert.equal(name, 'loadingdone'); heard.push(fn); } };
+  let drawn = 0;
+  const picture = lettered<number>(fonts as unknown as Fonts), name = (text: string) => picture(text, '8px x', text, () => ++drawn);
+  assert.deepEqual([name('Борис'), name('Борис'), name('Ελένη')], [1, 1, 2], 'kept while nothing loads');
+  assert.deepEqual(asked, ['Борис', 'Ελένη'], 'each asks for its own letters, once');
+  heard.forEach((fn) => fn());
+  assert.deepEqual([name('Борис'), name('Борис')], [3, 3]);
+  assert.equal(lettered<number>(undefined)('a', '8px x', 'a', () => 7), 7, 'and it does without a page');
 });

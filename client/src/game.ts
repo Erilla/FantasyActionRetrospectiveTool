@@ -1,6 +1,6 @@
 import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME, DUEL_HP, closedIn, offersDuel, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase, type RoomView } from '../../shared/types';
 import { characters } from '../../shared/text';
-import { firstToChoose, overlap, spread, type LabelBox, type Shift } from './labels';
+import { firstToChoose, lettered, overlap, spread, type LabelBox, type Shift } from './labels';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, setTune, sfx } from './audio';
@@ -1471,14 +1471,14 @@ let past = 0, lift = 0;
 const ease = (from: number, to: number) => (Math.abs(to - from) < 0.2 ? to : from + (to - from) * 0.15);
 
 /** A name with its level, ready to be drawn faded: letters and outline fade as one. */
-const tags = new Map<string, HTMLCanvasElement>();
+const tags = lettered<HTMLCanvasElement>(document.fonts);
 function nameTag(name: string, level: number, colour: string) {
-  const key = `${scale}|${level}|${colour}|${name}`;
-  let c = tags.get(key);
-  if (c) return c;
-  if (tags.size > 200) tags.clear();
-  const font = `${scale * 4}px "Press Start 2P", monospace`, badge = levelBadgeWidth(level) * scale;
-  c = document.createElement('canvas');
+  const font = `${scale * 4}px "Press Start 2P", monospace`;
+  return tags(`${scale}|${level}|${colour}|${name}`, font, name, () => drawNameTag(font, name, level, colour));
+}
+function drawNameTag(font: string, name: string, level: number, colour: string) {
+  const badge = levelBadgeWidth(level) * scale;
+  const c = document.createElement('canvas');
   let t = c.getContext('2d')!;
   t.font = font;
   c.width = Math.ceil(badge + 2 * scale + t.measureText(name).width) + 4;
@@ -1492,7 +1492,6 @@ function nameTag(name: string, level: number, colour: string) {
   for (const [ax, ay] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, -2], [-2, 2], [2, 2]]) t.fillText(name, x + ax, y + ay);
   t.fillStyle = colour;
   t.fillText(name, x, y);
-  tags.set(key, c);
   return c;
 }
 
