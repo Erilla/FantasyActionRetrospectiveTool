@@ -302,11 +302,19 @@ export function heroSprite(cls: HeroClass, dir: number, frame: number, atk: bool
   return sprite(key, 20, 28, (g) => (cultist ? paintCultist(g, cls, dir, frame, atk) : paintHero(g, cls, dir, frame, atk, SKINS[skin], HAIRS[hair])));
 }
 
+const crownSprite = () => sprite('crown', 9, 5, (g) => {
+  const r = rect(g);
+  r(GOLD, 0, 2, 9, 3); for (const x of [0, 4, 8]) r(GOLD, x, 0, 1, 2);
+  r('#fff2a0', 0, 2, 9, 1); r('#e0455a', 4, 3, 1, 1); r('#6fe0ff', 2, 3, 1, 1); r('#6fe0ff', 6, 3, 1, 1);
+});
+
 /** Draws a hero with their feet centred on (x, y). dir: 0 down, 1 left, 2 right, 3 up. */
-export function drawHero(g: Ctx, x: number, y: number, cls: HeroClass, dir: number, moving: boolean, t: number, atk: boolean, seed: number, cultist = false) {
+export function drawHero(g: Ctx, x: number, y: number, cls: HeroClass, dir: number, moving: boolean, t: number, atk: boolean, seed: number, cultist = false, crown = false) {
   const frame = moving ? Math.floor(t * 8) % 4 : 0;
   shadow(g, x, y, 6);
   g.drawImage(heroSprite(cls, dir, frame, atk, seed, cultist), Math.round(x) - 11, Math.round(y) - 27);
+  // it bobs with the head as they walk
+  if (crown) blit(g, crownSprite(), Math.round(x) + (dir === 1 ? -0.5 : 0.5), Math.round(y) - 20 + (frame % 2));
 }
 
 // ---------- monsters, chests, scrolls ----------
@@ -624,14 +632,60 @@ export const wellSprite = () => sprite('well', 24, 32, (g) => {
   r('#4aa63f', 1, 30, 4, 2); r('#4aa63f', 18, 31, 4, 1);
 });
 
-export const scarecrowSprite = () => sprite('scarecrow', 20, 32, (g) => {
+/** `look` turns its head left (-1) or right (1). */
+export const scarecrowSprite = (look = 0, blink = false) => sprite(`scarecrow|${look}|${blink}`, 20, 32, (g) => {
   const r = rect(g);
   r('#6b4423', 9, 14, 2, 18); r('#6b4423', 1, 14, 18, 2);
   r('#3f6fb8', 5, 13, 10, 10); r('#2f5590', 12, 13, 3, 10); r('#e8c04a', 0, 13, 3, 4); r('#e8c04a', 17, 13, 3, 4);
   r('#e0455a', 8, 15, 2, 2); r('#e8c04a', 5, 23, 10, 2);
-  r('#f0d9a0', 6, 5, 8, 8); r(INK, 8, 8, 1, 2); r(INK, 11, 8, 1, 2); r('#b5654a', 8, 11, 4, 1);
-  r('#c9823c', 3, 4, 14, 2); r('#c9823c', 6, 0, 8, 4); r('#8a4a16', 6, 3, 8, 1); r('#e09a50', 7, 0, 3, 1);
+  r('#f0d9a0', 6, 5, 8, 8);
+  const face = look * 2;
+  for (const x of [8, 11]) if (blink) r('#8a5a2e', x + face, 9, 1, 1); else r(INK, x + face, 8, 1, 2);
+  r('#b5654a', 8 + face, 11, 4, 1);
+  r('#c9823c', 3 + look, 4, 14, 2); r('#c9823c', 6, 0, 8, 4); r('#8a4a16', 6, 3, 8, 1); r('#e09a50', 7, 0, 3, 1);
 });
+
+/** The stone from inside a broken rock, with the sword standing in it or the slit it left. */
+export const swordSprite = (out: boolean) => sprite(`sword|${out}`, 18, 27, (g) => {
+  const r = rect(g);
+  if (!out) {
+    r('#dfe6ee', 8, 7, 3, 13); r('#ffffff', 8, 7, 1, 13); r('#9aa8bc', 10, 7, 1, 13);
+    r(GOLD, 5, 6, 9, 2); r('#fff2a0', 5, 6, 9, 1); r('#7a2a4a', 8, 2, 3, 4); r(GOLD, 8, 0, 3, 2); r('#e0455a', 9, 1, 1, 1);
+  }
+  disc(g, 9, 22, 8, 4, '#8d8794'); disc(g, 7, 20, 5, 3, '#a39eab'); r('#8d8794', 2, 23, 15, 4);
+  r('#c4bfca', 4, 18, 6, 1); r('#6e6875', 12, 21, 3, 1); r('#6e6875', 4, 24, 4, 1);
+  r(INK, 7, 19, 5, 1);
+  r('#4aa63f', 1, 25, 4, 2); r('#4aa63f', 14, 26, 3, 1);
+});
+
+/** A pale lady of a ghost, facing the way she drifts, with a lantern that went out long ago. */
+export const ghostSprite = (frame: number) => sprite(`ghost|${frame}`, 22, 30, (g) => {
+  const r = rect(g), veil = '#dff2ff', shade = '#a9cbe8', deep = '#5f86ad';
+  disc(g, 10, 7, 6, 7, veil); r(veil, 5, 8, 11, 14); r(shade, 5, 8, 2, 14);
+  for (let y = 18; y < 28; y++) { const w = Math.max(2, 13 - (y - 18)), x = 5 - Math.round((y - 18) / 3) + ((y >> 1) + frame) % 2; r(y > 24 ? shade : veil, x, y, w, 1); }
+  r('#ffffff', 9, 1, 4, 1); r(shade, 7, 3, 1, 5);
+  r(deep, 10, 6, 2, 3); r(deep, 14, 6, 2, 3); r(deep, 12, 11, 2, 2);
+  r(veil, 13, 14, 6, 2); r(shade, 13, 16, 5, 1);
+  r(deep, 18, 14, 1, 3); r(shade, 16, 17, 5, 1); r('#bfe8f8', 16, 18, 5, 4); r(deep, 18, 19, 1, 2); r(shade, 16, 22, 5, 1);
+}, '#7fa3c8');
+
+/** The spirit of the last tree: all bark, twigs and temper. */
+export const spiritSprite = (shout: boolean) => sprite(`spirit|${shout}`, 50, 54, (g) => {
+  const r = rect(g), rnd = seeded(91);
+  // roots trailing into mist, trunk, and two branches for arms
+  for (let y = 40; y < 54; y++) for (const [x, k] of [[17, -0.5], [24, 0.1], [30, 0.5]]) r('#4c7a4a', x + (y - 40) * k, y, Math.max(1, 5 - (y - 40) / 3), 1);
+  r('#5b7a4a', 15, 16, 20, 27); r('#4c6a40', 30, 16, 5, 27); r('#7a9a5a', 16, 18, 2, 22);
+  for (let k = 0; k < 13; k++) { r('#5b7a4a', 14 - k, 27 - k, 3, 3); r('#5b7a4a', 33 + k, 27 - k, 3, 3); }
+  for (const [x, y] of [[0, 11], [3, 9], [6, 12], [47, 11], [44, 9], [41, 12]]) r('#7a9a5a', x, y, 2, 6);
+  disc(g, 25, 10, 17, 9, '#3f9a4a'); disc(g, 13, 13, 7, 5, '#3f9a4a'); disc(g, 37, 13, 7, 5, '#3f9a4a');
+  dab(g, 46, rnd, 50, 17, (x, y) => (x + y > 40 ? '#2a7a48' : rnd() < 0.4 ? '#a6ec8a' : '#62b872'));
+  // eyes under a scowl, and a jagged mouth
+  r(INK, 17, 23, 7, 5); r(INK, 27, 23, 7, 5); r('#ffe14a', 18, 24, 5, 3); r('#ffe14a', 28, 24, 5, 3); r('#d0342c', 21, 25, 2, 2); r('#d0342c', 28, 25, 2, 2);
+  for (let k = 0; k < 7; k++) { r('#2f4a2a', 17 + k, 20 + k / 2, 1, 3); r('#2f4a2a', 33 - k, 20 + k / 2, 1, 3); }
+  const h = shout ? 7 : 3;
+  r(INK, 18, 32, 14, h);
+  for (let x = 18; x < 32; x += 4) { r('#d9e8b0', x, 32, 2, 2); if (shout) r('#d9e8b0', x + 2, 37, 2, 2); }
+}, '#1f4a30');
 
 export const goldSprite = () => sprite('gold', 34, 22, (g) => {
   const r = rect(g), rnd = seeded(8);

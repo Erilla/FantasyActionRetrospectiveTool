@@ -188,7 +188,7 @@ const FIELDS: Record<string, string[]> = {
   join: ['room', 'name', 'cls', 'token', 'create'], move: ['x', 'y', 'dir', 'moving'], addCard: ['kind', 'text'], delCard: ['id'], editCard: ['id', 'text'],
   vote: ['id', 'coin', 'd'], group: ['id', 'into'], ungroup: ['id'], nameGroup: ['id', 'name'], phase: ['phase'], topic: ['d'], attack: [],
   addAction: ['text', 'owner', 'cardId', 'accept'], toggleAction: ['id'], delAction: ['id'], claimGm: [], giveGm: ['to'], release: ['name'], setClass: ['cls'], emote: ['e'],
-  poke: ['what', 'i'], lamp: ['i'], chop: ['i'], mood: ['v'], challenge: ['to'], answer: ['yes'], duelHit: [], forfeit: [], nonsense: ['x'], constructor: [], __proto__: [],
+  poke: ['what', 'i'], lamp: ['i'], chop: ['i'], mood: ['v'], challenge: ['to'], answer: ['yes'], duelHit: [], pull: [], forfeit: [], nonsense: ['x'], constructor: [], __proto__: [],
 };
 
 test('no message, however broken, stops the server, harms the save or reaches another realm', { timeout: 90_000 }, async (t) => {

@@ -87,7 +87,7 @@ const put = (v: O, ...tiles: [number, number][]) => { for (const [x, y] of tiles
 export const decor: { x: number; y: number; kind: 'crop0' | 'crop1' | 'crop2' | 'reed' | 'shroom' | 'glow' }[] = [];
 
 /** Something a hero can walk up to and press E at. `id` says what it is; `i` picks one of several (a lamp). */
-export interface Spot { id: 'fire' | 'pond' | 'bar' | 'cheers' | 'chop' | 'gong' | 'notice' | 'well' | 'dummy' | 'lamp' | 'crop'; x: number; y: number; r: number; verb: string; i?: number }
+export interface Spot { id: 'fire' | 'pond' | 'bar' | 'cheers' | 'chop' | 'gong' | 'notice' | 'well' | 'dummy' | 'lamp' | 'crop' | 'sword'; x: number; y: number; r: number; verb: string; i?: number }
 export const SPOTS: Spot[] = [];
 /** Ripe crops that can be picked, by index; and where fireflies gather. */
 export const CROPS: { x: number; y: number }[] = [];
@@ -230,6 +230,9 @@ export function choppable(i: number): 'tree' | 'rock' | null {
   return o === O.Tree || o === O.Palm ? 'tree' : o === O.Rock || o === O.Stalagmite ? 'rock' : null;
 }
 
+/** Every tree that can be felled. */
+export const TREES = [...objects.keys()].filter((i) => choppable(i) === 'tree');
+
 export function solidTile(tx: number, ty: number) {
   if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return true;
   const i = at(tx, ty);
@@ -253,6 +256,24 @@ export function slotPos(kind: CardKind, i: number): [number, number] {
   const base = kind === 'treasure' ? 6 : 34;
   const col = i % 6, row = Math.floor(i / 6) % 4, wrap = Math.floor(i / 24);
   return [(base + col * 2) * T + 8 + wrap * 5, (6 + row * 2) * T + 12 + wrap * 3];
+}
+
+/** The nearest spot to (x, y) that a hero can walk away from, or null if this is one: trees can grow back round them. */
+export function freeSpot(x: number, y: number): [number, number] | null {
+  const from = at(Math.floor(SPAWN.x / T), Math.floor(SPAWN.y / T)), open = new Set([from]);
+  for (const i of open) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const tx = (i % MW) + dx, ty = Math.floor(i / MW) + dy;
+      if (!solidTile(tx, ty)) open.add(at(tx, ty));
+    }
+  }
+  if (!blocked(x, y) && open.has(at(Math.floor(x / T), Math.floor(y / T)))) return null;
+  let best: [number, number] = [SPAWN.x, SPAWN.y];
+  for (const i of open) {
+    const spot: [number, number] = [(i % MW) * T + 8, Math.floor(i / MW) * T + 10];
+    if (Math.hypot(spot[0] - x, spot[1] - y) < Math.hypot(best[0] - x, best[1] - y)) best = spot;
+  }
+  return best;
 }
 
 /** Breadth-first route between two pixel positions, as tile-centre waypoints. */

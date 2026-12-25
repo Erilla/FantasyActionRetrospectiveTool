@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, levelOf,
+  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, PULL_TIME, SPIRIT_TIME, levelOf,
   type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
@@ -14,7 +14,7 @@ import { admit, hashToken, type HeroKey } from './heroes.ts';
 import { ADDRESS_LIMITS, CONN_LIMITS, MAX_CONNS_PER_ADDRESS, addressOf, allowance, allowances, anyLeft, forgetAddresses, type Address, type Allowance, type Allowances } from './limits.ts';
 import { webServer } from './web.ts';
 import { clean, fit, isGlitch } from '../shared/text.ts';
-import { FELL_HITS, MH, MW, RING_EXIT, RING_START, T, choppable, inRing } from '../shared/map.ts';
+import { FELL_HITS, MH, MW, POND, RING_EXIT, RING_START, T, TREES, choppable, inRing } from '../shared/map.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,6 +25,15 @@ const MAX_CARDS = 300;
 const MAX_HEROES = 100;
 /** How long a realm stays in memory once nobody is in it. */
 const EMPTY_REALM_MS = Number(process.env.EMPTY_REALM_MS ?? 5 * 60_000);
+/** How many stones one hero skips before the duck has had enough, how long it follows them, and how long it then rests. */
+const DUCK_STONES = 10;
+const DUCK_MS = Number(process.env.DUCK_MS ?? 60_000);
+/** The least time between two ghosts. */
+const GHOST_REST = 90_000;
+/** The chance that a broken rock holds the sword, and that a pull brings it out. */
+const SWORD_LUCK = 0.12, PULL_LUCK = 0.05;
+/** A roll from 0 up to 1, where low is lucky. The tests start the server with their own `LUCK`; nothing a player sends can sway it. */
+const luck = () => (process.env.LUCK ? Number(process.env.LUCK) : Math.random());
 /** Paid to whoever pledges a quest, and taken back if it is removed. */
 const PLEDGE_XP = 5;
 
@@ -76,6 +85,9 @@ interface RoomData {
   stats: Stats;
   /** Heroes who typed glitch text. */
   cultists: string[];
+  /** The sword in the stone, once found, and the hero who pulled it out ('' until someone has). */
+  sword: { i: number; out: boolean } | null;
+  crown: string;
 }
 /** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
 interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
@@ -88,6 +100,11 @@ interface Room extends RoomData {
   duel: Duel | null;
   /** Challenges waiting for an answer, by the challenger's id. */
   challenges: Map<number, { to: number; until: number }>;
+  /** Whom the duck is following, until when, and when it will next take offence. */
+  duck: { after: Conn; until: number } | null; duckRested: number;
+  /** When the forest grows back, while the spirit of the last tree speaks (0 otherwise). */
+  regrowAt: number;
+  lastGhost: number;
 }
 interface Conn {
   /** `browser` is the hash of the secret it joined its realm with. */
@@ -96,7 +113,9 @@ interface Conn {
   /** Whether a real position has arrived yet (the first one isn't counted as walking). */
   placed: boolean;
   beer: { sips: number; until: number } | null;
-  lastChallenge: number; lastDuelHit: number;
+  lastChallenge: number; lastDuelHit: number; lastPull: number;
+  /** Stones skipped at the pond since the duck was last ashore. */
+  skipped: number;
   /** Times in a row it has been asked whether it is still there without a word back. */
   silent: number;
   /** What is left of its message limits (see LIMITS), and when it was last told it had passed one. */
@@ -126,8 +145,9 @@ function newRoom(code: string): Room {
   return {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0,
-    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [],
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '',
     conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, duel: null, challenges: new Map(),
+    duck: null, duckRested: 0, regrowAt: 0, lastGhost: 0,
   };
 }
 
@@ -164,6 +184,12 @@ function parseRoom(code: string, json: string): Room {
   for (const card of room.cards) card.votes = byName(card.votes);
   // Realms saved before the whispers have no cultists.
   if (!Array.isArray(room.cultists)) room.cultists = [];
+  // Realms saved before the sword have neither.
+  const { sword } = room;
+  room.sword = sword && choppable(sword.i) === 'rock' ? { i: sword.i, out: !!sword.out } : null;
+  if (typeof room.crown !== 'string') room.crown = '';
+  // Its forest was all felled, and the server stopped before it grew back (or it is from before it did).
+  if (forestGone(room)) regrow(room);
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
   room.heroes ??= [];
   // Realms saved before the flat bonuses paid 10 XP a card as it was added, and for each coin once the adventure began.
@@ -201,7 +227,7 @@ function replaceFile(from: string, to: string) {
 function writeRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = undefined;
-  const { conns: _c, saveTimer: _s, lastGong: _g, leftAt: _l, dirty: _d, untold: _t, duel: _u, challenges: _h, ...data } = room;
+  const { conns: _c, saveTimer: _s, lastGong: _g, leftAt: _l, dirty: _d, untold: _t, duel: _u, challenges: _h, duck: _k, duckRested: _r, regrowAt: _a, lastGhost: _o, ...data } = room;
   room.dirty = false;
   try {
     fs.mkdirSync(DATA, { recursive: true });
@@ -273,6 +299,13 @@ const blowsOn = (room: Room, i: number) => {
   return !f ? 0 : f.hits < FELL_HITS && Date.now() - f.at > 60_000 ? 0 : f.hits;
 };
 
+const forestGone = (room: Room) => TREES.every((i) => (room.felled[i]?.hits ?? 0) >= FELL_HITS);
+/** Every tree stands again; broken rocks stay broken. */
+function regrow(room: Room) {
+  room.regrowAt = 0;
+  for (const i of TREES) delete room.felled[i];
+}
+
 const moodCounts = (room: Room) => {
   const counts = MOODS.map(() => 0);
   for (const v of Object.values(room.mood)) if (counts[v - 1] !== undefined) counts[v - 1] += 1;
@@ -303,7 +336,7 @@ function view(room: Room, conn: Conn): RoomView {
     phase: room.phase,
     gm: room.gm,
     gmOnline: online.some((c) => c.name === room.gm),
-    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name) })),
+    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name), crown: room.crown === c.name })),
     cards: room.cards.map((card) => {
       const mine = card.author === conn.name;
       return {
@@ -332,6 +365,8 @@ function view(room: Room, conn: Conn): RoomView {
     duel: duelView(room),
     challenge: incoming(room, conn),
     challenging: outgoing(room, conn),
+    duck: room.duck?.after.id ?? null,
+    sword: room.sword,
   };
 }
 
@@ -345,16 +380,18 @@ const awayHeroes = (room: Room) => {
 
 /**
  * Whether a hero has done anything in the retro that counts: a card, a coin, a quest, a mood stone, XP, or a turn to
- * the whispers, which there is no going back on. Walking about, waving and the like do not, nor does holding the staff.
+ * the whispers, which there is no going back on. Walking about, waving and the like do not, nor does holding the staff
+ * or wearing the crown: those go on with the hero under their new name (see `forget`).
  */
 const leftTrace = (room: Room, name: string) =>
   room.xp[name] > 0 || !!room.mood[name] || room.cultists.includes(name)
   || room.cards.some((c) => c.author === name || (name in c.votes && COINS.some((k) => c.votes[name][k] > 0)))
   || room.actions.some((a) => a.by === name || a.owner === name || a.paid?.names.includes(name));
 
-/** Removes every mention of a hero who has left no trace (see `leftTrace`). `heir` gets the staff, if they held it. */
+/** Removes every mention of a hero who has left no trace (see `leftTrace`). `heir` gets the staff and the crown, if they had them. */
 function forget(room: Room, name: string, heir: string) {
   if (room.gm === name) room.gm = heir;
+  if (room.crown === name) room.crown = heir;
   delete room.xp[name];
   delete room.stats[name];
   for (const card of room.cards) delete card.votes[name];
@@ -559,8 +596,9 @@ function endDuel(room: Room, win: Conn | null, lose: Conn | null, how: DuelEnd) 
   tallied(room);
 }
 
-/** A hero leaving the realm drops out of any duel or challenge. */
+/** A hero leaving the realm drops out of any duel or challenge, and the duck goes home. */
 function dropOut(room: Room, conn: Conn) {
+  if (room.duck?.after === conn) duckHome(room);
   const d = room.duel;
   if (d && (d.a === conn || d.b === conn)) endDuel(room, d.a === conn ? d.b : d.a, conn, 'left');
   if (room.challenges.delete(conn.id)) { /* their challenge goes with them */ }
@@ -619,6 +657,32 @@ function duelHit(room: Room, conn: Conn) {
   return true;
 }
 
+// ---------- secrets (see docs/secrets.md) ----------
+
+function duckHome(room: Room) {
+  room.duck = null;
+  room.duckRested = Date.now() + DUCK_MS;
+}
+
+/** A stone skipped across the pond. One too many from the same hero brings the duck ashore; true if it did. */
+function skipped(room: Room, conn: Conn) {
+  if (room.duck || Date.now() < room.duckRested || Math.hypot(conn.x - POND.x, conn.y - POND.y) > 80 || ++conn.skipped < DUCK_STONES) return false;
+  for (const c of room.conns.values()) c.skipped = 0;
+  room.duck = { after: conn, until: Date.now() + DUCK_MS };
+  return true;
+}
+
+function pull(room: Room, conn: Conn) {
+  const { sword } = room, now = Date.now();
+  if (!sword || sword.out || now - conn.lastPull < PULL_TIME) return false;
+  if (Math.hypot(conn.x - ((sword.i % MW) * T + 8), conn.y - (Math.floor(sword.i / MW) * T + 8)) > 32) return false;
+  conn.lastPull = now;
+  const ok = luck() < PULL_LUCK;
+  if (ok) { sword.out = true; room.crown = conn.name; }
+  fxAll(room, { k: 'pull', by: conn.id, ok });
+  return ok;
+}
+
 const REFUSALS: Record<Refusal, (code: string, hero?: string) => string> = {
   missing: (code) => `No realm with that code: ${code}`,
   taken: (code) => `There is already a realm with that code: ${code}`,
@@ -647,7 +711,7 @@ const within = (v: unknown, max: number) => Math.max(0, Math.min(max, Number(v) 
  * player does: walking sends ten messages a second, and nobody clicks fifteen times a second for long.
  */
 const LIMITS = { all: { burst: 200, rate: 60 }, heavy: { burst: 60, rate: 15 } };
-const LIGHT = new Set(['move', 'emote', 'attack', 'poke', 'lamp', 'chop', 'duelHit']);
+const LIGHT = new Set(['move', 'emote', 'attack', 'poke', 'lamp', 'chop', 'duelHit', 'pull']);
 function spend(conn: Conn, kind: keyof typeof LIMITS) {
   const now = Date.now();
   if (anyLeft(conn.allowance[kind], LIMITS[kind])) { conn.allowance[kind].left -= 1; return true; }
@@ -979,8 +1043,12 @@ function handle(conn: Conn, msg: ClientMsg) {
           break;
         }
         case 'fire': bump(room, conn.name, 'logs'); fxAll(room, { k: 'poke', by: conn.id, what: 'fire' }); break;
-        case 'stone': bump(room, conn.name, 'stones'); fxAll(room, { k: 'poke', by: conn.id, what: 'stone' }); break;
-        case 'gong': bump(room, conn.name, 'gongs'); fxAll(room, { k: 'poke', by: conn.id, what: 'gong' }); break;
+        case 'stone': bump(room, conn.name, 'stones'); fxAll(room, { k: 'poke', by: conn.id, what: 'stone' }); if (skipped(room, conn)) return sync(room); break;
+        case 'gong':
+          bump(room, conn.name, 'gongs');
+          fxAll(room, { k: 'poke', by: conn.id, what: 'gong' });
+          if (!room.lamps.some(Boolean) && now - room.lastGhost > GHOST_REST) { room.lastGhost = now; fxAll(room, { k: 'ghost' }); }
+          break;
         default: return fxAll(room, { k: 'poke', by: conn.id, what: msg.what });
       }
       tallied(room);
@@ -1002,8 +1070,17 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (gem) bump(room, conn.name, 'gems');
       if (done) bump(room, conn.name, kind === 'tree' ? 'trees' : 'rocks');
       fxAll(room, { k: 'chop', by: conn.id, i, hits, done, gem });
+      if (done && kind === 'rock' && !room.sword && luck() < SWORD_LUCK) {
+        room.sword = { i, out: false };
+        fxAll(room, { k: 'sword', i });
+      }
+      if (done && kind === 'tree' && forestGone(room)) {
+        room.regrowAt = now + SPIRIT_TIME;
+        fxAll(room, { k: 'spirit', i });
+      }
       break;
     }
+    case 'pull': if (!pull(room, conn)) return; break;
     case 'challenge': challenge(room, conn, Number(msg.to)); break;
     case 'answer': answer(room, conn, !!msg.yes); break;
     case 'duelHit': if (!duelHit(room, conn)) return; break;
@@ -1061,7 +1138,7 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws, req) => {
   const address = addressOf(req);
   address.conns += 1;
-  const conn: Conn = { id: nextConn++, ws, name: '', browser: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastWarned: 0, snubs: new Map(), silent: 0,
+  const conn: Conn = { id: nextConn++, ws, name: '', browser: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastPull: 0, skipped: 0, lastWarned: 0, snubs: new Map(), silent: 0,
     allowance: { all: allowance(LIMITS.all), heavy: allowance(LIMITS.heavy) }, entries: allowances(CONN_LIMITS), address };
   open.add(conn);
   ws.on('pong', () => { conn.silent = 0; });
@@ -1106,11 +1183,13 @@ setInterval(() => {
   }
 }, 3000);
 
-// Challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
+// The duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
     let changed = false;
+    if (room.duck && room.duck.until <= now) { duckHome(room); changed = true; }
+    if (room.regrowAt && room.regrowAt <= now) { regrow(room); fxAll(room, { k: 'regrow' }); changed = true; }
     for (const [from, c] of room.challenges) {
       if (c.until > now) continue;
       room.challenges.delete(from);

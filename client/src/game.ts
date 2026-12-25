@@ -1,12 +1,13 @@
-import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase } from '../../shared/types';
+import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME, DUEL_HP, closedIn, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase } from '../../shared/types';
 import { characters } from '../../shared/text';
 import { firstToChoose, spread, type Shift } from './labels';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
-import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, hash, lampSprite } from './sprites';
-import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, choppable, felled, inRing } from '../../shared/map';
+import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
+import { gaze, pondDuck, stepDuck } from './secrets';
+import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
   BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, follow, renderMap, slotPos, zoneAt,
   arenaFloor, rng, type Prop, type Spot, type Zone,
@@ -90,12 +91,18 @@ const fireworks: { at: number; x: number; y: number }[] = [];
 const VEG = ['🥕', '🥬', '🍅', '🌽', '🥔', '🧅'];
 const DUMMY = SPOTS.find((s) => s.id === 'dummy')!;
 /** Spots that work with E or SPACE but show no hint: heroes find these by poking about. */
-const QUIET = new Set<string>(['chop', 'lamp', 'fire']);
+const QUIET = new Set<string>(['chop', 'lamp', 'fire', 'sword']);
 const WELL = SPOTS.find((s) => s.id === 'well')!;
 const GONG = SPOTS.find((s) => s.id === 'gong')!;
 const DUMMY_TARGET = { x: DUMMY.x, y: DUMMY.y - 18 };
 /** The pond's duck paddles about and keeps its distance from heroes. */
-const duck = { x: POND.x + 10, y: POND.y + 4, vx: 6, vy: 0, dir: 1, quacked: 0 };
+const duck = pondDuck();
+// The village's secrets (docs/secrets.md): when each began, by the clock.
+let ghostAt = -99, pullAt = -9, lastPull = 0;
+let spirit: { x: number; y: number; at: number } | null = null;
+/** Trees growing back, by tile, and when each starts. */
+const growing = new Map<number, number>();
+const GROW_TIME = 0.9, GHOST_TIME = 9;
 /** Fireflies hover near the glowing mushrooms and the forest's edge, and scatter when a hero comes close. */
 const flies = GLOWS.flatMap((g, k) => Array.from({ length: 5 }, (_, i) => ({ hx: g.x, hy: g.y, seed: k * 7 + i, ox: 0, oy: 0 })));
 let shake = 0, jolt = 0, flash = 0, lastAttack = 0, lastSent = '';
@@ -264,7 +271,8 @@ const nearBoss = () => Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 72;
 
 export function interact() {
   if (myDuel()) duelAttack();
-  else if (spot) useSpot(spot);
+  // In the lair, E is for the board, and SPACE for the sword.
+  else if (spot && !(spot.id === 'sword' && zone && zone.id !== 'arena')) useSpot(spot);
   else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
   else if (zone?.id === 'arena') attack();
   else if (myBeer()) sip();
@@ -288,6 +296,13 @@ function chop(i: number) {
   G.send({ t: 'chop', i });
 }
 
+function pull() {
+  const now = performance.now();
+  if (now - lastPull < PULL_TIME + 50) return;
+  lastPull = now;
+  G.send({ t: 'pull' });
+}
+
 function useSpot(s: Spot) {
   switch (s.id) {
     case 'notice': return hooks.onOpen('log');
@@ -300,6 +315,7 @@ function useSpot(s: Spot) {
     case 'bar': return G.send({ t: 'poke', what: 'beer' });
     case 'cheers': return G.send({ t: 'poke', what: 'cheers' });
     case 'chop': return chop(s.i ?? 0);
+    case 'sword': return pull();
     case 'gong': return G.send({ t: 'poke', what: 'gong' });
   }
 }
@@ -321,6 +337,7 @@ export function attack() {
     // Away from the arena, SPACE trains on the dummy, chops and mines, toasts, or sips your beer.
     if (spot?.id === 'dummy') return train();
     if (spot?.id === 'chop') return chop(spot.i ?? 0);
+    if (spot?.id === 'sword') return pull();
     if (spot?.id === 'cheers') return G.send({ t: 'poke', what: 'cheers' });
     if (myBeer() && zone?.id !== 'arena') return sip();
   }
@@ -418,6 +435,52 @@ export function onFx(fx: Fx) {
       }
       break;
     }
+    case 'ghost':
+      ghostAt = clock;
+      sfx.ghost();
+      break;
+    case 'spirit': {
+      const [x, y] = tileFoot(fx.i);
+      spirit = { x, y, at: clock };
+      if (!still.matches) { burst(x, y - 10, ['#a6ec8a', '#62b872', '#5b7a4a'], 40, 80); shake = Math.max(shake, 0.3); }
+      sfx.spirit();
+      hooks.toast('An angry spirit rises from the last stump!');
+      break;
+    }
+    case 'regrow':
+      for (const i of TREES) {
+        struck.delete(i); falling.delete(i);
+        if (still.matches) continue;
+        growing.set(i, clock + Math.random() * 0.6);
+        const [x, y] = tileFoot(i);
+        if (Math.hypot(x - me.x, y - me.y) < 400) burst(x, y - 8, ['#7acb4c', '#4aa63f', '#d8f8c0'], 6, 50);
+      }
+      sfx.regrow();
+      hooks.toast('The forest has grown back.');
+      break;
+    case 'sword': {
+      const [x, y] = tileFoot(fx.i);
+      if (!still.matches) burst(x, y - 14, ['#ffffff', '#ffe14a', '#cfe6ff'], 24, 70);
+      sfx.unsheathe();
+      hooks.toast('There is a sword in the stone!');
+      break;
+    }
+    case 'pull': {
+      const hero = heroPos(fx.by), sword = G.room?.sword;
+      const name = G.room?.players.find((p) => p.id === fx.by)?.name ?? 'Someone';
+      pullAt = clock;
+      if (hero && sword) {
+        const [x, y] = tileFoot(sword.i);
+        hero.swing = 0.3;
+        hero.dir = Math.abs(x - hero.x) > Math.abs(y - 6 - hero.y) ? (x < hero.x ? 1 : 2) : y - 6 < hero.y ? 3 : 0;
+        if (fx.ok) {
+          burst(x, y - 16, ['#ffd54a', '#fff2a0', '#ffffff'], 40, 110);
+          for (let i = 0; i < 5; i++) fireworks.push({ at: clock + 0.3 + i * 0.3, x: x + Math.random() * 90 - 45, y: y - 40 - Math.random() * 30 });
+        } else floaters.push({ x: hero.x, y: hero.y - 30, text: ['Hnngh!', 'Oof!', 'Nnnf!', 'Stuck!'][Math.floor(Math.random() * 4)], colour: '#ffffff', life: 0.9 });
+      }
+      if (fx.ok) { sfx.unsheathe(); hooks.toast(`${name} pulls the sword from the stone! All hail ${name}!`); } else sfx.heave();
+      break;
+    }
     case 'duelHit': {
       const hero = heroPos(fx.by), foe = heroPos(fx.on);
       const cls = G.room?.players.find((p) => p.id === fx.by)?.cls ?? 'knight';
@@ -453,6 +516,9 @@ export function onFx(fx: Fx) {
       break;
   }
 }
+
+/** Where whatever grows or stands on a tile meets the ground. */
+const tileFoot = (i: number): [number, number] => [(i % MAP_W) * T + 8, Math.floor(i / MAP_W) * T + 14];
 
 /** Plays out what a hero did to something in the world. Everyone in the realm sees it. */
 function poked(by: number, what: string, i: number, v: number) {
@@ -660,8 +726,13 @@ function update(dt: number) {
   if (room && room.felled !== felledFrom) {
     felledFrom = room.felled;
     const gone = new Set(Object.entries(room.felled).filter(([, n]) => n >= FELL_HITS).map(([i]) => Number(i)));
-    for (const i of felled) if (!gone.has(i)) felled.delete(i);
+    const back = [...felled].filter((i) => !gone.has(i));
+    for (const i of back) felled.delete(i);
     for (const i of gone) felled.add(i);
+    // The forest is back, and a hero may be standing where a tree now does.
+    const spot = back.length && !inRing(me.x, me.y) ? freeSpot(me.x, me.y) : null;
+    if (spot) [me.x, me.y] = spot;
+    if (back.length) me.path = [];
   }
 
   // Out of a bout but still in the ring (say the server restarted mid-duel): step out by the gate.
@@ -687,6 +758,11 @@ function spotAt(): Spot | null {
   // Two heroes with beers close together can raise a toast.
   if (myBeer() && G.room?.players.some((p) => p.id !== G.room!.you.id && p.beer && (() => { const h = remotes.get(p.id); return !!h && Math.hypot(h.x - me.x, h.y - me.y) < 36; })())) {
     return { id: 'cheers', x: me.x, y: me.y, r: 36, verb: 'raise a toast: Cheers!' };
+  }
+  const sword = G.room?.sword;
+  if (sword && !sword.out) {
+    const [x, y] = tileFoot(sword.i);
+    if (Math.hypot(me.x - x, me.y - y + 6) < 22) return { id: 'sword', x, y, r: 22, verb: 'pull the sword' };
   }
   for (const s of SPOTS) {
     const d = Math.hypot(me.x - s.x, me.y - s.y);
@@ -725,7 +801,24 @@ function drawMug(x: number, y: number, sips: number) {
   rect(INK, x + 4, y - 4, 2, 1); rect(INK, x + 5, y - 4, 1, 4); rect(INK, x + 4, y - 1, 2, 1);
 }
 
+/** The duck ashore, after whoever has thrown one stone too many. True while it is off its pond. */
+function duckAshore(dt: number) {
+  const id = G.room?.duck ?? null;
+  const hero = id === null ? null : heroPos(id) ?? null;
+  // It is after someone this page has not been told the place of yet.
+  if (id !== null && !hero) return duck.mode !== 'pond';
+  const news = stepDuck(duck, hero, dt);
+  if (duck.mode === 'pond') return false;
+  if ((news === 'ashore' || clock - duck.quacked > 2.2 + Math.sin(clock) * 0.8) && hero) {
+    duck.quacked = clock;
+    if (Math.hypot(me.x - duck.x, me.y - duck.y) < 150) sfx.quack();
+    if (!still.matches) floaters.push({ x: duck.x, y: duck.y - 12, text: news === 'ashore' ? 'QUACK!!' : 'Quack!', colour: '#ffffff', life: 0.9 });
+  }
+  return true;
+}
+
 function moveDuck(dt: number) {
+  if (duckAshore(dt)) return;
   let near = Infinity, fx = 0, fy = 0;
   for (const h of [me, ...remotes.values()]) {
     const d = Math.hypot(duck.x - h.x, duck.y - h.y);
@@ -1231,8 +1324,24 @@ function render() {
     if (card.text && reach > 8 && d < tipDist) { tipDist = d; tip = { x, y: y - 22, text }; }
   };
 
+  const sword = room?.sword;
+  if (sword) {
+    const [x, y] = tileFoot(sword.i);
+    const since = clock - pullAt, off = !sword.out && since < 0.5 && !still.matches ? Math.round(Math.sin(since * 40)) : 0;
+    sprites.push({ y, draw: () => blit(g, swordSprite(sword.out), x + off, y) });
+    if (!sword.out && !still.matches && Math.random() < 0.012) particles.push({ x: x + Math.random() * 8 - 4, y: y - 20, vx: 0, vy: -10, colour: '#ffffff', life: 0.5, float: true });
+  }
   for (const p of props) {
     if (p.x < camX - 24 || p.x > camX + vw + 24 || p.y < camY - 4 || p.y > camY + vh + 52) continue;
+    if (sword && p.tile === sword.i) continue;
+    const grown = p.tile === undefined ? undefined : growing.get(p.tile);
+    if (grown !== undefined && !felled.has(p.tile!)) {
+      const k = Math.min(1, Math.max(0, clock - grown) / GROW_TIME);
+      if (k === 1) growing.delete(p.tile!);
+      const w = Math.round(p.img.width * k), h = Math.round(p.img.height * k);
+      if (w) sprites.push({ y: p.y, draw: () => g.drawImage(p.img, Math.round(p.x - w / 2), Math.round(p.y) - h + 1, w, h) });
+      continue;
+    }
     if (p.tile !== undefined && (struck.has(p.tile) || felled.has(p.tile))) { sprites.push({ y: p.y, draw: () => drawStruck(p) }); continue; }
     if (p.arena && stage < 3) { sprites.push({ y: p.y, draw: () => drawArenaProp(p, stage) }); continue; }
     if (!p.sway) { sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x, p.y) }); continue; }
@@ -1252,7 +1361,10 @@ function render() {
     const since = clock - (p.sway === 'gong' ? gongAt : p.sway === 'dummy' ? dummyAt : p.sway === 'barkeep' ? barkeepAt : swayAt.get(p) ?? -9);
     const amp = p.sway === 'gong' ? 1.6 : p.sway === 'dummy' ? 2 : p.sway === 'barkeep' ? 1 : 1.4;
     const off = since < 1 ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
-    sprites.push({ y: p.y, draw: () => blit(g, p.img, p.x + off, p.y) });
+    // the scarecrow keeps an eye on you, but only when nobody else could see it
+    const look = p.sway === 'dummy' ? gaze(me, remotes.values()) : null;
+    const img = look === null ? p.img : scarecrowSprite(look, clock % 3.4 < 0.16);
+    sprites.push({ y: p.y, draw: () => blit(g, img, p.x + off, p.y) });
   }
   for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(stage < 3 && sign.title === ARENA_SIGN ? { ...sign, sub: 'Under construction' } : sign) });
   if (closed) closedSprites(sprites);
@@ -1260,8 +1372,8 @@ function render() {
   if (clock - openedAt < 1.6) sprites.push({ y: RIBBON.y, draw: snappedRibbon });
   // the arena's braziers (the last two flames) are lit when it opens
   for (const [k, f] of FLAMES.entries()) if (k < 3 || stage === 3) sprites.push({ y: f.sort, draw: () => flame(f.x, f.y, f.big, k === 0 ? Math.max(0, Math.min(1, fireUntil - clock)) : 0) });
-  // the duck on the pond
-  sprites.push({ y: duck.y, draw: () => drawDuck(duck.x, duck.y, duck.dir) });
+  // the duck, on the pond or off it
+  sprites.push({ y: duck.y, draw: () => drawDuck(duck.x, duck.y, duck.dir, duck.mode !== 'pond' && !blockedByWater(duck.x, duck.y)) });
   for (const st of stones) {
     const p = Math.min(1, st.t / STONE_TIME);
     const hop = [0, 0.45, 0.68, 0.86, 1];
@@ -1348,7 +1460,7 @@ function render() {
       sprites.push({ y, draw: () => {
         const [mx, my] = mugAt({ x, y: y - hop, dir });
         if (beer && dir === 3) drawMug(mx, my, beer);
-        drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed, p.cultist);
+        drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed, p.cultist, p.crown);
         if (beer && dir !== 3) drawMug(mx, my - (swing > 0 ? 4 : 0), beer);
       } });
       if (room.duel && (room.duel.a === p.id || room.duel.b === p.id)) {
@@ -1411,6 +1523,8 @@ function render() {
   drawLighting(g, { scale, ox, oy, w: canvas.width, h: canvas.height }, lightsFor(room, closed), sparks);
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
+  drawGhost();
+  drawSpirit();
   for (const s of smoke) { g.globalAlpha = Math.min(0.75, s.life); disc(g, s.x, s.y, s.r, s.r * 0.85, s.colour); }
   g.globalAlpha = 1;
   for (const p of particles) { g.fillStyle = p.colour; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
@@ -1462,6 +1576,12 @@ function render() {
     if (slip) { g.globalAlpha = 0.6; text(l.text, nx + 0.7, l.y, '#a45ee0'); g.globalAlpha = 0.8; }
     text(l.text, slip ? nx - 0.4 : nx, l.y, l.colour);
     g.globalAlpha = 1;
+  }
+  if (spirit) {
+    const t = clock - spirit.at;
+    const line = t < 0.9 ? '' : t < 3.4 ? 'WHO FELLED MY LAST TREE?!' : t < SPIRIT_TIME / 1000 ? 'GROW BACK, ALL OF YOU!' : '';
+    const half = g.measureText(line).width / 2 / scale + 4;
+    if (line) text(line, Math.max(camX + half, Math.min(camX + vw - half, spirit.x)), spirit.y - 66, '#a6ec8a');
   }
   for (const f of floaters) { g.globalAlpha = Math.min(1, f.life * 2); text(f.text, f.x, f.y, f.colour); }
   g.globalAlpha = 1;
@@ -1533,11 +1653,38 @@ function drawStruck(p: Prop) {
   }
 }
 
-/** A little white duck, `dir` -1 facing left and 1 facing right. */
-function drawDuck(x: number, y: number, dir: number) {
-  const bob = Math.round(Math.sin(clock * 3) * 0.6);
+const blockedByWater = (x: number, y: number) => WATER.some(([tx, ty]) => tx === Math.floor(x / T) && ty === Math.floor(y / T));
+
+/** A ghost drifts over the square, or with less movement asked for, only appears there and fades. */
+function drawGhost() {
+  const t = clock - ghostAt;
+  if (t < 0 || t > GHOST_TIME) return;
+  const k = t / GHOST_TIME, calm = still.matches;
+  g.globalAlpha = 0.72 * Math.min(1, t, GHOST_TIME - t);
+  blit(g, ghostSprite(calm ? 0 : Math.floor(clock * 4) % 2), 18 * T + (calm ? 0.45 : k) * 12 * T, 23 * T + (calm ? 0 : Math.sin(t * 1.7) * 7));
+  g.globalAlpha = 1;
+}
+
+/** The spirit of the last tree looms over its stump until it has had its say. */
+function drawSpirit() {
+  if (!spirit) return;
+  const t = clock - spirit.at, end = SPIRIT_TIME / 1000;
+  if (t > end + 0.6) { spirit = null; return; }
+  const up = still.matches ? 1 : Math.min(1, t / 0.8), shout = t > 0.9 && t < end && (still.matches || Math.floor(t * 6) % 2 === 0);
+  g.globalAlpha = 0.9 * Math.max(0, Math.min(1, t / 0.8, (end + 0.6 - t) / 0.6));
+  blit(g, spiritSprite(shout), spirit.x + (shout && !still.matches ? Math.round(Math.random()) : 0), spirit.y - 4 + (1 - up) * 22 + (still.matches ? 0 : Math.sin(clock * 2.4) * 2));
+  g.globalAlpha = 1;
+}
+
+/** A little white duck, `dir` -1 facing left and 1 facing right. Ashore, it has feet. */
+function drawDuck(x: number, y: number, dir: number, ashore = false) {
+  const bob = ashore ? (duck.walking ? Math.floor(clock * 9) % 2 : 0) - 2 : Math.round(Math.sin(clock * 3) * 0.6);
   const X = (dx: number) => Math.round(x + dx * dir);
-  disc(g, x, y + 1, 5, 1.5, 'rgba(30,80,140,.35)');
+  disc(g, x, y + 1, 5, 1.5, ashore ? 'rgba(40,24,50,.28)' : 'rgba(30,80,140,.35)');
+  if (ashore) {
+    const step = duck.walking ? Math.floor(clock * 9) % 2 : 0;
+    rect('#ff9a2e', X(-1), y - 1, 1, 2 - step); rect('#ff9a2e', X(1), y - 1, 1, 1 + step);
+  }
   rect(INK, Math.min(X(-4), X(3)), y - 4 + bob, 8, 5);
   rect('#ffffff', Math.min(X(-3), X(2)), y - 3 + bob, 6, 3);
   rect(INK, Math.min(X(2), X(5)), y - 8 + bob, 4, 5);

@@ -121,6 +121,8 @@ and hears what you do.
   box, hear whispers, and are not quite themselves afterwards: they are Cultists for
   the rest of the retro, and can't change class. They fight as they did before.
 
+The village has secrets, too. ([Spoilers](docs/secrets.md).)
+
 The Chronicle ends with **Tavern Tales**: playful awards for how the party
 played (Thirstiest Hero, Monster Slayer, Lumberjack, Wanderer and more), with
 every hero's numbers beneath. Heroes who tie share the award.

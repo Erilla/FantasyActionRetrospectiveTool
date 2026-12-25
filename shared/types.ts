@@ -71,6 +71,11 @@ export const CLOSED = {
   ring: 'The Proving Grounds open after the gather.',
 };
 
+/** How long the spirit of the last tree speaks before the forest grows back. */
+export const SPIRIT_TIME = 6500;
+/** The least time between one hero's pulls at the sword. */
+export const PULL_TIME = 1200;
+
 export interface DuelView {
   /** The two duellists' hero ids, west and east. */
   a: number; b: number;
@@ -135,6 +140,8 @@ export interface PlayerView {
   beer: number;
   /** Typed glitch text, and looks the part until they pick a class. Nothing else about them changes. */
   cultist: boolean;
+  /** Pulled the sword from the stone. */
+  crown: boolean;
 }
 
 export interface RoomView {
@@ -165,6 +172,10 @@ export interface RoomView {
   /** A challenge waiting for your answer, and one you sent that is waiting for theirs. */
   challenge: { from: number; name: string; ms: number } | null;
   challenging: { to: number; name: string; ms: number } | null;
+  /** The hero the duck is following about, or null while it is at home on the pond. */
+  duck: number | null;
+  /** The sword in the stone, once a broken rock has revealed it: its tile, and whether it has been pulled out. */
+  sword: { i: number; out: boolean } | null;
 }
 
 export type Fx =
@@ -186,6 +197,15 @@ export type Fx =
   | { k: 'aglow' }
   /** A blow at a tree or rock on tile `i`; `done` when it falls or breaks, `gem` if a gem turned up. */
   | { k: 'chop'; by: number; i: number; hits: number; done: boolean; gem: boolean }
+  /** The last tree, on tile `i`, has been felled: its spirit rises. When it has had its say, `regrow`: the forest is back. */
+  | { k: 'spirit'; i: number }
+  | { k: 'regrow' }
+  /** A ghost crosses the square. */
+  | { k: 'ghost' }
+  /** The rock just broken on tile `i` held a sword in a stone. */
+  | { k: 'sword'; i: number }
+  /** Hero `by` pulled at the sword; `ok` if it came out. */
+  | { k: 'pull'; by: number; ok: boolean }
   /** A duel blow from hero `by` landing on hero `on`. */
   | { k: 'duelHit'; by: number; on: number; dmg: number }
   | { k: 'duelStart'; a: number; b: number; names: [string, string] }
@@ -245,6 +265,8 @@ export type ClientMsg =
   | { t: 'lamp'; i: number }
   /** Chop the tree or mine the rock on tile `i`. */
   | { t: 'chop'; i: number }
+  /** Pull at the sword in the stone. */
+  | { t: 'pull' }
   /** Drop a mood stone in the well: 1 (stormy) to 5 (sunny). */
   | { t: 'mood'; v: number }
   /** Challenge hero `to` to a duel; answer one with `answer`; strike in a duel; give up a duel. */

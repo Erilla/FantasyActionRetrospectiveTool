@@ -110,6 +110,12 @@ export const sfx = {
   aglow: play(() => { for (let i = 0; i < 9; i++) { hiss(i * 0.28, 0.5, 0.08, 700); tone(1200 + Math.random() * 800, i * 0.28 + 0.05, 0.3, 'triangle', 0.025, 300); } }),
   quack: ambient(() => { tone(420, 0, 0.09, 'sawtooth', 0.04, 300); tone(400, 0.13, 0.11, 'sawtooth', 0.04, 260); }),
   puff: ambient(() => hiss(0, 0.18, 0.04, 2200, 'bandpass')),
+  /** The village's secrets: a ghost, the spirit of the last tree, the forest growing back, a pull at the sword, and the crown. */
+  ghost: play(() => { for (const [at, f, to] of [[0, 520, 690], [1.1, 690, 430], [2.3, 560, 380]]) tone(f, at, 1.4, 'sine', 0.035, to); hiss(0, 2.5, 0.025, 900, 'bandpass'); }),
+  spirit: play(() => { hiss(0, 1.6, 0.08, 400); tone(62, 0, 1.8, 'sawtooth', 0.06, 40); tone(93, 0.2, 1.2, 'sawtooth', 0.035, 55); for (let i = 0; i < 5; i++) hiss(0.2 + i * 0.16, 0.05, 0.05, 2200, 'highpass'); }),
+  regrow: play(() => { arp([262, 330, 392, 523, 659, 784, 1047], 0.09, 0.3, 'triangle'); hiss(0, 0.9, 0.06, 1600, 'bandpass'); }),
+  heave: play(() => { tone(130, 0, 0.22, 'triangle', 0.09, 170); tone(1700, 0.08, 0.12, 'triangle', 0.02, 1500); }),
+  unsheathe: play(() => { tone(900, 0, 0.7, 'triangle', 0.05, 2600); arp([523, 659, 784, 1047, 1319, 1568], 0.12, 0.34); }),
   coin: play(() => { tone(988, 0, 0.07); tone(1319, 0.07, 0.18); }),
   card: play(() => { tone(440, 0, 0.06, 'triangle', 0.08); tone(660, 0.06, 0.1, 'triangle', 0.08); }),
   hit: play(() => tone(220, 0, 0.12, 'sawtooth', 0.07, 60)),
