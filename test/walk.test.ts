@@ -64,7 +64,7 @@ test('in the game, the marker goes with the walk, whatever ends it', async () =>
   Object.assign(globalThis, {
     matchMedia: () => ({ matches: false }), innerWidth: 800, innerHeight: 500, setInterval: () => 0,
     addEventListener: (name: string, fn: (e: object) => void) => { heard[name] = fn; },
-    requestAnimationFrame: (fn: (now: number) => void) => { frame = fn; return 0; },
+    cancelAnimationFrame() {}, requestAnimationFrame: (fn: (now: number) => void) => { frame = fn; return 0; },
   });
   page.game = new El('canvas');
   const game = await import('../client/src/game.ts');
