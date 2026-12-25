@@ -3,11 +3,11 @@ import { characters } from '../../shared/text';
 import { firstToChoose, spread, type Shift } from './labels';
 import { G } from './state';
 import { groupsOf, unrevealed } from './ui';
-import { cricket, footstep, sfx } from './audio';
+import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
-import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
+import { INK, blit, disc, drawChest, drawGrave, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
 import { gaze, pondDuck, stepDuck } from './secrets';
-import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, choppable, felled, freeSpot, inRing } from '../../shared/map';
+import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
   BOSS, CHIMNEY, CROPS, FLAMES, GLOWS, MH, MW, POND, SIGNS, SPAWN, SPOTS, T, TAVERN, WATER, blocked, boardPin, buildProps, findPath, follow, renderMap, slotPos, zoneAt,
   arenaFloor, rng, type Prop, type Spot, type Zone,
@@ -98,7 +98,7 @@ const DUMMY_TARGET = { x: DUMMY.x, y: DUMMY.y - 18 };
 /** The pond's duck paddles about and keeps its distance from heroes. */
 const duck = pondDuck();
 // The village's secrets (docs/secrets.md): when each began, by the clock.
-let ghostAt = -99, pullAt = -9, lastPull = 0;
+let roundAt = -99, drumAt = -9, noteAt = -9, ghostAt = -99, pullAt = -9, lastPull = 0;
 let spirit: { x: number; y: number; at: number } | null = null;
 /** Trees growing back, by tile, and when each starts. */
 const growing = new Map<number, number>();
@@ -435,6 +435,22 @@ export function onFx(fx: Fx) {
       }
       break;
     }
+    case 'song':
+      hooks.toast('The whole party sings round the fire!');
+      break;
+    case 'conga':
+      hooks.toast('It\'s a conga!');
+      break;
+    case 'round':
+      roundAt = clock;
+      if (!still.matches) {
+        burst(KEEP.x, KEEP.y - 24, ['#ffffff', '#fff6dc', '#ffd54a'], 24, 80);
+        for (const p of G.room?.players ?? []) { const h = heroPos(p.id); if (h && p.beer) burst(h.x, h.y - 16, ['#ffffff', '#ffd54a'], 5, 50); }
+      }
+      floaters.push({ x: KEEP.x, y: KEEP.y - 34, text: 'To the party!', colour: '#ffec70', life: 2.4 });
+      sfx.round();
+      hooks.toast('A full round! The barkeep joins in.');
+      break;
     case 'ghost':
       ghostAt = clock;
       sfx.ghost();
@@ -717,6 +733,7 @@ function update(dt: number) {
     fireworks.splice(i, 1);
   }
   for (const [i, until] of picked) if (clock > until) picked.delete(i);
+  revels(dt);
   moveDuck(dt);
   moveFlies(dt);
   rustle();
@@ -747,6 +764,55 @@ function update(dt: number) {
   if (z !== zone || s?.id !== spot?.id || s?.i !== spot?.i || s?.verb !== spot?.verb || f?.id !== foeNear?.id) {
     zone = z; spot = s; foeNear = f;
     hooks.onZone(z, s && QUIET.has(s.id) ? null : s, f);
+  }
+}
+
+/** Where the barkeep stands. */
+const KEEP = { x: ((TAVERN.x0 + TAVERN.x1 + 1) / 2) * T, y: TAVERN.y0 * T + 12 };
+
+const notes: { x: number; y: number; colour: string; life: number; pair: boolean }[] = [];
+function drawNote(n: typeof notes[number]) {
+  g.globalAlpha = Math.min(1, n.life * 2);
+  const parts: [number, number, number, number][] = [[0, 5, 3, 2], [2, 0, 1, 6], ...(n.pair ? [[5, 5, 3, 2], [7, 0, 1, 6], [2, 0, 6, 2]] : [[3, 0, 2, 1], [4, 1, 1, 2]]) as [number, number, number, number][]];
+  const x = Math.round(n.x) - 3, y = Math.round(n.y) - 7;
+  for (const [px, py, w, h] of parts) rect(INK, x + px - 1, y + py - 1, w + 2, h + 2);
+  for (const [px, py, w, h] of parts) rect(n.colour, x + px, y + py, w, h);
+  g.globalAlpha = 1;
+}
+
+/** The song round the fire and the conga: which tune plays, the notes in the air and the drum. */
+function revels(dt: number) {
+  const room = G.room;
+  setTune(room?.song ? 'fire' : 'village');
+  if (room?.song && !still.matches && clock - noteAt > 0.45) {
+    noteAt = clock;
+    const singers = [me, ...remotes.values()].filter((h) => atFire(h.x, h.y));
+    const h = singers[Math.floor(Math.random() * singers.length)];
+    if (h) notes.push({ x: h.x + Math.random() * 16 - 8, y: h.y - 34, colour: ['#ffec70', '#9ad8ff', '#ffb0d0'][Math.floor(Math.random() * 3)], life: 1.5, pair: Math.random() < 0.4 });
+  }
+  for (const n of notes) { n.y -= 14 * dt; n.x += Math.sin(clock * 5 + n.y * 0.2) * 8 * dt; n.life -= dt; }
+  for (let i = notes.length - 1; i >= 0; i--) if (notes[i].life <= 0) notes.splice(i, 1);
+  const lead = room?.conga.length ? heroPos(room.conga[0]) : null;
+  if (lead && clock - drumAt > 1.52 && Math.hypot(lead.x - me.x, lead.y - me.y) < 280) { drumAt = clock; sfx.conga(); }
+}
+
+/** How a hero moves to the music, and which place they have in the conga (-1 for none). */
+function groove(id: number, x: number, y: number, moving: boolean) {
+  const line = G.room?.conga.indexOf(id) ?? -1;
+  if (still.matches) return { line, dx: 0, dy: 0, arms: false };
+  if (line >= 0) { const beat = clock * 8.3 - line * 0.7; return { line, dx: 0, dy: Math.round(Math.abs(Math.sin(beat)) * 4), arms: Math.sin(beat) > 0.2 }; }
+  const swaying = G.room?.song && !moving && atFire(x, y);
+  return { line, dx: swaying ? Math.round(Math.sin(clock * 3) * 2) : 0, dy: 0, arms: false };
+}
+
+const FLAGS = ['#e0455a', '#ffd54a', '#3f8fd0', '#ffffff', '#4aa63f'];
+/** Bunting from (ax, ay) to (bx, by), a flag every eight pixels or so. */
+function bunting(ax: number, ay: number, bx: number, by: number, sag: number) {
+  const n = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay) / 8));
+  for (let k = 0; k < n; k++) {
+    const t = (k + 0.5) / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t + Math.sin(t * Math.PI) * sag;
+    rect(INK, x - 3, y, 7, 2);
+    for (let row = 0; row < 5; row++) { const w = 5 - row; rect(INK, x - w / 2 - 1, y + row + 1, w + 2, 1); rect(FLAGS[k % FLAGS.length], x - w / 2, y + row + 1, w, 1); }
   }
 }
 
@@ -1366,6 +1432,9 @@ function render() {
     const img = look === null ? p.img : scarecrowSprite(look, clock % 3.4 < 0.16);
     sprites.push({ y: p.y, draw: () => blit(g, img, p.x + off, p.y) });
   }
+  if (room?.bunting) sprites.push({ y: TAVERN.y0 * T - 0.5, draw: () => { bunting(KEEP.x - 62, TAVERN.y0 * T - 36, KEEP.x, TAVERN.y0 * T - 36, 5); bunting(KEEP.x, TAVERN.y0 * T - 36, KEEP.x + 62, TAVERN.y0 * T - 36, 5); } });
+  // the barkeep lifts one of their own
+  if (clock - roundAt < 6) sprites.push({ y: KEEP.y + 0.1, draw: () => drawMug(KEEP.x + 9, KEEP.y - 14 - (still.matches ? 0 : Math.round(Math.abs(Math.sin((clock - roundAt) * 4)) * 4)), BEER_SIPS) });
   for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(stage < 3 && sign.title === ARENA_SIGN ? { ...sign, sub: 'Under construction' } : sign) });
   if (closed) closedSprites(sprites);
   if (stage < 3) arenaSprites(sprites, stage);
@@ -1453,14 +1522,17 @@ function render() {
     for (const p of room.players) {
       const pos = heroPos(p.id);
       if (!pos) continue;
-      const { x, y, dir, moving, swing } = pos;
-      const hop = swing > 0 && topic?.kind === 'treasure' ? Math.round(Math.sin((swing / 0.3) * Math.PI) * 5) : 0;
+      const { y, dir, moving, swing } = pos;
+      const { line, dx, dy, arms } = groove(p.id, pos.x, y, moving);
+      const x = pos.x + dx;
+      const hop = dy + (swing > 0 && topic?.kind === 'treasure' ? Math.round(Math.sin((swing / 0.3) * Math.PI) * 5) : 0);
       const seed = hash(p.name);
       const beer = p.beer;
       sprites.push({ y, draw: () => {
         const [mx, my] = mugAt({ x, y: y - hop, dir });
         if (beer && dir === 3) drawMug(mx, my, beer);
-        drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0, seed, p.cultist, p.crown);
+        drawHero(g, x, y - hop, p.cls, dir, moving, clock + p.id, swing > 0 || arms, seed, p.cultist, p.crown);
+        if (line >= 0 && !p.crown) drawPartyHat(g, x, y - hop, dir, line);
         if (beer && dir !== 3) drawMug(mx, my - (swing > 0 ? 4 : 0), beer);
       } });
       if (room.duel && (room.duel.a === p.id || room.duel.b === p.id)) {
@@ -1519,10 +1591,12 @@ function render() {
       px = x; py = y;
     }
   }
+  if (room?.bunting) bunting(lx0, front + 3, lx1, front + 3, 8);
   // the time of day shades the world; attacks, sparks, hit points and text stay bright
   drawLighting(g, { scale, ox, oy, w: canvas.width, h: canvas.height }, lightsFor(room, closed), sparks);
   for (const a of attacks) drawAttack(a);
   for (const m of marks) drawMark(m);
+  notes.forEach(drawNote);
   drawGhost();
   drawSpirit();
   for (const s of smoke) { g.globalAlpha = Math.min(0.75, s.life); disc(g, s.x, s.y, s.r, s.r * 0.85, s.colour); }

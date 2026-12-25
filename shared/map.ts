@@ -32,6 +32,8 @@ export const BOSS = { x: 24 * T, y: 15 * T + 8 };
 export const BOARD = { x: 26 * T, y: 25 * T };
 export const SPAWN = { x: 24 * T, y: 22 * T + 10 };
 export const FIRE = { x: 26, y: 22 };
+/** Whether someone is close enough to the campfire to sing along. */
+export const atFire = (x: number, y: number, reach = 68) => Math.hypot(x - (FIRE.x * T + 8), y - (FIRE.y * T + 10)) <= reach;
 /** Lamp posts around the square and its roads, in the order the server numbers them. */
 export const LAMPS: [number, number][] = [[22, 21], [25, 21], [22, 24], [25, 24], [16, 15], [31, 15]];
 export const GONG = { x: 20, y: 22 };

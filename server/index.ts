@@ -12,6 +12,7 @@ import {
 } from '../shared/types.ts';
 import { admit, hashToken, type HeroKey } from './heroes.ts';
 import { ADDRESS_LIMITS, CONN_LIMITS, MAX_CONNS_PER_ADDRESS, addressOf, allowance, allowances, anyLeft, forgetAddresses, type Address, type Allowance, type Allowances } from './limits.ts';
+import { PARTY, byFire, march, roundFire, tread, type File, type Walker } from './revels.ts';
 import { webServer } from './web.ts';
 import { clean, fit, isGlitch } from '../shared/text.ts';
 import { FELL_HITS, MH, MW, POND, RING_EXIT, RING_START, T, TREES, choppable, inRing } from '../shared/map.ts';
@@ -30,6 +31,14 @@ const DUCK_STONES = 10;
 const DUCK_MS = Number(process.env.DUCK_MS ?? 60_000);
 /** The least time between two ghosts. */
 const GHOST_REST = 90_000;
+/** How long the party stands still round the fire before it sings, and how long before it can sing or dance again. */
+const HUSH = 2000, REVEL_REST = 15_000;
+/** How close together the toasts of a full round are. */
+const ROUND_TIME = 5000;
+/** How long someone new may stand where they arrived before the party has to count them in. */
+const WELCOME = 20_000;
+/** How long a song goes on without someone whose connection dropped. */
+const DROPPED = 6000;
 /** The chance that a broken rock holds the sword, and that a pull brings it out. */
 const SWORD_LUCK = 0.12, PULL_LUCK = 0.05;
 /** A roll from 0 up to 1, where low is lucky. The tests start the server with their own `LUCK`; nothing a player sends can sway it. */
@@ -88,6 +97,8 @@ interface RoomData {
   /** The sword in the stone, once found, and the hero who pulled it out ('' until someone has). */
   sword: { i: number; out: boolean } | null;
   crown: string;
+  /** The bar is decked out until the stage ends. */
+  bunting: boolean;
 }
 /** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
 interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
@@ -105,6 +116,11 @@ interface Room extends RoomData {
   /** When the forest grows back, while the spirit of the last tree speaks (0 otherwise). */
   regrowAt: number;
   lastGhost: number;
+  song: boolean; songRested: number;
+  /** The single file being watched, the heroes last said to be dancing in it, and when that was said. */
+  file: File | null; conga: number[]; congaAt: number; congaRested: number;
+  /** When a hero last left, or their connection dropped. */
+  lostAt: number;
 }
 interface Conn {
   /** `browser` is the hash of the secret it joined its realm with. */
@@ -114,6 +130,8 @@ interface Conn {
   placed: boolean;
   beer: { sips: number; until: number } | null;
   lastChallenge: number; lastDuelHit: number; lastPull: number;
+  /** Its trail and how far it has walked; when it joined, and last took a step (0 for never). */
+  steps: Walker; joinedAt: number; movedAt: number;
   /** Stones skipped at the pond since the duck was last ashore. */
   skipped: number;
   /** Times in a row it has been asked whether it is still there without a word back. */
@@ -145,9 +163,10 @@ function newRoom(code: string): Room {
   return {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0,
-    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '',
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', bunting: false,
     conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, duel: null, challenges: new Map(),
     duck: null, duckRested: 0, regrowAt: 0, lastGhost: 0,
+    song: false, songRested: 0, file: null, conga: [], congaAt: 0, congaRested: 0, lostAt: 0,
   };
 }
 
@@ -188,6 +207,7 @@ function parseRoom(code: string, json: string): Room {
   const { sword } = room;
   room.sword = sword && choppable(sword.i) === 'rock' ? { i: sword.i, out: !!sword.out } : null;
   if (typeof room.crown !== 'string') room.crown = '';
+  room.bunting = room.bunting === true;
   // Its forest was all felled, and the server stopped before it grew back (or it is from before it did).
   if (forestGone(room)) regrow(room);
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
@@ -227,7 +247,8 @@ function replaceFile(from: string, to: string) {
 function writeRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = undefined;
-  const { conns: _c, saveTimer: _s, lastGong: _g, leftAt: _l, dirty: _d, untold: _t, duel: _u, challenges: _h, duck: _k, duckRested: _r, regrowAt: _a, lastGhost: _o, ...data } = room;
+  const { conns: _c, saveTimer: _s, lastGong: _g, leftAt: _l, dirty: _d, untold: _t, duel: _u, challenges: _h, duck: _k, duckRested: _r, regrowAt: _a, lastGhost: _o,
+    song: _1, songRested: _2, file: _3, conga: _4, congaAt: _5, congaRested: _6, lostAt: _7, ...data } = room;
   room.dirty = false;
   try {
     fs.mkdirSync(DATA, { recursive: true });
@@ -367,6 +388,9 @@ function view(room: Room, conn: Conn): RoomView {
     challenging: outgoing(room, conn),
     duck: room.duck?.after.id ?? null,
     sword: room.sword,
+    song: room.song,
+    conga: room.conga,
+    bunting: room.bunting,
   };
 }
 
@@ -495,6 +519,9 @@ function setPhase(room: Room, phase: Phase) {
     for (const c of room.cards) if (!c.slain) { delete c.maxHp; delete c.hp; }
   }
   room.phase = phase;
+  room.bunting = false;
+  // The party is there to talk.
+  if (phase === 'adventure') { room.song = false; room.file = null; room.conga = []; }
   if (phase === 'adventure') prepareTopic(room);
   fxAll(room, { k: 'phase', phase });
   if (closedIn(phase) && !closedIn(from)) closeUp(room);
@@ -599,6 +626,7 @@ function endDuel(room: Room, win: Conn | null, lose: Conn | null, how: DuelEnd) 
 /** A hero leaving the realm drops out of any duel or challenge, and the duck goes home. */
 function dropOut(room: Room, conn: Conn) {
   if (room.duck?.after === conn) duckHome(room);
+  room.lostAt = Date.now();
   const d = room.duel;
   if (d && (d.a === conn || d.b === conn)) endDuel(room, d.a === conn ? d.b : d.a, conn, 'left');
   if (room.challenges.delete(conn.id)) { /* their challenge goes with them */ }
@@ -669,6 +697,47 @@ function skipped(room: Room, conn: Conn) {
   if (room.duck || Date.now() < room.duckRested || Math.hypot(conn.x - POND.x, conn.y - POND.y) > 80 || ++conn.skipped < DUCK_STONES) return false;
   for (const c of room.conns.values()) c.skipped = 0;
   room.duck = { after: conn, until: Date.now() + DUCK_MS };
+  return true;
+}
+
+/**
+ * Everyone who counts as here for what takes the whole party. Someone who has just arrived (or come back), and has not
+ * yet taken a step or ordered a beer, doesn't for a while: they may still be looking about, and don't spoil it for the rest.
+ */
+const settled = (room: Room, now: number) => [...room.conns.values()].filter((c) => c.movedAt || c.beer || now - c.joinedAt > WELCOME);
+
+/** The campfire song and the conga begin and end. True if there is something to tell. */
+function revel(room: Room, now: number) {
+  if (room.phase === 'adventure') return false;
+  let news = false;
+  const here = settled(room, now);
+  const song = room.song
+    // Whoever is back at the fire after a dropped connection is singing again at once.
+    ? byFire(here) && ([...room.conns.values()].filter((c) => byFire([c])).length >= PARTY || now - room.lostAt < DROPPED)
+    : now >= room.songRested && here.length >= PARTY && here.every((c) => now - Math.max(c.movedAt, c.joinedAt) >= HUSH) && roundFire(here);
+  if (song !== room.song) {
+    room.song = song;
+    news = true;
+    if (song) fxAll(room, { k: 'song' }); else room.songRested = now + REVEL_REST;
+  }
+
+  const danced = !!room.file?.dancing;
+  room.file = now < room.congaRested ? null : march(room.file, [...room.conns.values()].filter((c) => !inDuel(room, c)).map((c) => c.steps), now, room.lostAt);
+  const dancing = !!room.file?.dancing;
+  if (danced && !dancing) { room.file = null; room.congaRested = now + REVEL_REST; }
+  if (dancing && !danced) fxAll(room, { k: 'conga' });
+  const line = dancing ? room.file!.ids : [];
+  // Who is in it can change with every step, and telling everyone costs something: once a second is enough.
+  if (line.join() !== room.conga.join() && (danced !== dancing || now - room.congaAt > 1000)) { room.conga = line; room.congaAt = now; news = true; }
+  return news;
+}
+
+/** Someone has toasted. True if that makes it the whole party, for the first time this stage. */
+function fullRound(room: Room, now: number) {
+  const here = settled(room, now);
+  if (room.bunting || here.length < PARTY || !here.every((c) => sipsLeft(c) && now - c.lastToast < ROUND_TIME)) return false;
+  room.bunting = true;
+  fxAll(room, { k: 'round' });
   return true;
 }
 
@@ -765,6 +834,9 @@ function handle(conn: Conn, msg: ClientMsg) {
     conn.browser = hash;
     conn.cls = CLASSES.includes(msg.cls) ? msg.cls : 'knight';
     conn.room = room;
+    conn.joinedAt = Date.now();
+    conn.movedAt = 0;
+    conn.placed = false;
     room.conns.set(conn.id, conn);
     if (!room.gm) room.gm = name;
     room.xp[name] ??= 0;
@@ -792,9 +864,12 @@ function handle(conn: Conn, msg: ClientMsg) {
       // Distance walked; a big jump (the first position, a reconnect) isn't walking.
       const d = Math.hypot(x - conn.x, y - conn.y);
       if (conn.placed && counting(room) && d > 0 && d < 40) { bump(room, conn.name, 'distance', d); tallied(room); }
+      if (conn.placed && d > 0) conn.movedAt = Date.now();
       conn.placed = true;
       conn.x = x; conn.y = y;
       conn.dir = [1, 2, 3].includes(msg.dir) ? msg.dir : 0; conn.moving = !!msg.moving;
+      conn.steps.moving = conn.moving;
+      tread(conn.steps, x, y);
       return;
     }
 
@@ -1040,6 +1115,7 @@ function handle(conn: Conn, msg: ClientMsg) {
           conn.lastToast = now;
           bump(room, conn.name, 'cheers');
           fxAll(room, { k: 'poke', by: conn.id, what: 'cheers', i: mate.id });
+          if (fullRound(room, now)) return sync(room);
           break;
         }
         case 'fire': bump(room, conn.name, 'logs'); fxAll(room, { k: 'poke', by: conn.id, what: 'fire' }); break;
@@ -1138,7 +1214,8 @@ const wss = new WebSocketServer({
 wss.on('connection', (ws, req) => {
   const address = addressOf(req);
   address.conns += 1;
-  const conn: Conn = { id: nextConn++, ws, name: '', browser: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastPull: 0, skipped: 0, lastWarned: 0, snubs: new Map(), silent: 0,
+  const id = nextConn++;
+  const conn: Conn = { id, ws, name: '', browser: '', cls: 'knight', room: null, x: 384, y: 360, dir: 0, moving: false, lastAttack: 0, lastPoke: 0, lastChop: 0, lastToast: 0, placed: false, beer: null, lastChallenge: 0, lastDuelHit: 0, lastPull: 0, skipped: 0, joinedAt: 0, movedAt: 0, steps: { id, x: 384, y: 360, moving: false, trail: [], trod: 0 }, lastWarned: 0, snubs: new Map(), silent: 0,
     allowance: { all: allowance(LIMITS.all), heavy: allowance(LIMITS.heavy) }, entries: allowances(CONN_LIMITS), address };
   open.add(conn);
   ws.on('pong', () => { conn.silent = 0; });
@@ -1183,11 +1260,12 @@ setInterval(() => {
   }
 }, 3000);
 
-// The duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
+// Songs and dances begin and end, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
-    let changed = false;
+    if (!room.conns.size && !room.regrowAt) { room.song = false; room.file = null; room.conga = []; continue; }
+    let changed = revel(room, now);
     if (room.duck && room.duck.until <= now) { duckHome(room); changed = true; }
     if (room.regrowAt && room.regrowAt <= now) { regrow(room); fxAll(room, { k: 'regrow' }); changed = true; }
     for (const [from, c] of room.challenges) {

@@ -308,6 +308,14 @@ const crownSprite = () => sprite('crown', 9, 5, (g) => {
   r('#fff2a0', 0, 2, 9, 1); r('#e0455a', 4, 3, 1, 1); r('#6fe0ff', 2, 3, 1, 1); r('#6fe0ff', 6, 3, 1, 1);
 });
 
+const partyHatSprite = (tint: number) => sprite(`partyhat|${tint}`, 7, 8, (g) => {
+  const r = rect(g), [a, b] = [['#e0455a', '#ffd54a'], ['#3f6fb8', '#ffffff'], ['#2f8a3a', '#ffe14a'], ['#8a55d8', '#ff9ec0']][tint];
+  for (let y = 1; y < 8; y++) r(y % 3 ? a : b, 3 - Math.floor(y / 2.4), y, 1 + 2 * Math.floor(y / 2.4), 1);
+  r('#ffffff', 3, 0, 1, 1);
+});
+/** A paper hat, for the `i`-th hero of a conga, on a head drawn by `drawHero` at (x, y). */
+export const drawPartyHat = (g: Ctx, x: number, y: number, dir: number, i: number) => blit(g, partyHatSprite(i % 4), Math.round(x) + (dir === 1 ? -0.5 : 0.5), Math.round(y) - 20);
+
 /** Draws a hero with their feet centred on (x, y). dir: 0 down, 1 left, 2 right, 3 up. */
 export function drawHero(g: Ctx, x: number, y: number, cls: HeroClass, dir: number, moving: boolean, t: number, atk: boolean, seed: number, cultist = false, crown = false) {
   const frame = moving ? Math.floor(t * 8) % 4 : 0;
