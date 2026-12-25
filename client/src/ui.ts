@@ -1104,9 +1104,47 @@ export function askLeave() {
   (document.querySelector('#ask button.primary') as HTMLElement | null)?.focus();
 }
 
+/** What had the keyboard when this window was stopped. */
+let hadFocus: HTMLElement | null = null;
+const HALTED = 'Another window or tab has taken over, so this one has stopped. Anything you were still writing here is kept.';
+
+/**
+ * Covers the page when another window takes over from this one: nothing under the cover can be clicked or typed into,
+ * and `back` is all that can be done. Boards stay as they are, with whatever is half written in them, but questions
+ * that this window can no longer answer are closed.
+ */
+export function cover(back: () => void) {
+  if (!G.stopped) hadFocus = document.activeElement as HTMLElement | null;
+  G.stopped = true;
+  holding.press = holding.drag = missed = leaving = false;
+  moving = null;
+  clearTimeout(askTimer);
+  asking = challengeKey = '';
+  challengeClock = null;
+  $('ask').hidden = $('challenge').hidden = true;
+  for (const id of BENEATH) $(id).inert = true;
+  const button = $('take-back') as HTMLButtonElement;
+  button.onclick = () => { button.disabled = true; $('elsewhere-text').textContent = 'Coming back to the realm…'; back(); };
+  button.disabled = false;
+  $('elsewhere-text').textContent = HALTED;
+  $('elsewhere').hidden = false;
+  button.focus();
+}
+const BENEATH = ['game', 'title', 'hud'];
+/** The server did not answer when the player asked to go on here. */
+export function coverWaits() { $('elsewhere-text').textContent = 'The server is not answering. Trying again…'; }
+/** Takes the cover away again. Text that was being typed gets the keyboard back. */
+export function uncover() {
+  G.stopped = false;
+  $('elsewhere').hidden = true;
+  for (const id of BENEATH) $(id).inert = false;
+  if (hadFocus?.isConnected && /^(INPUT|TEXTAREA)$/i.test(hadFocus.tagName)) hadFocus.focus();
+  hadFocus = null;
+}
+
 function tickClocks() {
   const room = G.room;
-  if (!room) return;
+  if (!room || G.stopped) return;
   if (timerClock && room.timer) timerClock.textContent = mmss(secsLeft(room.timer.ms));
   if (duelDyn && room.duel) duelDyn.clock.textContent = mmss(secsLeft(room.duel.ms));
   const c = room.challenge ?? room.challenging;
@@ -1150,10 +1188,12 @@ export function init() {
   addEventListener('keydown', (e) => { if (e.key === 'Tab') G.tabbing = true; }, true);
   addEventListener('pointerdown', () => { G.tabbing = false; }, true);
   addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || G.stopped) return;
     if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); } else closePanel();
   });
   addEventListener('pointerdown', applyMusic, { once: true });
+  // A click beside the button must not take the keyboard from it.
+  $('elsewhere').addEventListener('mousedown', (e) => e.preventDefault());
   // Only the main button: the right one opens a menu, and its release may never be heard of.
   $('hud').addEventListener('pointerdown', (e) => { if (e.button === 0) holding.press = true; }, true);
   $('hud').addEventListener('dragstart', () => { holding.drag = true; }, true);

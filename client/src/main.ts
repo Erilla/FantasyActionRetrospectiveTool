@@ -1,13 +1,13 @@
 import '@fontsource/press-start-2p';
 import './style.css';
-import { ATTACK_NAME, CLASSES, closedIn, type ClientMsg, type Phase, type ServerMsg } from '../../shared/types';
+import { ATTACK_NAME, CLASSES, TAKEN_OVER, closedIn, type ClientMsg, type Phase, type ServerMsg } from '../../shared/types';
 import { clean, fit, isGlitch } from '../../shared/text';
 import { G } from './state';
 import { outbox } from './outbox';
 import { local, savedClass, secret, session, takeRefusal, type Refused } from './store';
 import * as game from './game';
 import * as ui from './ui';
-import { sfx, tuneNow } from './audio';
+import { hush, sfx, tuneNow } from './audio';
 import { heroSprite } from './sprites';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -51,16 +51,18 @@ let ws: WebSocket | null = null;
 /**
  * The realm to be in, and return to when the connection drops. `create` founds it: it is sent once and then
  * cleared, so that reconnecting never makes a realm. `rolled` marks a code picked here and not by the player.
+ * `again` is set once the realm has let this page in: coming back after that is the page's doing and not the player's,
+ * so it must not take over from another window.
  */
-let joined: { room: string; name: string; create?: boolean; rolled?: boolean } | null = null;
+let joined: { room: string; name: string; create?: boolean; rolled?: boolean; again?: boolean } | null = null;
+/** Tells this page from others of the same browser. Not kept anywhere: a duplicated tab would copy it. */
+const tab = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
 let retry: ReturnType<typeof setTimeout> | undefined;
 let started = false;
 let lastPhase: Phase | null = null;
 /** What was typed and sent but not yet seen in the realm, and whether this connection has shown the realm yet. */
 const typed = outbox();
 let greeted = false;
-/** Whether the player went on in another window, as this hero or another of theirs; this one leaves it alone. */
-let elsewhere = false;
 /** Seconds since the server was last heard from. In a realm it says where everyone is ten times a second. */
 let quiet = 0;
 setInterval(() => {
@@ -73,7 +75,8 @@ function lost() {
   ws?.close();
   ws = null;
   setBusy(false);
-  if (started) {
+  if (G.stopped) ui.coverWaits();
+  else if (started) {
     ui.setTrouble({ title: 'Connection lost', text: 'Trying to get back to the realm. What you see may be out of date, and what you do now is not sent.' });
     ui.toast('Connection lost. Reconnecting…');
   } else {
@@ -96,15 +99,31 @@ function connect() {
   ws.onmessage = (e) => { quiet = 0; if (sock === ws) onMessage(JSON.parse(e.data) as ServerMsg); };
   ws.onclose = (e) => {
     if (sock !== ws || !joined) return;
-    if (e.code !== 4000) return lost();
-    joined = null;
-    elsewhere = true;
-    ui.setTrouble({ title: 'Playing in another window', text: 'Another window or tab has taken over, so this one has stopped. Refresh this page to play here instead.' });
+    if (e.code === TAKEN_OVER) stop(); else lost();
   };
+}
+/**
+ * The player went on in another window, as this hero or another of theirs. This one leaves it alone: it stops, and
+ * does not reconnect until the player asks for it here.
+ */
+function stop() {
+  const { room, name } = joined!;
+  joined = null;
+  setBusy(false);
+  ui.setTrouble(null);
+  ui.cover(() => { joined = { room, name }; connect(); });
+  hush(true);
+  game.halt();
+}
+function goOn() {
+  if (!G.stopped) return;
+  ui.uncover();
+  hush(false);
+  game.resume();
 }
 function sendJoin() {
   if (!joined) return;
-  G.send({ t: 'join', room: joined.room, name: joined.name, cls: savedClass(), token, create: joined.create });
+  G.send({ t: 'join', room: joined.room, name: joined.name, cls: savedClass(), token, create: joined.create, tab, again: joined.again });
   joined.create = false;
 }
 let toldAt = -Infinity;
@@ -115,9 +134,9 @@ G.send = (msg: ClientMsg) => {
     return true;
   }
   // Walking about is not worth a word; anything else was meant to do something.
-  if (started && msg.t !== 'move' && performance.now() - toldAt > 1500) {
+  if (started && !G.stopped && msg.t !== 'move' && performance.now() - toldAt > 1500) {
     toldAt = performance.now();
-    ui.toast(elsewhere ? 'Another window has taken over from this one. Refresh this page to play here.' : 'Not connected, so that was not sent. Try again in a moment.');
+    ui.toast('Not connected, so that was not sent. Try again in a moment.');
   }
   return false;
 };
@@ -144,6 +163,7 @@ function onMessage(msg: ServerMsg) {
       if (greeted) typed.seen(msg.s, performance.now());
       else {
         greeted = true;
+        if (joined) joined.again = true;
         ui.setTrouble(null);
         const { again, late } = typed.back(msg.s, performance.now());
         for (const m of again) ws?.send(JSON.stringify(m));
@@ -167,6 +187,7 @@ function onMessage(msg: ServerMsg) {
       lastPhase = msg.s.phase;
       ui.update(msg.s);
       if (toChronicle) ui.openPanel('chronicle');
+      goOn();
       break;
     }
     case 'pos':
@@ -261,6 +282,7 @@ function onRefused(msg: Refused) {
     return;
   }
   setBusy(false);
+  goOn();
   showRefused(msg);
 }
 

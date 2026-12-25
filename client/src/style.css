@@ -242,6 +242,14 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #refused p { margin: 0; overflow-wrap: anywhere; }
 #refused button { width: 100%; margin-top: 10px; padding: 10px; }
 
+/* covers a window that another has taken over from */
+#elsewhere { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; overflow: auto; background: rgba(20, 12, 4, .78); }
+#elsewhere .box { width: min(440px, 100%); padding: 24px 22px; text-align: center; }
+#elsewhere h2 { font-size: 14px; line-height: 1.6; }
+#elsewhere p { margin: 12px 0 18px; font-size: 14px; }
+#elsewhere button { width: 100%; padding: 14px; font-size: 10px; }
+#elsewhere button:focus { outline: 3px solid var(--head); outline-offset: 3px; }
+
 /* the mood well */
 .well .stones { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .well .stone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; font-size: 11px; }
