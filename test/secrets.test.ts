@@ -19,7 +19,14 @@ const save = (dataDir: string, code: string, more: object) =>
 const nearlyDown = (...tiles: number[]) => Object.fromEntries(tiles.map((i) => [i, { hits: FELL_HITS - 1, at: Date.now() }]));
 const down = (tiles: number[]) => Object.fromEntries(tiles.map((i) => [i, { hits: FELL_HITS, at: 1 }]));
 async function skip(hero: Hero, stones: number) {
-  for (let i = 0; i < stones; i++) { hero.send({ t: 'poke', what: 'stone' }); await wait(270); }
+  const thrown = () => hero.fx.filter((f) => f.k === 'poke' && f.what === 'stone' && f.by === hero.view.you.id).length;
+  for (let i = 0; i < stones; i++) {
+    const n = thrown();
+    hero.send({ t: 'poke', what: 'stone' });
+    // Counted from when the server took the last one: two that reach it together are one stone.
+    await hero.until('the stone', () => thrown() > n);
+    await wait(270);
+  }
 }
 
 // Each has a server of its own and mostly waits, so they run side by side.

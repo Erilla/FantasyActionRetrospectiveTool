@@ -75,8 +75,11 @@ function files(walkers: Walker[], loose: boolean, lead?: number): number[][] {
   return [...heads, ...rings].map(from).filter((line) => line.length >= PARTY).sort((a, b) => b.length - a.length);
 }
 
-/** A single file the server has its eye on. `from` is where the hero it is measured by was when it formed. */
-export interface File { ids: number[]; since: number; seen: number; gauge: number; from: Point & { trod: number }; dancing: boolean }
+/**
+ * A single file the server has its eye on. `from` is where the hero it is measured by was when it formed, and `inLine`
+ * when each of its heroes was last seen in their place.
+ */
+export interface File { ids: number[]; inLine: Map<number, number>; since: number; seen: number; gauge: number; from: Point & { trod: number }; dancing: boolean }
 
 /** How long a file must hold before it can dance. */
 const HOLD = 4000;
@@ -94,6 +97,23 @@ function wandering(file: File, w: Walker) {
 }
 
 /**
+ * The line as it is now, with those who were in it a moment ago put back where they were. Reports that come late or
+ * all at once, as they do over a poor connection, make a hero seem to stand still and then leap ahead: they are not
+ * out of the line until they have been out of their place for a while.
+ */
+function regroup(file: File, line: number[], walkers: Walker[], now: number): number[] {
+  const grace = file.dancing ? SLACK : WAVER;
+  const ids = [...line];
+  file.ids.forEach((id, i) => {
+    if (ids.includes(id) || now - file.inLine.get(id)! >= grace || !walkers.some((w) => w.id === id)) return;
+    // Behind whoever they followed, or else in front of whoever followed them.
+    const front = file.ids.slice(0, i).reverse().find((x) => ids.includes(x));
+    ids.splice(front === undefined ? 0 : ids.indexOf(front) + 1, 0, id);
+  });
+  return ids;
+}
+
+/**
  * Follows a file from one look to the next, and says whether it has begun to dance. An ordinary walk to a board, even
  * in perfect file, must not count: nobody takes the long way there. `lostAt` is when a connection last dropped.
  */
@@ -105,10 +125,12 @@ export function march(file: File | null, walkers: Walker[], now: number, lostAt:
     return { gauge: w.id, from: { x: w.x, y: w.y, trod: w.trod } };
   };
   if (file && same) {
-    const next: File = { ...file, ids: same, seen: now, ...(same.includes(file.gauge) ? {} : measure(same)) };
+    const ids = regroup(file, same, walkers, now);
+    const inLine = new Map(ids.map((id) => [id, same.includes(id) ? now : file.inLine.get(id)!]));
+    const next: File = { ...file, ids, inLine, seen: now, ...(ids.includes(file.gauge) ? {} : measure(ids)) };
     if (!next.dancing && now - next.since >= HOLD) next.dancing = wandering(next, walkers.find((w) => w.id === next.gauge)!);
     return next;
   }
   if (file && now - file.seen < (!file.dancing ? WAVER : now - lostAt < LOST ? LOST : SLACK)) return file;
-  return lines.length ? { ids: lines[0], since: now, seen: now, ...measure(lines[0]), dancing: false } : null;
+  return lines.length ? { ids: lines[0], inLine: new Map(lines[0].map((id) => [id, now])), since: now, seen: now, ...measure(lines[0]), dancing: false } : null;
 }

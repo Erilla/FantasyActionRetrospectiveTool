@@ -76,6 +76,35 @@ test('a line that loses one of three soon breaks, but waits a little for a dropp
   assert.ok(parade(way(...LOOP), 5, 3, { quit: { id: 2, at: 80 } }).ended > all / 10);
 });
 
+test('a hero whose reports come late or in bunches keeps their place in the line', () => {
+  const loop = way([330, 420], [440, 420], [440, 470], [330, 470], [330, 420]).slice(0, -1);
+  /** Four heroes walk for half a minute. Hero `who`'s report of each moment is `late` by so many ms. Gives every line that danced. */
+  const lines = (who: number, late: (ms: number) => number, quit = Infinity) => {
+    const walkers: Walker[] = Array.from({ length: 4 }, (_, id) => ({ id, x: loop[0][0], y: loop[0][1], moving: false, trail: [], trod: 0 }));
+    const reports = walkers.map((_, i) => Array.from({ length: 300 }, (_, k) => ({ at: k * 100 + (i === who ? late(k * 100) : 0), k: k - i * 3 })).filter((r) => r.k > 0));
+    let file: File | null = null;
+    const seen: { now: number; line: string }[] = [];
+    for (let now = 0; now < 30_000; now += 250) {
+      walkers.forEach((w, i) => { while (reports[i].length && reports[i][0].at <= now) { w.moving = now < quit || i !== who; tread(w, ...loop[reports[i].shift()!.k % loop.length]); } });
+      file = march(file, walkers, now, -1e9);
+      if (file?.dancing) seen.push({ now, line: file.ids.join() });
+    }
+    return seen;
+  };
+  // A report late enough makes a hero seem to be overtaken for a moment, but it never puts them out of a line that has formed.
+  const allIn = (seen: { line: string }[]) => seen.length > 90 && seen.slice(4).every((s) => s.line.split(',').length === 4);
+  assert.ok(lines(0, () => 0).every((s) => s.line === '0,1,2,3'));
+  for (const who of [0, 1, 2, 3]) {
+    assert.ok(allIn(lines(who, (ms) => 300 - (ms % 300))), `hero ${who}, in threes`);
+    assert.ok(allIn(lines(who, (ms) => (ms >= 12_000 && ms < 12_500 ? 12_500 - ms : 0))), `hero ${who}, held up once`);
+  }
+  // Whoever really stops is soon out of it, and the rest dance on.
+  const left = lines(0, () => 0, 15_000).filter((s) => s.now > 15_000);
+  const gone = left.find((s) => s.line === '1,2,3')!;
+  assert.ok(gone.now >= 15_500 && gone.now <= 17_000, `out at ${gone.now}`);
+  assert.equal(left.at(-1)!.line, '1,2,3');
+});
+
 test('the fire is only stood round if someone is on every side of it', () => {
   assert.equal(roundFire([0, 120, 240].map((d) => at(about(d)))), true);
   assert.equal(roundFire([0, 120, 240].map((d) => at(about(d, 90)))), false);
@@ -150,7 +179,10 @@ describe('revels', { concurrency: 3 }, () => {
     await gm.sees('the song', (v) => v.song);
     await moveTo('adventure', gm);
     assert.equal(gm.view.song, false);
-    assert.deepEqual(await dance(heroes, 9000), []);
+    // Twice as long as a dance takes to begin.
+    const until = Date.now() + 9000;
+    await dance(heroes, 'the end of the walk', () => Date.now() >= until);
+    assert.ok(heroes[0].states.every((v) => !v.conga.length));
     gather(heroes);
     await wait(3000);
     await gm.settle();
@@ -161,9 +193,12 @@ describe('revels', { concurrency: 3 }, () => {
     const server = await startServer(t);
     const heroes = await party(t, server, 'CONGA', 4);
     const [gm] = heroes, ids = heroes.map((h) => h.view.you.id);
-    // The fourth only falls in behind them after six seconds.
-    assert.deepEqual(await dance(heroes, 9500), ids);
-    assert.deepEqual([heard(heroes[3], 'conga'), heroes[3].states.some((v) => v.conga.join() === ids.slice(0, 3).join())], [1, true]);
+    const [,,, last] = heroes;
+    const step = await dance(heroes.slice(0, 3), 'a conga', () => last.view.conga.length > 0);
+    assert.deepEqual(last.view.conga, ids.slice(0, 3));
+    // The fourth only falls in behind them now.
+    await dance(heroes, 'the fourth in line', () => last.view.conga.length > 3, step);
+    assert.deepEqual([last.view.conga, heard(last, 'conga')], [ids, 1]);
     await gm.sees('the end of it', (v) => !v.conga.length);
     assert.deepEqual(heroes.map((h) => gm.view.stats[h.name]?.congas), [1, undefined, undefined, undefined], 'whoever led it is remembered');
   });
@@ -213,18 +248,23 @@ describe('revels', { concurrency: 3 }, () => {
   });
 });
 
-/** Heroes wind about in single file for `ms`, then stop. Gives who was last seen dancing. */
-async function dance(heroes: Hero[], ms: number) {
-  const steps = way(...LOOP);
-  let seen: number[] = [];
+/** Once round the farm and back to where it began, so that walking it again and again never takes a leap. */
+const RING = way([330, 420], [440, 420], [440, 470], [330, 470], [330, 420]).slice(0, -1);
+/**
+ * Heroes wind about in single file until `done`, then stop. Nobody takes a step before the server has seen everyone's
+ * last: a slow machine makes for a slow walk, but never breaks the line. `from` goes on from where another walk ended.
+ */
+async function dance(heroes: Hero[], what: string, done: () => boolean, from = 0): Promise<number> {
   const t0 = Date.now();
-  for (const h of heroes) go(h, steps[0]);
-  while (Date.now() - t0 < ms) {
-    const tick = Math.floor((Date.now() - t0) / 100);
-    heroes.forEach((h, i) => { const k = tick - i * 3; if (k > 0 && (i < 3 || tick > 60)) go(h, steps[k % steps.length], true); });
-    if (heroes[0].view.conga.length) seen = heroes[0].view.conga;
-    await wait(100);
+  let step = from;
+  while (!done()) {
+    assert.ok(Date.now() - t0 < 30_000, `Timed out waiting for ${what}. The line is ${JSON.stringify(heroes[0].view.conga)}`);
+    step++;
+    const round = wait(100);
+    heroes.forEach((h, i) => { if (step > i * 3) go(h, RING[(step - i * 3) % RING.length], true); });
+    await Promise.all(heroes.map((h) => h.settle()));
+    await round;
   }
-  heroes.forEach((h, i) => go(h, steps[Math.max(0, Math.floor(ms / 100) - i * 3) % steps.length]));
-  return seen;
+  heroes.forEach((h, i) => go(h, RING[Math.max(0, step - i * 3) % RING.length]));
+  return step;
 }
