@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, test } from 'node:test';
 import type { CardView, ClientMsg, RoomView } from '../shared/types.ts';
 import { focused, page, saved as storage, type El } from './page.ts';
-import { found, join, moveTo, saved, startServer } from './helpers.ts';
+import { found, join, moveTo, saved, startServer, tempDataDir } from './helpers.ts';
 
 const { closeTopics, renderTopic } = await import('../client/src/ui.ts');
 const { G } = await import('../client/src/state.ts');
@@ -72,6 +74,89 @@ test('the Game Master sends the party straight to any topic, and nobody else can
   await at('c');
 });
 
+// ---------- the topics the party has been to ----------
+
+test('a topic the party moves on from is past if it was in front a while or something came of it, not if it was passed over', { timeout: 40_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'PASTS', 'Aldric');
+  const brynn = await join(t, server, 'PASTS', 'Brynn');
+  const kinds = { long: 'monster', passed: 'monster', slain: 'monster', cheered: 'treasure', accepted: 'quest', pledged: 'treasure', skipped: 'monster', end: 'monster' } as const;
+  for (const [text, kind] of Object.entries(kinds)) await gm.addCard(kind, text);
+  const id = Object.fromEntries(gm.view.cards.map((c) => [c.text, c.id]));
+  const go = async (text: string) => {
+    gm.send({ t: 'goTopic', id: id[text] });
+    for (const hero of [gm, brynn]) await hero.sees(`topic ${text}`, (v) => v.topicId === id[text]);
+  };
+  const past = () => { assert.deepEqual(brynn.view.pastTopics, gm.view.pastTopics, 'everyone is told the same'); return gm.view.pastTopics.map((x) => gm.view.cards.find((c) => c.id === x)!.text); };
+
+  assert.deepEqual(past(), []);
+  await moveTo('muster', gm, brynn);
+  await moveTo('vote', gm, brynn);
+  await moveTo('adventure', gm, brynn);
+  assert.deepEqual(past(), [], 'the one in front is not past yet');
+  await new Promise((r) => setTimeout(r, 5_200));
+  gm.send({ t: 'topic', d: -1 });
+  await gm.settle(brynn);
+  assert.deepEqual(past(), [], 'Back at the first topic goes nowhere');
+  gm.send({ t: 'topic', d: 1 });
+  await brynn.sees('the next', (v) => v.topicId === id.passed);
+  await gm.settle(brynn);
+  assert.deepEqual(past(), ['long']);
+
+  gm.send({ t: 'topic', d: 1 });
+  await brynn.sees('the one after', (v) => v.topicId === id.slain);
+  await gm.settle(brynn);
+  assert.deepEqual(past(), ['long'], 'passed over at once');
+
+  gm.send({ t: 'slay', id: id.slain });
+  await go('cheered');
+  brynn.send({ t: 'attack' });
+  await gm.sees('a cheer', (v) => v.cards.some((c) => c.id === id.cheered && c.cheers > 0));
+  await go('accepted');
+  brynn.send({ t: 'addAction', text: 'do it', owner: '', cardId: id.accepted });
+  await gm.sees('it accepted', (v) => v.cards.some((c) => c.id === id.accepted && c.accepted));
+  await go('pledged');
+  brynn.send({ t: 'addAction', text: 'and this', owner: '', cardId: id.pledged });
+  await gm.sees('a quest there', (v) => v.actions.some((a) => a.cardId === id.pledged));
+  await go('end');
+  const all = ['long', 'slain', 'cheered', 'accepted', 'pledged'];
+  assert.deepEqual(past(), all, 'the skipped ones are not past');
+
+  // Going back to one and leaving it again at once keeps it, and only once.
+  await go('long');
+  await go('end');
+  assert.deepEqual(past(), all);
+  await saved(server, 'PASTS', (s) => s.pastTopics.length === 5);
+
+  // The Chronicle and back keeps them; the topics drawn up again are all new.
+  await moveTo('chronicle', gm, brynn);
+  assert.deepEqual(past(), []);
+  await moveTo('adventure', gm, brynn);
+  assert.deepEqual(past(), all);
+  await moveTo('vote', gm, brynn);
+  await moveTo('adventure', gm, brynn);
+  assert.deepEqual(past(), []);
+});
+
+test('the past topics are saved with the realm, and a realm saved without them opens with none', async (t) => {
+  const dataDir = tempDataDir(t);
+  const topic = (id: string) => ({ id, kind: 'monster', text: id, author: 'Aldric', votes: {}, created: 1, cheers: 0 });
+  const save = (code: string, more: object) => fs.writeFileSync(path.join(dataDir, `${code}.json`), JSON.stringify({ code, phase: 'adventure', gm: 'Aldric', cards: ['a', 'b', 'c'].map(topic), actions: [], xp: {}, topicOrder: ['a', 'b', 'c'], topicIndex: 1, ...more }));
+  save('KEPT', { pastTopics: ['a'] });
+  save('OLDER', {});
+  save('ODD', { pastTopics: ['a', 5, null, 'nope', 'a'] });
+  save('ODDER', { pastTopics: 'abc' });
+  const server = await startServer(t, dataDir);
+  for (const [code, past] of [['KEPT', ['a']], ['OLDER', []], ['ODD', ['a']], ['ODDER', []]] as const) {
+    const gm = await join(t, server, code, 'Aldric');
+    assert.deepEqual(gm.view.pastTopics, past, code);
+    // It was in front before the server started again, so moving on from it counts.
+    gm.send({ t: 'topic', d: 1 });
+    await gm.sees('the next', (v) => v.topicId === 'c');
+    assert.deepEqual(gm.view.pastTopics, [...past, 'b'], code);
+  }
+});
+
 // ---------- the list ----------
 
 const none = { gold: 0, silver: 0, copper: 0 };
@@ -85,7 +170,7 @@ const cards = [
 ];
 let sent: ClientMsg[] = [];
 function show(more: Partial<RoomView> = {}) {
-  G.room = { code: 'LIST', phase: 'adventure', gm: 'Ada', you: { name: 'Ada' }, cards, actions: [], players: [{ name: 'Ada' }], topicOrder: ['m', 't', 'q', 'last'], topicId: 't', ...more } as unknown as RoomView;
+  G.room = { code: 'LIST', phase: 'adventure', gm: 'Ada', you: { name: 'Ada' }, cards, actions: [], players: [{ name: 'Ada' }], topicOrder: ['m', 't', 'q', 'last'], topicId: 't', pastTopics: [], ...more } as unknown as RoomView;
   renderTopic(G.room);
 }
 const player = { you: { name: 'Bob' } } as unknown as Partial<RoomView>;
@@ -171,4 +256,51 @@ test('it is shut again when the Adventure ends', () => {
   show({ phase: 'chronicle', topicId: null, topicOrder: [] });
   show();
   assert.equal(list().hidden, true);
+});
+
+test('the topics the party has been to are grey and say so, but never the one in front', () => {
+  const past = () => rows().map((r) => [...r.querySelectorAll('button'), ...r.querySelectorAll('div')][0]).map((row) => [/\bpast\b/.test(row.className), / Faced/.test(row.textContent)]);
+  const pastTopics = ['m', 't'];
+  opener().fire('click');
+  assert.deepEqual(past(), [0, 0, 0, 0].map(() => [false, false]));
+  // It changes while the list is open.
+  show({ pastTopics });
+  assert.deepEqual(past(), [[true, true], [false, false], [false, false], [false, false]]);
+  assert.match(rows()[0].textContent, / Slain/, 'how it went is still there');
+  show({ pastTopics, topicId: 'q' });
+  assert.deepEqual(past().map(([grey]) => grey), [true, true, false, false]);
+  // The Game Master can still go back to one.
+  rows()[0].querySelector('button')!.fire('click');
+  assert.deepEqual(sent, [{ t: 'goTopic', id: 'm' }]);
+  show({ ...player, pastTopics, topicId: 'q' });
+  opener().fire('click');
+  assert.deepEqual(past().map(([grey]) => grey), [true, true, false, false], 'the others see the same');
+});
+
+test('a bar beside the list shows where it is, and drags it, only when there is more than fits', () => {
+  opener().fire('click');
+  const scroller = list() as El & { scrollHeight: number; clientHeight: number; scrollTop: number };
+  const bar = scroller.parent!.children[1], thumb = bar.children[0];
+  assert.equal(bar.hidden, true, 'everything fits');
+  Object.assign(scroller, { scrollHeight: 1000, clientHeight: 200, scrollTop: 400 });
+  scroller.fire('scroll');
+  assert.equal(bar.hidden, false);
+  assert.deepEqual([(bar.style as Record<string, unknown>)['--size'], (bar.style as Record<string, unknown>)['--at']], ['20%', '0.5']);
+
+  bar.getBoundingClientRect = () => ({ left: 0, top: 100, right: 14, bottom: 300, width: 14, height: 200 });
+  thumb.getBoundingClientRect = () => ({ left: 0, top: 180, right: 14, bottom: 220, width: 14, height: 40 });
+  bar.fire('pointerdown', { button: 0, clientY: 190, pointerId: 1 });
+  assert.equal(scroller.scrollTop, 400, 'taking hold of it moves nothing');
+  bar.fire('pointermove', { buttons: 1, clientY: 230 });
+  assert.equal(scroller.scrollTop, 600);
+  bar.fire('lostpointercapture');
+  bar.fire('pointermove', { buttons: 1, clientY: 300 });
+  assert.equal(scroller.scrollTop, 600, 'let go');
+  // A press beside the thumb brings its middle there.
+  bar.fire('pointerdown', { button: 0, clientY: 120, pointerId: 1 });
+  assert.equal(scroller.scrollTop, 0);
+  // Let go where the page never heard of it: the mouse coming back doesn't drag it along.
+  bar.fire('pointermove', { buttons: 0, clientY: 300 });
+  bar.fire('pointermove', { buttons: 1, clientY: 300 });
+  assert.equal(scroller.scrollTop, 0);
 });
