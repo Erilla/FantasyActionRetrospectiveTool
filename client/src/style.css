@@ -273,13 +273,29 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #topic .opener::after { content: ''; display: inline-block; margin-left: 6px; vertical-align: 1px; border: 4px solid transparent; border-bottom: 0; border-top: 5px solid var(--ink); }
 #topic .opener[aria-expanded=true]::after { transform: scaleY(-1); }
 /* every topic, over the rest of the card and the arena while it is open; game.ts sets --room and `up` */
-.topics { position: absolute; z-index: 1; left: -16px; right: -16px; top: calc(100% + 6px); margin: 0; padding: 0; list-style: none; max-height: min(420px, var(--room, 300px)); overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 3px solid var(--ink); }
+.topics { position: absolute; z-index: 1; left: -16px; right: -16px; top: calc(100% + 6px); display: flex; max-height: min(420px, var(--room, 300px)); background: var(--panel); border: 3px solid var(--ink); }
 .topics.up { top: auto; bottom: calc(100% + 6px); }
+#topic .topics ol { position: relative; flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.topics ol::-webkit-scrollbar { display: none; }
+/* its own scroll bar, beside the rows; ui.ts sets --size and --at */
+.topics .slide { position: relative; flex: none; width: 16px; background: #d9a765; border-left: 2px solid var(--ink); touch-action: none; }
+.topics .slide i { --long: max(28px, var(--size)); position: absolute; left: 1px; right: 1px; height: var(--long); top: calc(var(--at) * (100% - var(--long))); background: #8a3b12; border: 2px solid var(--ink); box-shadow: inset 0 2px 0 #d98a3a; }
+.topics .slide:hover i { background: #a84c1c; }
+/* a shadow at the edge says there is more that way */
+.topics::before, .topics::after { content: ''; position: absolute; z-index: 1; left: 0; right: 16px; height: 14px; pointer-events: none; opacity: 0; }
+.topics::before { top: 0; background: linear-gradient(rgba(58, 31, 16, .5), transparent); }
+.topics::after { bottom: 0; background: linear-gradient(to top, rgba(58, 31, 16, .5), transparent); }
+.topics.more-up::before, .topics.more-down::after { opacity: 1; }
 .topics li + li { border-top: 1px solid #d9b877; }
 #topic .topic-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 3px 8px; align-items: center; width: 100%; padding: 6px 10px 6px 7px; font: 12px/1.4 var(--body); text-align: left; color: var(--text); background: #fff6dc; border: 0; border-left: 5px solid var(--line); box-shadow: none; }
 #topic .monster .topic-row { border-left-color: var(--bad); }
 #topic .treasure .topic-row { border-left-color: #e8a820; }
 #topic .quest .topic-row { border-left-color: #3f7fc0; }
+/* where the party has been: greyed, but still to be read, and for the Game Master to pick */
+#topic .topic-row.past { --text: #5c5751; --dim: #5c5751; color: var(--text); background: #dcd6cb; border-left-color: #9b948a; }
+#topic .past .tag { background: #5c5751; color: #f4f0e8; }
+#topic .tick { justify-self: end; width: 6px; height: 11px; margin: -4px 4px 0 0; border: solid currentColor; border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.past .coin { filter: grayscale(1); }
 #topic button.topic-row:is(:hover, :focus-visible) { background: #ffe9b0; }
 #topic button.topic-row:active { transform: none; }
 #topic button.topic-row:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
@@ -288,7 +304,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .topic-row .what { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
 .topic-row .score { justify-self: end; }
 .topic-row .about { grid-column: 2; font-size: 11px; }
-.topic-row .about .tag { margin-left: 6px; }
+.topic-row .about .tag { margin-left: 1px; }
 .topic-row .coins { justify-self: end; font-size: 11px; white-space: nowrap; }
 .topic-row .coins > span { margin-left: 6px; }
 .topic-row .coin { width: 11px; height: 11px; margin-left: 2px; vertical-align: -2px; border-width: 1px; }

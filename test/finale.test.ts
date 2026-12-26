@@ -195,6 +195,46 @@ test('if the server restarts in the middle, the party finds the chronicle, and n
   assert.equal(back.view.phase, 'chronicle');
 });
 
+for (const [how, env] of [['a skip', SLOW], ['its natural end', { FINALE_PACE: '0.7' }], ['a restart in the middle', SLOW]] as const) {
+  test(`after ${how}, the topics are past as they were when the finale began, and the dragon does not come back`, { timeout: 40_000 }, async (t) => {
+    // The first topic was settled. The second was only flicked onto, or had something come of it, before the finale began.
+    const dataDir = tempDataDir(t);
+    let server = await startServer(t, dataDir, env);
+    const realms = [];
+    for (const [code, settled] of [['FLICK', false], ['DONE', true]] as const) {
+      const gm = await found(t, server, code, 'Aldric');
+      await gm.addCard('monster', 'Slow builds');
+      await gm.addCard('monster', 'Flaky tests');
+      gm.send({ t: 'phase', phase: 'adventure' });
+      const { topicOrder: [first, second] } = await gm.sees('the adventure', (v) => v.phase === 'adventure');
+      realms.push({ code, gm, first, second, past: settled ? [first, second] : [first] });
+      gm.send({ t: 'slay', id: first });
+      gm.send({ t: 'topic', d: 1 });
+      if (settled) gm.send({ t: 'slay', id: second });
+      chronicle(gm);
+    }
+    for (const { gm, past } of realms) assert.deepEqual((await gm.sees('the dragon', at('rise'))).pastTopics, past);
+    // longer than a topic has to be in front to be past; the natural end takes that long by itself
+    if (env === SLOW) await wait(5_200);
+    if (how === 'a restart in the middle') {
+      await server.stop('SIGKILL');
+      server = await startServer(t, dataDir, env);
+      for (const r of realms) r.gm = await join(t, server, r.code, 'Aldric', r.gm.token);
+    } else if (how === 'a skip') {
+      for (const { gm } of realms) gm.send({ t: 'skipFinale' });
+    }
+    for (const { gm, first, second, past } of realms) {
+      await gm.sees('the chronicle', (v) => v.phase === 'chronicle');
+      gm.send({ t: 'phase', phase: 'adventure' });
+      const back = await gm.sees('the adventure again', (v) => v.phase === 'adventure');
+      assert.deepEqual([back.pastTopics, back.topicId, back.topicOrder, back.finale], [past, second, [first, second], null]);
+      chronicle(gm);
+      const { finale } = await gm.sees('no dragon', (v) => !!v.finale || v.phase === 'chronicle');
+      assert.equal(finale, null);
+    }
+  });
+}
+
 test('someone who joins sees the step it is at, and has a blow of their own', { timeout: 30_000 }, async (t) => {
   const { server, gm } = await party(t, SLOW, { quests: 1 });
   chronicle(gm);

@@ -204,7 +204,8 @@ test('a full retro, from the gather to the chronicle', { timeout: 60_000 }, asyn
           if (card.id in authors) assert.equal(card.mine, authors[card.id] === hero.name, `"mine" is wrong for ${hero.name}`);
         }
         // Nor does anything else in the view tie a card to a hero: cards are only referred to by groups, topics and actions.
-        const { cards: _c, topicOrder: _o, topicId: _t, actions, ...rest } = view;
+        const { cards: _c, topicOrder: _o, topicId: _t, pastTopics, actions, ...rest } = view;
+        assert.ok(pastTopics.every((id) => view.topicOrder.includes(id)), 'the past topics are topics, and say nothing more');
         for (const id of Object.keys(authors)) assert.ok(!JSON.stringify(rest).includes(id), `card ${id} is mentioned elsewhere in the ${view.phase} view`);
         for (const a of actions) assert.deepEqual(Object.keys(a).sort(), ['cardId', 'done', 'id', 'owner', 'removable', 'text']);
       }

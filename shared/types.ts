@@ -187,6 +187,8 @@ export interface RoomView {
   actions: ActionView[];
   topicOrder: string[];
   topicId: string | null;
+  /** The topics the party has been to and moved on from, by id. The one in front may be among them, if they came back to it. */
+  pastTopics: string[];
   /** For the Game Master only (empty for everyone else): heroes who have left, whose names can be released. */
   away: string[];
   you: { id: number; name: string; left: Purse };
