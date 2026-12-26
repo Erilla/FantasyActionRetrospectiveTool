@@ -164,7 +164,8 @@ and hears what you do.
   beer at the bar. While you hold it, SPACE (or E out in the open) takes a sip;
   stand close to another hero with a beer to raise a toast. A tankard holds
   five sips and goes flat after a minute. The bar opens after the Gather.
-- **Trees and rocks**: E or SPACE beside one to chop or mine it. Ten blows fell
+- **Trees and rocks**: E or SPACE beside one to chop or mine it (in a place with
+  a board, E opens the board, so use SPACE). Ten blows fell
   a tree (leaving a stump and logs) or break a rock, sometimes with a gem.
   Everyone sees it and can walk through the gap, and felled trees stay felled
   for the life of the realm. The border forest can't be cut.

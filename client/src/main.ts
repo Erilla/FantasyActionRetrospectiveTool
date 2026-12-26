@@ -181,9 +181,7 @@ function onMessage(msg: ServerMsg) {
         startHints($('hint'), () => !game.arrived());
       }
       if (lastPhase && lastPhase !== msg.s.phase && (lastPhase === 'gather' || msg.s.phase === 'gather')) {
-        // Start the board afresh for the new phase, and reopen it if the hero is standing in a place.
-        ui.closePanel();
-        ui.followZone(game.currentZone());
+        ui.restartBoard(game.currentZone());
       }
       ui.tellUnfinished(lastPhase, msg.s);
       // Reaching the chronicle (or joining during it) opens the summary for everyone.
