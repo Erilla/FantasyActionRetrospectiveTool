@@ -9,6 +9,7 @@ import { local, session } from './store';
 import { layout } from './hud';
 import { G } from './state';
 import { applyMusic, settings, sfx, toggle } from './audio';
+import type { Photo } from './photo';
 import type { Spot, Zone } from './world';
 import { classIcon, hash, heroSprite } from './sprites';
 
@@ -551,7 +552,9 @@ function renderPanel(room: RoomView) {
       h('div', { class: 'row takeaway' },
         h('button', { class: 'primary', onclick: () => copy(md, 'Copied as Markdown', 'Could not copy; select the text instead') }, 'Copy as Markdown'),
         h('button', { onclick: download }, 'Download .md'),
+        room.phase === 'chronicle' && h('button', { 'data-key': 'photo', disabled: posing, onclick: () => void takePhoto() }, photo ? 'New group photo' : 'Group photo'),
         h('span', { class: 'dim' }, 'A plain retrospective: cards, votes, actions, mood and Tavern Tales.')),
+      room.phase === 'chronicle' && photo ? photoBox(room, photo) : '',
       won.length ? h('div', { class: 'awards' }, h('h3', {}, 'Tavern Tales'),
         h('ul', {}, ...won.map((a) => h('li', {}, h('b', {}, a.title), h('span', {}, listed(a.who)), h('span', { class: 'dim' }, a.text))))) : '',
       statTable(room, numbers),
@@ -628,6 +631,33 @@ export function tellUnfinished(was: Phase | null, room: RoomView) {
   drafts.tidy(room);
   const at = KINDS.filter((kind) => drafts.get(draftKey.card(kind))).map((kind) => `the ${KIND[kind].title}`);
   if (at.length) toast(`The gather is over, and what you were writing at ${listed(at)} was not added. Only you can see it, and it will be back in its box if the Game Master returns to the gather.`, 10, true);
+}
+
+/** The last group photo taken in this window, and whether one is being painted. */
+let photo: Photo | null = null, posing = false;
+async function takePhoto() {
+  if (!G.room || posing) return;
+  posing = true;
+  try {
+    photo = await uiHooks.photo(G.room);
+  } catch { toast('Could not paint the group photo. Try again.', 4, true); }
+  posing = false;
+  if (G.room) renderPanel(G.room);
+  listEl?.querySelector('.photo')?.scrollIntoView({ block: 'nearest' });
+}
+/** The photo as a canvas, since the page may show no picture that its own server didn't send, with a button to keep it. */
+function photoBox(room: RoomView, { canvas, names }: Photo) {
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', `The party of ${room.code}: ${listed(names)}`);
+  const save = () => canvas.toBlob((blob) => {
+    if (!blob) return toast('Could not save the group photo. Try again.', 4, true);
+    const a = h('a', { href: URL.createObjectURL(blob), download: `party-${room.code}.png` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, 'image/png');
+  return h('div', { class: 'photo' }, canvas,
+    h('div', { class: 'row takeaway' }, h('button', { class: 'primary', 'data-key': 'photo save', onclick: save }, 'Download PNG'),
+      h('span', { class: 'dim' }, 'Everyone who was here when you took it. No cards or votes are in it.')));
 }
 
 /** Playful awards for what heroes got up to; an award nobody earned is left out. */
@@ -742,7 +772,11 @@ function renderTopLeft(room: RoomView) {
 }
 
 /** Set by main: challenges a hero to a duel. */
-export const uiHooks = { challenge: (_to: number) => {} };
+export const uiHooks = {
+  challenge: (_to: number) => {},
+  /** Paints the group photo. It needs the game's pictures, which this file does without. */
+  photo: (_room: RoomView): Promise<Photo> => Promise.reject(new Error('No painter yet')),
+};
 
 /** The button in the party list that is waiting for a second click. */
 let asking = '';

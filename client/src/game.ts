@@ -6,6 +6,8 @@ import { groupsOf, unrevealed } from './ui';
 import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
+import { drawNameTag, levelBadgeWidth } from './tags';
+import { CHAMPION_SIZE, FALL_TIME, FLINCH_TIME, RISE_TIME, championOf, drawChampion, drawChampionGrave, drawFall, drawRise } from './champion';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
 import { allBoxes, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
@@ -28,7 +30,13 @@ const code = konami();
 const bossSize = (members: number) => BOSS_SIZE + Math.min(2, members) * 0.5;
 /** How many cards stand in the arena with the topic. */
 let topicMembers = 0;
-const topicHeight = (kind: CardKind) => TOPIC_HEIGHT[kind] + (kind === 'monster' ? (bossSize(topicMembers) - BOSS_SIZE) * 16 : 0);
+/** Whether the topic is the champion, which is as tall as the biggest pack however many are in its own. */
+let topicChampion = false;
+const topicSize = () => (topicChampion ? CHAMPION_SIZE : bossSize(topicMembers));
+const topicHeight = (kind: CardKind) => TOPIC_HEIGHT[kind] + (kind === 'monster' ? (topicSize() - BOSS_SIZE) * 16 : 0);
+/** Which monster is the champion, worked out once for each view of the realm. */
+let championFor: RoomView | null = null, champion: string | null = null;
+const championIn = (room: RoomView) => { if (room !== championFor) { championFor = room; champion = championOf(room.cards); } return champion; };
 
 interface Remote { x: number; y: number; tx: number; ty: number; dir: number; moving: boolean; swing: number }
 interface Floater { x: number; y: number; text: string; colour: string; life: number }
@@ -111,6 +119,10 @@ const growing = new Map<number, number>();
 const GROW_TIME = 0.9, GHOST_TIME = 9;
 /** Fireflies hover near the glowing mushrooms and the forest's edge, and scatter when a hero comes close. */
 const flies = GLOWS.flatMap((g, k) => Array.from({ length: 5 }, (_, i) => ({ hx: g.x, hy: g.y, seed: k * 7 + i, ox: 0, oy: 0 })));
+/** When the champion last came into the arena, was struck and was slain, by the clock. */
+let roseAt = -9, struckAt = -9, fellAt = -9;
+/** The topic as of the last frame, or null before there was a realm. */
+let faced: string | null = null, roared = false, announced = false;
 let shake = 0, jolt = 0, flash = 0, lastAttack = 0, lastSent = '';
 let clock = 0;
 /** The last click on the ground, what came of it and when, for the little effect that answers it. */
@@ -454,7 +466,11 @@ export function onFx(fx: Fx) {
     case 'slain':
       burst(TARGET.x, TARGET.y, ['#ffec70', '#ff8a8a', '#ffffff', '#a45ee0'], 70, 120);
       floaters.push({ x: BOSS.x, y: BOSS.y - 40, text: 'SLAIN!', colour: '#ffec70', life: 2 });
-      shake = 0.5;
+      if (G.room?.topicId && G.room.topicId === championIn(G.room)) {
+        fellAt = clock;
+        if (!still.matches) for (let i = 0; i < 6; i++) fireworks.push({ at: clock + 0.6 + i * 0.18, x: BOSS.x + Math.random() * 120 - 60, y: BOSS.y - 30 - Math.random() * 50 });
+      }
+      if (!still.matches) shake = 0.5;
       sfx.slain();
       break;
     case 'cheer': {
@@ -705,6 +721,8 @@ function land(a: Attack) {
     // The monster jolts and the screen holds still: with a whole party striking, it would never stop shaking.
     jolt = Math.max(jolt, a.cls === 'mage' ? 0.22 : 0.12);
     flash = 0.08;
+    struckAt = clock;
+    if (topicChampion && !still.matches) burst(a.tx, a.ty, ['#ffd24a', '#ff9a3c'], 4, 70);
   }
   sfx.hit();
 }
@@ -810,6 +828,7 @@ function update(dt: number) {
 
   // keep the felled trees and rocks in step with the realm
   const room = G.room;
+  if (room) watchChampion(room);
   if (room && room.felled !== felledFrom) {
     felledFrom = room.felled;
     const gone = new Set(Object.entries(room.felled).filter(([, n]) => n >= FELL_HITS).map(([i]) => Number(i)));
@@ -835,6 +854,45 @@ function update(dt: number) {
     zone = z; spot = s; foeNear = f;
     hooks.onZone(z, s && QUIET.has(s.id) ? null : s, f);
   }
+}
+
+/** Notices the champion as it comes into the arena. Whoever opens the page while it is there finds it standing. */
+function watchChampion(room: RoomView) {
+  const topic = room.topicId ?? '';
+  if (topic !== faced) {
+    const card = room.cards.find((c) => c.id === topic);
+    if (faced !== null && card && !card.slain && topic === championIn(room)) {
+      roseAt = clock;
+      roared = false;
+      if (!announced) hooks.toast('The mightiest monster of all rises!');
+      announced = true;
+    }
+    faced = topic;
+  }
+  const t = clock - roseAt;
+  if (t > RISE_TIME || topic !== championIn(room) || still.matches) return;
+  if (t < 0.9 && Math.random() < 0.5) particles.push({ x: BOSS.x + Math.random() * 80 - 40, y: BOSS.y + Math.random() * 10 - 5, vx: 0, vy: -30 - Math.random() * 40, colour: Math.random() < 0.5 ? '#ff9a3c' : '#ffd24a', life: 0.7, float: true });
+  if (t < 0.95 || roared) return;
+  roared = true;
+  if (Math.hypot(me.x - BOSS.x, me.y - BOSS.y) > 280) return;
+  shake = Math.max(shake, 0.25);
+  rings.push({ x: BOSS.x, y: BOSS.y - 30, t: 0, colour: '#ff9a3c', max: 80, flat: 0.8 });
+  sfx.roar();
+}
+
+/** Draws the champion in the arena at whatever it is doing. */
+function drawChampionBoss(room: RoomView, card: CardView, bob: number) {
+  const { x, y } = BOSS, calm = still.matches;
+  if (card.slain) {
+    if (clock - fellAt < FALL_TIME) drawFall(g, x, y, clock - fellAt, calm); else drawChampionGrave(g, x, y);
+    return;
+  }
+  if (clock - roseAt < (calm ? 0.8 : RISE_TIME)) { drawRise(g, x, y, clock - roseAt, calm); return; }
+  const hurt = clock - struckAt < FLINCH_TIME;
+  // it rears back from a blow, and does not flash: with the whole party striking, something this big would flicker
+  const dx = hurt && !calm ? Math.round(Math.sin(clock * 70) * 1.5) : 0, dy = calm ? 0 : hurt ? 1 : -bob * 2;
+  drawChampion(g, x + dx, y + dy, hurt ? 'hurt' : bob && !calm ? 'sway' : 'calm');
+  if (hatOn(room)) drawHardHat(g, card.id, x + dx, y + dy, CHAMPION_SIZE, 3);
 }
 
 /** Where the barkeep stands. */
@@ -1474,27 +1532,8 @@ const ease = (from: number, to: number) => (Math.abs(to - from) < 0.2 ? to : fro
 const tags = lettered<HTMLCanvasElement>(document.fonts);
 function nameTag(name: string, level: number, colour: string) {
   const font = `${scale * 4}px "Press Start 2P", monospace`;
-  return tags(`${scale}|${level}|${colour}|${name}`, font, name, () => drawNameTag(font, name, level, colour));
+  return tags(`${scale}|${level}|${colour}|${name}`, font, name, () => drawNameTag(font, name, level, colour, scale));
 }
-function drawNameTag(font: string, name: string, level: number, colour: string) {
-  const badge = levelBadgeWidth(level) * scale;
-  const c = document.createElement('canvas');
-  let t = c.getContext('2d')!;
-  t.font = font;
-  c.width = Math.ceil(badge + 2 * scale + t.measureText(name).width) + 4;
-  c.height = 12 * scale;
-  t = c.getContext('2d')!;
-  drawLevelBadge(t, level, 2, c.height - scale * 5);
-  t.font = font;
-  t.textBaseline = 'bottom';
-  const x = badge + 2 * scale + 2, y = c.height - 3 * scale;
-  t.fillStyle = INK;
-  for (const [ax, ay] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, -2], [-2, 2], [2, 2]]) t.fillText(name, x + ax, y + ay);
-  t.fillStyle = colour;
-  t.fillText(name, x, y);
-  return c;
-}
-
 function render() {
   const room = G.room;
   const vw = canvas.width / scale, vh = canvas.height / scale;
@@ -1512,6 +1551,7 @@ function render() {
   // In the arena, lift the view so the topic card has room above whatever stands there.
   const facing = room?.cards.find((c) => c.id === room.topicId);
   topicMembers = facing ? room!.cards.filter((c) => c.parentId === facing.id).length : 0;
+  topicChampion = !!facing && facing.id === championIn(room!);
   let raise = 0;
   if (facing && topicEl && vh < mapH && Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 130) {
     const want = BOSS.y - topicHeight(facing.kind) - (cardHeight + cardAbove + 24) / scale;
@@ -1652,7 +1692,11 @@ function render() {
       if (card.kind === 'treasure') {
         sprites.push({ y, draw: veiled(veil, 'chest', x, y, (x, y) => drawChest(g, x, y, true), x + 7, y - 14) });
       } else if (card.slain) {
-        sprites.push({ y, draw: veiled(veil, 'grave', x, y, (x, y) => drawGrave(g, x, y)) });
+        sprites.push({ y, draw: veiled(veil, 'grave', x, y, (x, y) => (card.id === championIn(room) ? drawChampionGrave(g, x, y, 1) : drawGrave(g, x, y))) });
+      } else if (card.id === championIn(room)) {
+        // it looks the part in the lair too, once the points are out
+        const bob = Math.floor(clock * 3 + i) % 2;
+        sprites.push({ y, draw: () => drawChampion(g, x, y - bob, 'calm', 1.5) });
       } else {
         const bob = Math.floor(clock * 3 + i) % 2;
         sprites.push({ y, draw: veiled(veil, `monster|${card.id}`, x, y - bob, (x, y) => drawMonster(g, card.id, x, y, 1.5), x + 9, y - 22) });
@@ -1678,10 +1722,11 @@ function render() {
       sprites.push({
         y: BOSS.y,
         draw: () => {
-          if (card.kind === 'monster') {
+          if (card.kind === 'monster' && topicChampion) drawChampionBoss(room, card, bob);
+            else if (card.kind === 'monster') {
             if (card.slain) drawGrave(g, BOSS.x, BOSS.y, 3);
             else {
-              const x = BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), y = BOSS.y - bob * 2, size = bossSize(topicMembers);
+              const x = BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), y = BOSS.y - bob * 2, size = topicSize();
               drawMonster(g, card.id, x, y, size, flash > 0 ? 'flash' : 'normal');
               if (hatOn(room)) drawHardHat(g, card.id, x, y, size);
             }
@@ -1898,7 +1943,7 @@ function lightsFor(room: typeof G.room, closed: boolean): Light[] {
       const [x, y] = slotPos(grp.lead.kind, i);
       out.push({ x, y: y - 8, r: 24, a: 0.55, kind: 'cool' });
     }
-    if (room.topicId != null) out.push({ x: BOSS.x, y: BOSS.y - 20, r: 60, a: 0.6, kind: 'warm' });
+    if (room.topicId != null) out.push({ x: BOSS.x, y: BOSS.y - (topicChampion ? 32 : 20), r: topicChampion ? 84 : 60, a: 0.6, kind: 'warm' });
   }
   return out;
 }
@@ -2034,28 +2079,4 @@ function drawTip(tip: { x: number; y: number; text: string }) {
   g.textAlign = 'left';
   g.textBaseline = 'top';
   lines.forEach((l, i) => g.fillText(l, x + 10, y + 8 + i * lh));
-}
-
-/** 3×5 pixel digits for the level badge, one string per row. */
-const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001010010010', '111101111101111', '111101111001111'];
-/** Copper, silver, gold: [fill, highlight, shadow]. */
-const BADGE_TIERS = [['#c8743a', '#eda36a', '#8a4520'], ['#c3cad6', '#f4f7ff', '#7d879a'], ['#f2bd36', '#fff0a0', '#b0761a']];
-const levelTier = (level: number) => (level >= 10 ? 2 : level >= 5 ? 1 : 0);
-/** Badge width in world pixels: 4 per digit, plus padding and outline. */
-const levelBadgeWidth = (level: number) => String(level).length * 4 + 3;
-
-/** A small pixel coin with the level in it, in screen pixels; left edge at sx, vertically centred on cy. */
-function drawLevelBadge(g: CanvasRenderingContext2D, level: number, sx: number, cy: number) {
-  const s = scale, w = levelBadgeWidth(level), hgt = 9, y0 = cy - Math.round((hgt * s) / 2);
-  const [fill, hi, sh] = BADGE_TIERS[levelTier(level)];
-  const px = (c: string, x: number, y: number, pw: number, ph: number) => { g.fillStyle = c; g.fillRect(sx + x * s, y0 + y * s, pw * s, ph * s); };
-  // outline with clipped corners, then the face
-  px(INK, 1, 0, w - 2, hgt); px(INK, 0, 1, w, hgt - 2);
-  px(fill, 1, 1, w - 2, hgt - 2);
-  px(hi, 2, 1, w - 4, 1); px(hi, 1, 2, 1, hgt - 4);
-  px(sh, 2, hgt - 2, w - 4, 1); px(sh, w - 2, 2, 1, hgt - 4);
-  String(level).split('').forEach((d, i) => {
-    const bits = DIGITS[+d];
-    for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (bits[r * 3 + c] === '1') px(INK, 2 + i * 4 + c, 2 + r, 1, 1);
-  });
 }

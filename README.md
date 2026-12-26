@@ -51,7 +51,12 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    monster joins a slain one, the whole pack is up to be fought again.
    - A *monster* becomes a boss. Strike it down with SPACE. Each class attacks
      in its own way: Sword Wave (knight), Fireball (mage), Arrow Shot (ranger),
-     Dagger Throw (rogue) and Holy Smite (cleric).
+     Dagger Throw (rogue) and Holy Smite (cleric). There are eight kinds, and a
+     card is always the same one, for everyone.
+   - The monster topic with the most points is the **champion**: a crowned
+     dragon that rises out of the arena floor, and leaves its crown on its grave.
+     It is fought like any other. If several have as many points, it is the one the
+     party meets first; if no monster got a point, there is none.
    - A *treasure* is celebrated: cheer with SPACE.
    - A *proposed quest* can be accepted into the quest log with an owner.
      If two heroes accept it at once, the first one does; the other is told so
@@ -88,6 +93,12 @@ retrospective, without the game's wording: what went well, what went badly and
 what to start doing (each with its points, its grouped cards and any linked
 actions), then the actions with their owners, the party's mood, and the
 **Tavern Tales** awards.
+
+**Group photo** paints the party lined up in the arena, with the realm's code and
+the date, for anyone to download as a PNG about 1600 pixels wide. Each hero is there
+with their name and level, looking as they do at that moment. The page only knows
+how the heroes who are present look, so those who have left are not in it. No cards or votes are.
+Anyone who has the realm's code can join the realm, so mind where you share the picture.
 
 The Chronicle is the end of the retro; a realm holds one retro. Ticking a
 quest off earns its owner 50 XP, and XP is also earned for pledging quests,

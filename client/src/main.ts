@@ -9,6 +9,7 @@ import * as game from './game';
 import * as ui from './ui';
 import { arrange } from './hud';
 import { hush, sfx, tuneNow } from './audio';
+import { groupPhoto } from './photo';
 import { heroSprite } from './sprites';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -251,6 +252,7 @@ game.hooks.toast = ui.toast;
 game.hooks.onLeaveRing = ui.askLeave;
 game.hooks.onNearRing = ui.setNearRing;
 ui.uiHooks.challenge = (to) => game.challenge(to);
+ui.uiHooks.photo = groupPhoto;
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();
 arrange(() => ui.update(G.room!));
