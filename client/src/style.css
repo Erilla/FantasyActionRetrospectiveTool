@@ -290,6 +290,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 /* where the party has been: greyed, but still to be read, and for the Game Master to pick */
 #topic .topic-row.past { --text: #5c5751; --dim: #5c5751; color: var(--text); background: #dcd6cb; border-left-color: #9b948a; }
 #topic .past .tag { background: #5c5751; color: #f4f0e8; }
+#topic .tick { justify-self: end; width: 6px; height: 11px; margin: -4px 4px 0 0; border: solid currentColor; border-width: 0 3px 3px 0; transform: rotate(45deg); }
 .past .coin { filter: grayscale(1); }
 #topic button.topic-row:is(:hover, :focus-visible) { background: #ffe9b0; }
 #topic button.topic-row:active { transform: none; }

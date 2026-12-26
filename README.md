@@ -58,7 +58,7 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    - Everyone can open a list of all the topics from **Topic 3/14** on the topic
      card. It shows them in order with their votes, which one the party is at, and
      which are slain, cheered or accepted. Those the party has been to and moved on
-     from are grey and say **Faced**; one it only passed over, in under five
+     from are grey with a tick; one it only passed over, in under five
      seconds and with nothing done there, stays bright. The Game Master can pick any of them to
      take the whole party straight there; Back and Next then go on from it. A
      monster left half-fought keeps its wounds. The same button or Esc shuts it.

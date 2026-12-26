@@ -1137,10 +1137,11 @@ function renderTopics(room: RoomView) {
       h('span', { class: 'pix no' }, String(i + 1)),
       h('span', { class: 'what', title: g.title }, g.title),
       h('span', { class: 'tag score' }, `${lead.score ?? 0} pts`),
+      // Under the number, where there is always room for it.
+      past && h('span', { class: 'tick', role: 'img', 'aria-label': 'Faced', title: 'Faced' }),
       h('span', { class: 'dim about' }, `${KIND[lead.kind].one}${g.members.length ? ` ${groupLabel(g)}` : ''}`,
         // The spaces are for screen readers, which would run the words together.
-        here && ' ', here && h('span', { class: 'tag now' }, 'Now'), done && ' ', done && h('span', { class: 'tag good' }, done),
-        past && ' ', past && h('span', { class: 'tag' }, 'Faced')),
+        here && ' ', here && h('span', { class: 'tag now' }, 'Now'), done && ' ', done && h('span', { class: 'tag good' }, done)),
       // A popular topic has far more coins than fit in a row, so they are counted.
       h('span', { class: 'dim coins' }, ...COINS.map((c) => !!lead.coins?.[c] && h('span', {}, String(lead.coins[c]), coin(c)))),
     ];

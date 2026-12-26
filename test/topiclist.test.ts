@@ -259,7 +259,7 @@ test('it is shut again when the Adventure ends', () => {
 });
 
 test('the topics the party has been to are grey and say so, but never the one in front', () => {
-  const past = () => rows().map((r) => [...r.querySelectorAll('button'), ...r.querySelectorAll('div')][0]).map((row) => [/\bpast\b/.test(row.className), / Faced/.test(row.textContent)]);
+  const past = () => rows().map((r) => [...r.querySelectorAll('button'), ...r.querySelectorAll('div')][0]).map((row) => [/\bpast\b/.test(row.className), row.querySelectorAll('span').some((s) => s.attrs.role === 'img' && s.attrs['aria-label'] === 'Faced')]);
   const pastTopics = ['m', 't'];
   opener().fire('click');
   assert.deepEqual(past(), [0, 0, 0, 0].map(() => [false, false]));
