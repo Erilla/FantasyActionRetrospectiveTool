@@ -1,7 +1,7 @@
 import type { CardKind, RoomView } from '../../shared/types';
 import { session } from './store';
 
-/** Something begun but not sent. Only a quest has an owner; for anything else it is empty. */
+/** Something begun but not sent. `owner` is a quest's; for a card begun away from its place it is the kind, and else empty. */
 export interface Draft { text: string; owner: string }
 const KEY = 'rq.drafts';
 
@@ -24,6 +24,8 @@ function save() {
 /** Where the drafts that are not quests are kept. A quest is kept under its topic's id alone, which has no space in it. */
 export const draftKey = {
   card: (kind: CardKind) => `card ${kind}`,
+  /** The card in the "Add card" box: apart from those at the places, so neither ever writes over the other. */
+  quick: 'card anywhere',
   text: (id: string) => `text ${id}`,
   name: (id: string) => `name ${id}`,
 };

@@ -9,7 +9,7 @@ import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHe
 import { drawNameTag, levelBadgeWidth } from './tags';
 import { CHAMPION_SIZE, FALL_TIME, FLINCH_TIME, RISE_TIME, championOf, drawChampion, drawChampionGrave, drawFall, drawRise } from './champion';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
-import { allBoxes, cardBeside, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom } from './hud';
+import { allBoxes, cardBeside, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom, type Rect } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
@@ -144,7 +144,7 @@ const IMPACT: Record<HeroClass, { colours: string[]; n: number; power: number }>
 
 const typing = () => {
   const el = document.activeElement;
-  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || !!el.closest('.quick'));
 };
 
 /** A button reached with the Tab key is pressed with Enter or Space. One clicked with the mouse leaves both to the game. */
@@ -2041,6 +2041,26 @@ const BUTTERFLIES = [[250, 330, '#ffd54a'], [130, 250, '#ffffff'], [470, 400, '#
 
 /** How tall the topic card is on the screen, how much of the top it had to leave to other boxes, and where it ends if it stands beside the arena. */
 let cardHeight = 0, cardAbove = 0, cardFrom = 0;
+/** The list of topics hangs below the card's first line, or stands on it where there is more room above. */
+function placeTopicList(card: Rect) {
+  const list = topicEl!.querySelector<HTMLElement>('.topics');
+  if (!list || list.hidden) return;
+  const { ui } = layout();
+  const [line] = rectOf(topicEl!.firstElementChild!), inWay = (b: Rect) => b.left < card.right && b.right > card.left;
+  const below = Math.min(innerHeight - 8, ...lowerBoxes().filter(inWay).map((b) => b.top - 8)) - line.bottom;
+  const over = line.top - Math.max(8, ...upperBoxes().filter(inWay).map((b) => b.bottom + 8));
+  list.classList.toggle('up', over > below);
+  const room = `${Math.floor(Math.max(over, below) / ui) - 6}px`;
+  if (list.style.getPropertyValue('--room') !== room) {
+    // The topic in front stays in sight as the list grows or shrinks, unless the player had scrolled away from it.
+    const here = list.querySelector<HTMLElement>('.here')?.parentElement;
+    const inSight = () => !here || (here.offsetTop >= list.scrollTop && here.offsetTop + here.offsetHeight <= list.scrollTop + list.clientHeight);
+    const was = inSight();
+    list.style.setProperty('--room', room);
+    if (was && !inSight()) here!.scrollIntoView({ block: 'nearest' });
+  }
+}
+
 /** Keeps the topic card floating just above whatever stands in the arena. */
 function placeTopicCard(topic: CardView | undefined) {
   if (!topicEl || !topic || topicEl.hidden) return;
@@ -2057,6 +2077,7 @@ function placeTopicCard(topic: CardView | undefined) {
     topicEl.style.left = `${Math.round(spot.x)}px`;
     topicEl.style.top = `${Math.round(Math.min(innerHeight - 8, spot.top + cardHeight))}px`;
     topicEl.classList.add('adrift');
+    placeTopicList(card);
     return;
   }
   if (layout().size === 'phone') {
@@ -2073,6 +2094,7 @@ function placeTopicCard(topic: CardView | undefined) {
   cardAbove = spot.above;
   topicEl.style.left = `${Math.round(left) / ui}px`;
   topicEl.style.top = `${Math.round(top) / ui}px`;
+  placeTopicList(card);
   topicEl.classList.toggle('adrift', Math.abs(left - x) > 4 || Math.abs(top - y) > 4);
 }
 

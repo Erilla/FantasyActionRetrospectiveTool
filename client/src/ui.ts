@@ -8,13 +8,13 @@ import { draftKey, drafts } from './drafts';
 import { local, session } from './store';
 import { layout } from './hud';
 import { G } from './state';
-import { applyMusic, settings, sfx, toggle } from './audio';
 import type { Photo } from './photo';
+import { applyMusic, setVolume, settings, sfx, toggle, volume } from './audio';
 import type { Spot, Zone } from './world';
 import { classIcon, hash, heroSprite } from './sprites';
 
 type Kid = Node | string | null | false | undefined;
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === 'class') el.className = String(v);
@@ -65,6 +65,8 @@ export const KIND: Record<CardKind, { title: string; q: string; add: string; hin
   monster: { title: 'Monster Lair', q: 'What monsters did we meet?', add: 'Unleash monster', hint: 'Something that went badly…', one: 'Monster' },
   quest: { title: 'Quest Board', q: 'What should we start doing?', add: 'Post quest', hint: 'Something we should start doing…', one: 'Proposed quest' },
 };
+/** The kinds as the "Add card" box asks for them, in the words of any retro. */
+const PLAIN: Record<CardKind, string> = { treasure: 'Went well', monster: 'Went badly', quest: 'Start doing' };
 /** What to do now, and what else there is to know about a stage. */
 const PHASE: Record<Phase, { name: string; hint: string; more?: string }> = {
   gather: {
@@ -105,7 +107,7 @@ export const memberTexts = (g: Group) => [...(g.lead.title ? [g.lead] : []), ...
 const pledgedAt = (room: RoomView, g: Group) => room.actions.filter((a) => a.cardId === g.lead.id || g.members.some((m) => m.id === a.cardId));
 const groupLabel = (g: Group) => `${GROUP_NAME[g.lead.kind]} of ${g.members.length + 1}`;
 
-type PanelId = CardKind | 'chronicle' | 'log' | 'well';
+type PanelId = CardKind | 'quick' | 'chronicle' | 'log' | 'well';
 let open: PanelId | null = null;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
@@ -197,13 +199,18 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
 
 /** Whatever is half written in the panel has been kept as it was typed, and is there again when its board is. */
 export function closePanel() {
+  const quick = open === 'quick';
   editing.clear();
   open = null;
   listEl = cardForm = null;
   $('panel').hidden = true;
   setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
   (document.activeElement as HTMLElement | null)?.blur();
+  // Someone going about with the keyboard is put back where they were.
+  if (quick && G.tabbing) $('banner').querySelector<HTMLElement>('[data-key=add]')?.focus();
 }
+/** The place whose board is open, if one is. */
+export const boardOpen = () => KINDS.find((kind) => kind === open) ?? null;
 
 /** Suggests online heroes for an owner box; the typed value is never touched. */
 function fillOwners(list: HTMLDataListElement, room: RoomView) {
@@ -293,6 +300,8 @@ const canSeeChronicle = (room: RoomView) => room.gm === room.you.name || room.ph
 export function followZone(zone: Zone | null) {
   // The chronicle stays open while the hero walks about; only closing it hands the panel back to the places.
   if (open === 'chronicle') return;
+  // A card being written anywhere is not taken away by a hero who is still on the way somewhere.
+  if (open === 'quick' && (!zone || zone.id === 'arena' || $('panel').contains(document.activeElement))) return;
   if (zone && zone.id !== 'arena') { if (open !== zone.id) openPanel(zone.id, false); }
   else if (open) closePanel();
 }
@@ -301,11 +310,13 @@ export function openPanel(id: PanelId, focus = true) {
   const room = G.room;
   if (!room) return;
   drafts.tidy(room);
+  const from = boardOpen();
   open = id;
   const panel = $('panel');
   const head = id === 'chronicle' ? { title: 'The Chronicle', q: `Realm ${room.code}` }
     : id === 'log' ? { title: 'Quest Log', q: 'What the party has pledged to do. Tick one off when it is done.' }
     : id === 'well' ? { title: 'Mood Well', q: 'How did this sprint feel? Drop a stone; nobody sees whose is whose.' }
+    : id === 'quick' ? { title: 'Add a card', q: 'No need to walk anywhere. Nobody sees who wrote it.' }
     : KIND[id];
   listEl = h('div', { class: 'scroll' });
   panel.replaceChildren(
@@ -315,36 +326,83 @@ export function openPanel(id: PanelId, focus = true) {
     listEl,
   );
   cardForm = null;
-  if (id !== 'chronicle' && id !== 'log' && id !== 'well') {
-    const area = h('textarea', { placeholder: KIND[id].hint, 'aria-label': KIND[id].q });
-    limitBox(area, MAX_TEXT);
-    const key = draftKey.card(id);
-    area.value = drafts.get(key)?.text ?? '';
-    keepTyped(area, key, () => !!area.value.trim());
-    const submit = () => {
-      if (!clean(area.value, MAX_TEXT)) return;
-      if (!G.send({ t: 'addCard', kind: id, text: area.value })) return;
-      area.value = '';
-      drafts.set(key, null);
-      area.focus();
-    };
-    area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
-    cardForm = h('form', { onsubmit: (e: Event) => { e.preventDefault(); submit(); } },
-      area,
-      h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Others see it dimmed until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
+  if (id === 'quick') {
+    cardForm = quickForm(from);
+    listEl.append(cardForm);
+  } else if (id !== 'chronicle' && id !== 'log' && id !== 'well') {
+    const { area, form } = cardBox(draftKey.card(id), () => id);
+    area.placeholder = KIND[id].hint;
+    area.setAttribute('aria-label', KIND[id].q);
+    cardForm = form;
+    cardForm.append(area, h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Others see it dimmed until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
     panel.append(cardForm);
   }
   panel.hidden = false;
   renderPanel(room);
   setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
-  if (focus && cardForm && room.phase === 'gather') cardForm.querySelector('textarea')?.focus();
+  if (focus && cardForm && room.phase === 'gather') {
+    // Reached with the keyboard, the "Add card" box starts with its first question; otherwise it is ready to be typed in.
+    const first = id === 'quick' && G.tabbing && [...cardForm.querySelectorAll('input')].find((r) => r.checked);
+    (first || cardForm.querySelector('textarea'))?.focus();
+  }
 }
 
-/** Keeps what is typed in a box as a draft for as long as `worth` says it is worth keeping. */
-function keepTyped(box: HTMLInputElement | HTMLTextAreaElement, key: string, worth: () => boolean) {
-  const keep = () => drafts.set(key, worth() ? { text: box.value, owner: '' } : null);
+/** The box a new card is written in, and the form that sends it. `kind` is asked for when it goes. */
+function cardBox(key: string, kind: () => CardKind, owner = () => '', added = (_text: string) => {}) {
+  const area = h('textarea', {});
+  limitBox(area, MAX_TEXT);
+  area.value = drafts.get(key)?.text ?? '';
+  const keep = keepTyped(area, key, () => !!area.value.trim(), owner);
+  const submit = () => {
+    const text = area.value;
+    if (!clean(text, MAX_TEXT)) return area.focus();
+    if (!G.send({ t: 'addCard', kind: kind(), text })) return;
+    area.value = '';
+    drafts.set(key, null);
+    area.focus();
+    added(text);
+  };
+  area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+  return { area, keep, form: h('form', { onsubmit: (e: Event) => { e.preventDefault(); submit(); } }) };
+}
+
+/** The kind picked last in the "Add card" box, and what was sent from there: a card turned down goes back to where it was written. */
+let quickKind: CardKind = 'treasure';
+let quickSent: { kind: CardKind; text: string }[] = [];
+/** Adds a card from wherever the hero stands. `from` is the place whose board it was opened over, if any. */
+function quickForm(from: CardKind | null) {
+  quickKind = KINDS.find((k) => k === drafts.get(draftKey.quick)?.owner) ?? from ?? quickKind;
+  const { area, keep, form } = cardBox(draftKey.quick, () => quickKind, () => quickKind, (text) => {
+    quickSent = [...quickSent.slice(-20), { kind: quickKind, text: clean(text, MAX_TEXT) }];
+    toast(`Sent to the ${KIND[quickKind].title}.`);
+  });
+  const add = h('button', { class: 'primary', type: 'submit' });
+  const show = () => {
+    area.placeholder = KIND[quickKind].hint;
+    area.setAttribute('aria-label', KIND[quickKind].q);
+    add.textContent = KIND[quickKind].add;
+  };
+  const kinds = KINDS.map((k) => {
+    const pick = h('input', { type: 'radio', name: 'quick-kind', value: k, onchange: () => { quickKind = k; keep(); show(); } });
+    pick.checked = k === quickKind;
+    // Picked with the mouse or a finger, writing comes next. The arrow keys go on through the kinds.
+    return h('label', { class: k, onclick: () => { if (!G.tabbing) setTimeout(() => { if (form.isConnected) area.focus(); }); } }, pick, h('span', {}, PLAIN[k]));
+  });
+  show();
+  form.className = 'quick';
+  form.append(
+    h('div', { class: 'kinds', role: 'radiogroup', 'aria-label': 'What is the card about?' }, ...kinds),
+    area,
+    h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'It goes to its place in the realm, where you can reword or burn it.'), add));
+  return form;
+}
+
+/** Keeps what is typed in a box as a draft for as long as `worth` says it is worth keeping. Returns what does it. */
+function keepTyped(box: HTMLInputElement | HTMLTextAreaElement, key: string, worth: () => boolean, owner = () => '') {
+  const keep = () => drafts.set(key, worth() ? { text: box.value, owner: owner() } : null);
   box.addEventListener('input', keep);
   box.addEventListener('compositionend', keep);
+  return keep;
 }
 
 /** A box open in the panel: your own card being reworded, or the group a card leads being named. */
@@ -563,6 +621,8 @@ function renderPanel(room: RoomView) {
     if (table) table.scrollLeft = across;
     return;
   }
+  // Left alone while it is being written in; it has nothing to show but its own text.
+  if (open === 'quick') { if (room.phase !== 'gather') closePanel(); return; }
   if (open === 'log') {
     listEl.replaceChildren(questLog(room));
     return;
@@ -610,16 +670,20 @@ function renderPanel(room: RoomView) {
 export function giveBackCard({ kind, id, text }: Returned): string {
   const room = G.room, said = clean(text, MAX_TEXT);
   if (room) drafts.tidy(room);
-  const key = id ? draftKey.text(id) : draftKey.card(kind);
+  const sent = id ? -1 : quickSent.findIndex((q) => q.kind === kind && q.text === said), quick = sent !== -1;
+  if (quick) quickSent.splice(sent, 1);
+  const key = id ? draftKey.text(id) : quick ? draftKey.quick : draftKey.card(kind);
   const other = drafts.get(key);
   const kept = !!room && (!id || room.cards.some((c) => c.id === id)) && (!other || clean(other.text, MAX_TEXT) === said);
-  if (kept && !other) drafts.set(key, { text, owner: '' });
+  if (kept && !other) drafts.set(key, { text, owner: quick ? kind : '' });
   if (id) return ` This was not saved: ${said}`;
   if (!kept) return ` This was not added: ${said}`;
-  const box = open === kind ? cardForm?.querySelector('textarea') : null;
-  if (box && !box.value.trim()) box.value = text;
-  return room.phase === 'gather' ? ` Your card was not added. It is back in its box at the ${KIND[kind].title}.`
-    : ` Your card was not added. Only you can see it, and it will be back in its box at the ${KIND[kind].title} if the Game Master returns to the gather.`;
+  const box = open === (quick ? 'quick' : kind) ? cardForm?.querySelector('textarea') : null;
+  // The "Add card" box also has to go back to the kind it was.
+  if (box && !box.value.trim()) { if (quick) openPanel('quick', document.activeElement === box); else box.value = text; }
+  const where = quick ? 'the Add card box' : `its box at the ${KIND[kind].title}`;
+  return room.phase === 'gather' ? ` Your card was not added. It is back in ${where}.`
+    : ` Your card was not added. Only you can see it, and it will be back in ${where} if the Game Master returns to the gather.`;
 }
 
 /**
@@ -629,8 +693,9 @@ export function giveBackCard({ kind, id, text }: Returned): string {
 export function tellUnfinished(was: Phase | null, room: RoomView) {
   if (room.phase === 'gather' || (was && was !== 'gather')) return;
   drafts.tidy(room);
-  const at = KINDS.filter((kind) => drafts.get(draftKey.card(kind))).map((kind) => `the ${KIND[kind].title}`);
-  if (at.length) toast(`The gather is over, and what you were writing at ${listed(at)} was not added. Only you can see it, and it will be back in its box if the Game Master returns to the gather.`, 10, true);
+  const at = KINDS.filter((kind) => drafts.get(draftKey.card(kind))).map((kind) => `at the ${KIND[kind].title}`);
+  if (drafts.get(draftKey.quick)) at.push('in the Add card box');
+  if (at.length) toast(`The gather is over, and what you were writing ${listed(at)} was not added. Only you can see it, and it will be back in its box if the Game Master returns to the gather.`, 10, true);
 }
 
 /** The last group photo taken in this window, and whether one is being painted. */
@@ -815,6 +880,7 @@ function classBadge(cls: HeroClass | 'cultist') {
   return pic;
 }
 
+const KEEPS = 'button, summary, input[type=checkbox], input[type=range]';
 /**
  * Redraws, and gives the keyboard back the button it was on: redrawing makes new buttons, and someone going about
  * with the Tab key would be sent back to the start by every little thing the others do.
@@ -823,9 +889,9 @@ function keepingFocus(draw: () => void) {
   const had = document.activeElement;
   const box = had?.closest('#hud > *');
   // What was clicked with the mouse is let go, so that the keys go back to the game.
-  if (!had || !box || !G.tabbing || !had.matches('button, summary, input[type=checkbox]')) return draw();
+  if (!had || !box || !G.tabbing || !had.matches(KEEPS)) return draw();
   const like = (el: Element) => [(el as HTMLElement).dataset.key ?? `${el.textContent} ${el.getAttribute('aria-label')} ${el.getAttribute('title')}`, el.closest('li')?.querySelector('span')?.textContent].join('|');
-  const alike = (what: string) => [...box.querySelectorAll<HTMLElement>('button, summary, input[type=checkbox]')].filter((el) => like(el) === what);
+  const alike = (what: string) => [...box.querySelectorAll<HTMLElement>(KEEPS)].filter((el) => like(el) === what);
   const what = like(had), n = alike(what).indexOf(had as HTMLElement);
   draw();
   if (!had.isConnected) alike(what)[n]?.focus({ preventScroll: true });
@@ -841,11 +907,25 @@ function readyButton(room: RoomView) {
   }, ready ? 'Ready! (undo)' : "I'm ready");
 }
 
+/** A button that turns the sound effects or the music on and off, and a slider for how loud they are. */
+function soundRow(which: 'sfx' | 'music', label: string) {
+  const says = () => `${label} ${settings[which] ? 'on' : 'off'}`;
+  const button = h('button', { class: 'mini', 'data-key': which, onclick: () => { toggle(which); renderParty(G.room!); } }, says());
+  const slider = h('input', {
+    type: 'range', min: 0, max: 100, step: 5, 'data-key': `${which} volume`, 'aria-label': `${label} volume`, title: `${label} volume`, class: settings[which] ? '' : 'off',
+    // The slider in hand must not be replaced by a new one.
+    oninput: () => { setVolume(which, Number(slider.value)); button.textContent = says(); slider.className = settings[which] ? '' : 'off'; },
+    // Let go of the mouse, it lets the keys go back to the game. Something to hear says how loud it is now.
+    onchange: () => { if (which === 'sfx') sfx.coin(); if (!G.tabbing) slider.blur(); },
+    onpointerup: () => { if (!G.tabbing) slider.blur(); },
+  });
+  slider.value = String(volume[which]);
+  return h('div', { class: 'row sound' }, button, slider);
+}
+
 const renderParty = (room: RoomView) => keepingFocus(() => drawParty(room));
 function drawParty(room: RoomView) {
   const scrolled = [...document.querySelectorAll('.party')].map((el) => [el.className, el.scrollTop] as const);
-  const soundBtn = (which: 'sfx' | 'music', label: string) =>
-    h('button', { class: 'mini', onclick: () => { toggle(which); renderParty(G.room!); } }, `${label} ${settings[which] ? 'on' : 'off'}`);
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
   const busy = !!room.duel || !!room.challenging || closedIn(room.phase);
   const why = closedIn(room.phase) ? CLOSED.ring : room.duel ? `The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}` : room.challenging ? `Waiting for ${room.challenging.name} to answer` : '';
@@ -869,7 +949,7 @@ function drawParty(room: RoomView) {
           isGm && askButton(`gm ${p.id}`, 'Make GM', `Hand the Game Master's staff to ${p.name}`, () => G.send({ t: 'giveGm', to: p.id })),
           h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
     ...(folded ? [] : awayList(room)),
-    h('div', { class: 'row' }, soundBtn('sfx', 'Sound'), soundBtn('music', 'Music'))));
+    soundRow('sfx', 'Sound'), soundRow('music', 'Music')));
   for (const [was, top] of scrolled) for (const el of document.querySelectorAll('.party')) if (el.className === was) el.scrollTop = top;
 }
 
@@ -934,7 +1014,85 @@ function renderBanner(room: RoomView) {
   const all = session.get('rq.more') === room.phase;
   el.replaceChildren(...[h('b', {}, name), empty ? 'There are no cards to face. The Game Master can move on.' : hint,
     !!more && all && h('div', { class: 'more' }, more),
+    room.phase === 'gather' && h('button', { class: 'mini', 'data-key': 'add', title: 'Write a card from here, without walking to its place', onclick: () => openPanel('quick') }, 'Add card'),
     !!more && h('button', { class: 'mini', 'data-key': 'more', 'aria-expanded': String(all), onclick: () => { session.set('rq.more', all ? '' : room.phase); renderBanner(G.room!); } }, all ? 'Less' : 'More')].filter((k): k is HTMLElement | string => !!k));
+}
+
+/** Whether the list of topics is open, and what is drawn in it. It hangs from the topic card, over whatever is below. */
+let listing = false, listKey = '';
+const topicList = () => $('topic').querySelector('ol');
+const topicOpener = () => $('topic').querySelector('button');
+/** The list of topics itself is kept while the card around it is drawn anew. */
+function makeList() {
+  const list = h('ol', { class: 'topics', tabindex: '-1', 'aria-label': 'All the topics' });
+  list.hidden = true;
+  list.addEventListener('keydown', (e) => {
+    const rows = [...list.querySelectorAll('button')], at = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const row = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (row === undefined) return;
+    // Left to the game, the arrows would walk the hero away.
+    e.preventDefault();
+    e.stopPropagation();
+    if (rows.length) rows[Math.max(0, Math.min(rows.length - 1, row))].focus();
+    else list.scrollTop = { ArrowUp: list.scrollTop - 48, ArrowDown: list.scrollTop + 48, Home: 0 }[e.key] ?? list.scrollHeight;
+  });
+  return list;
+}
+function toggleTopics() {
+  if (listing) { closeTopics(); return; }
+  listing = true;
+  listKey = '';
+  renderTopics(G.room!);
+  // Someone using the mouse goes on walking with the keys.
+  if (G.tabbing) (topicList()!.querySelectorAll('button')[G.room!.topicOrder.indexOf(G.room!.topicId!)] ?? topicList()!).focus();
+}
+/** Shuts the list of topics; says whether it was open. */
+export function closeTopics(): boolean {
+  if (!listing) return false;
+  listing = false;
+  const list = topicList(), back = !!list?.contains(document.activeElement);
+  if (G.room) renderTopics(G.room);
+  if (back) topicOpener()?.focus();
+  return true;
+}
+
+/** Every topic in its order, with its votes. The Game Master can go to any of them; for the others it is only to be read. */
+function renderTopics(room: RoomView) {
+  const list = topicList();
+  if (!list) return;
+  list.hidden = !listing;
+  topicOpener()!.setAttribute('aria-expanded', String(listing));
+  if (!listing) return;
+  const isGm = room.gm === room.you.name;
+  const groups = new Map(groupsOf(room.cards).map((g) => [g.lead.id, g]));
+  const topics = room.topicOrder.flatMap((id) => groups.get(id) ?? []);
+  const how = ({ kind, slain, accepted, cheers }: CardView) => (kind === 'monster' ? slain && 'Slain' : kind === 'quest' ? accepted && 'Accepted' : cheers > 0 && 'Cheered');
+  // It is left alone unless something in it changed: in a fight there is news several times a second.
+  const key = JSON.stringify([isGm, room.topicId, topics.map(({ lead }) => how(lead))]);
+  if (key === listKey) return;
+  const follow = listKey === '' || JSON.parse(listKey)[1] !== room.topicId;
+  listKey = key;
+  const scrolled = list.scrollTop;
+  list.replaceChildren(...topics.map((g, i) => {
+    const { lead } = g, here = lead.id === room.topicId, done = how(lead);
+    const row = [
+      h('span', { class: 'pix no' }, String(i + 1)),
+      h('span', { class: 'what', title: g.title }, g.title),
+      h('span', { class: 'tag score' }, `${lead.score ?? 0} pts`),
+      h('span', { class: 'dim about' }, `${KIND[lead.kind].one}${g.members.length ? ` ${groupLabel(g)}` : ''}`,
+        here && h('span', { class: 'tag now' }, 'Now'), done && h('span', { class: 'tag good' }, done)),
+      // A popular topic has far more coins than fit in a row, so they are counted.
+      h('span', { class: 'dim coins' }, ...COINS.map((c) => !!lead.coins?.[c] && h('span', {}, String(lead.coins[c]), coin(c)))),
+    ];
+    return h('li', { class: lead.kind }, isGm
+      ? h('button', { class: `topic-row ${here ? 'here' : ''}`, type: 'button', 'data-key': `go ${lead.id}`, 'aria-current': here && 'true', onclick: () => {
+        if (lead.id === G.room?.topicId || G.send({ t: 'goTopic', id: lead.id })) closeTopics();
+      } }, ...row)
+      : h('div', { class: `topic-row ${here ? 'here' : ''}`, 'aria-current': here && 'true' }, ...row));
+  }));
+  list.scrollTop = scrolled;
+  const at = list.children[room.topicOrder.indexOf(room.topicId ?? '')] as HTMLElement | undefined;
+  if (follow && at) list.scrollTop = at.offsetTop - (list.clientHeight - at.offsetHeight) / 2;
 }
 
 export function renderTopic(room: RoomView) {
@@ -942,7 +1100,7 @@ export function renderTopic(room: RoomView) {
   const card = room.cards.find((c) => c.id === room.topicId);
   drafts.tidy(room);
   if (topicDyn && topicDyn.card !== card?.id && drafts.get(topicDyn.card)) toast('Your unfinished quest is kept with the topic you left.', 4, true);
-  if (!card) { box.hidden = true; topicKey = ''; topicDyn = null; return; }
+  if (!card) { listing = false; box.hidden = true; topicKey = ''; topicDyn = null; return; }
   box.hidden = false;
   const group = groupOf(room, card);
   const key = `${card.id}|${group.members.length}|${group.title}`;
@@ -967,17 +1125,23 @@ export function renderTopic(room: RoomView) {
     form.addEventListener('input', keep);
     form.addEventListener('compositionend', keep);
     toggle.addEventListener('click', () => { form.hidden = false; toggle.hidden = true; form.querySelector('input')?.focus(); });
+    const list = topicList() ?? makeList(), reading = document.activeElement === list;
     box.replaceChildren(
       h('div', { class: 'row between' },
-        h('span', { class: 'kind' }, `Topic ${n}/${room.topicOrder.length} · ${KIND[card.kind].one}${group.members.length ? ` ${groupLabel(group)}` : ''}`),
-        h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`))),
+        h('span', { class: 'kind' },
+          h('button', { class: 'mini opener', type: 'button', 'data-key': 'topics', title: 'See all the topics', onclick: toggleTopics }, `Topic ${n}/${room.topicOrder.length}`),
+          ` ${KIND[card.kind].one}${group.members.length ? ` ${groupLabel(group)}` : ''}`),
+        h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`)),
+        list),
       h('div', { class: 'words' },
         h('div', { class: `text${group.title.length > 120 ? ' long' : ''}` }, group.title),
         group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : ''),
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
     topicDyn = { card: card.id, bar, status, linked, owner, form, toggle, accepting: isQuest && !card.accepted };
+    if (reading) list.focus({ preventScroll: true });
   }
+  renderTopics(room);
   const d = topicDyn;
   const pledged = pledgedAt(room, group);
   // Whether it only says what to do here: a Game Master on a phone does without that.
@@ -1283,7 +1447,9 @@ export function init() {
   addEventListener('pointerdown', () => { G.tabbing = false; }, true);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || G.stopped) return;
-    if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); } else closePanel();
+    if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); }
+    // An open board covers the list, so it goes first.
+    else if (open || !closeTopics()) closePanel();
   });
   addEventListener('pointerdown', applyMusic, { once: true });
   // A click beside the button must not take the keyboard from it.

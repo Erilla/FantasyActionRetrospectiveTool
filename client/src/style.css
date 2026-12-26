@@ -109,6 +109,12 @@ button.x { padding: 4px 7px; }
 #banner.trouble { border-color: var(--bad); }
 #banner .mini { margin-left: 9px; vertical-align: 1px; }
 #banner .more { margin-top: 5px; color: var(--dim); }
+/* what someone new is told, until they have done it */
+#hint { padding: 9px 12px; background: #fff2c0; border-color: var(--gold); outline: 2px solid var(--ink); }
+#hint b { font-size: 8px; line-height: 1.6; font-weight: normal; color: var(--head); }
+#hint .row { margin-bottom: 4px; }
+#hint button { flex: none; }
+#hud.fighting #hint, #hud:has(#panel:not([hidden]) .quick) #hint { display: none; }
 #challenge { border-color: var(--gold); }
 #timer { padding: 9px 12px; }
 #timer .pix { font-size: 8px; font-weight: normal; }
@@ -151,6 +157,17 @@ button.tiny { padding: 3px 5px; }
 .party.away { flex: none; max-height: 72px; }
 .roll > .row { flex: none; }
 .roll .row button { flex: 1; white-space: nowrap; padding-inline: 4px; }
+.roll .sound + .sound { margin-top: 8px; }
+.roll .sound button { flex: 0 0 84px; }
+/* the slider: dimmed while what it is for is off */
+input[type=range] { appearance: none; flex: 1; min-width: 0; height: 22px; margin: 0; padding: 0; background: none; border: 0; }
+input[type=range]:focus { background: none; }
+input[type=range]:focus-visible { outline: 2px solid var(--head); outline-offset: 1px; }
+input[type=range].off { opacity: .55; }
+input[type=range]::-webkit-slider-runnable-track { height: 8px; background: #5b3a1e; border: 1px solid var(--ink); }
+input[type=range]::-moz-range-track { height: 6px; background: #5b3a1e; border: 1px solid var(--ink); }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 18px; margin-top: -6px; background: #f0b05a; border: 2px solid var(--ink); border-radius: 0; }
+input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 12px; height: 18px; background: #f0b05a; border: 2px solid var(--ink); border-radius: 0; }
 #duel .kind { font-size: 8px; color: var(--dim); text-align: center; margin-bottom: 6px; }
 #duel .duelbar { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
 #duel .duelbar > b { font-size: 10px; }
@@ -192,6 +209,17 @@ button.tiny { padding: 3px 5px; }
 #panel .scroll { overflow-y: auto; margin: 10px -4px 0; padding: 0 4px; flex: 1; min-height: 60px; }
 #panel form { margin-top: 10px; }
 #panel form .row { margin-top: 8px; }
+/* the "Add card" box: the kinds side by side, in the colours of their cards */
+#panel .quick { margin: 0; }
+.quick .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.quick .kinds label { position: relative; margin: 0; min-height: 40px; padding: 8px 6px; display: grid; place-items: center; text-align: center; line-height: 1.5; text-transform: none; background: #fff6dc; border: 1px solid #d9b877; border-bottom: 5px solid var(--line); }
+.quick .kinds .treasure { border-bottom-color: #e8a820; }
+.quick .kinds .monster { border-bottom-color: var(--bad); }
+.quick .kinds .quest { border-bottom-color: #3f7fc0; }
+.quick .kinds input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; }
+.quick .kinds label:has(:checked) { background: var(--ink); color: #fff2cc; }
+.quick .kinds label:has(:focus-visible) { outline: 3px solid var(--head); outline-offset: 1px; }
+.quick .row button { flex: none; }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .cards li { background: #fff6dc; border: 1px solid #d9b877; border-left: 5px solid var(--line); padding: 8px 10px; display: flex; gap: 10px; align-items: flex-start; }
 .cards li.treasure { border-left-color: #e8a820; }
@@ -235,7 +263,31 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #topic::after { content: ''; position: absolute; left: 50%; bottom: -13px; margin-left: -10px; border: 10px solid transparent; border-bottom: 0; border-top: 12px solid var(--ink); }
 #topic.adrift::after { display: none; }
 #topic .kind { font: 8px/1.6 var(--pixel); color: var(--dim); white-space: nowrap; }
-#topic > .row:first-child { flex-wrap: wrap; }
+#topic > .row:first-child { flex-wrap: wrap; position: relative; }
+#topic .opener { position: relative; }
+#topic .opener::before { content: ''; position: absolute; inset: -9px -6px; }
+#topic .opener::after { content: ''; display: inline-block; margin-left: 6px; vertical-align: 1px; border: 4px solid transparent; border-bottom: 0; border-top: 5px solid var(--ink); }
+#topic .opener[aria-expanded=true]::after { transform: scaleY(-1); }
+/* every topic, over the rest of the card and the arena while it is open; game.ts sets --room and `up` */
+.topics { position: absolute; z-index: 1; left: -16px; right: -16px; top: calc(100% + 6px); margin: 0; padding: 0; list-style: none; max-height: min(420px, var(--room, 300px)); overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 3px solid var(--ink); }
+.topics.up { top: auto; bottom: calc(100% + 6px); }
+.topics li + li { border-top: 1px solid #d9b877; }
+#topic .topic-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 3px 8px; align-items: center; width: 100%; padding: 6px 10px 6px 7px; font: 12px/1.4 var(--body); text-align: left; color: var(--text); background: #fff6dc; border: 0; border-left: 5px solid var(--line); box-shadow: none; }
+#topic .monster .topic-row { border-left-color: var(--bad); }
+#topic .treasure .topic-row { border-left-color: #e8a820; }
+#topic .quest .topic-row { border-left-color: #3f7fc0; }
+#topic button.topic-row:is(:hover, :focus-visible) { background: #ffe9b0; }
+#topic button.topic-row:active { transform: none; }
+#topic button.topic-row:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+#topic .topic-row.here.here { background: #ffdf8a; }
+.topic-row .no { font-size: 8px; text-align: right; }
+.topic-row .what { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+.topic-row .score { justify-self: end; }
+.topic-row .about { grid-column: 2; font-size: 11px; }
+.topic-row .about .tag { margin-left: 6px; }
+.topic-row .coins { justify-self: end; font-size: 11px; white-space: nowrap; }
+.topic-row .coins > span { margin-left: 6px; }
+.topic-row .coin { width: 11px; height: 11px; margin-left: 2px; vertical-align: -2px; border-width: 1px; }
 #topic .kind + span { flex: 1; min-width: 130px; text-align: right; }
 #topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: max(4.5em, calc(var(--h) * .24)); overflow-y: auto; }
 #topic .text.long { font-size: 13px; }

@@ -24,6 +24,12 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    back to the Gather closes them again (tankards are cleared away and a
    running duel is called off).
 
+   **Add card**, in the stage's box, is for anyone who can't or would rather not
+   walk: choose the kind (went well, went badly or start doing) and write, from
+   wherever your hero stands. It works by keyboard and touch alone. The card is
+   as anonymous as any other, and what is half written there is kept apart from
+   the boxes at the places.
+
    A half-written card waits at its place, in that browser tab only, until it is
    added. If the gather ends first, the game says that it was not added, and it
    is back in its box if the Game Master returns to the Gather. Unsaved changes
@@ -49,6 +55,11 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    A group comes as one topic. A monster pack is a single, bigger boss with
    more HP for every monster in it. If the Game Master steps back and a living
    monster joins a slain one, the whole pack is up to be fought again.
+   - Everyone can open a list of all the topics from **Topic 3/14** on the topic
+     card. It shows them in order with their votes, which one the party is at, and
+     which are slain, cheered or accepted. The Game Master can pick any of them to
+     take the whole party straight there; Back and Next then go on from it. A
+     monster left half-fought keeps its wounds. The same button or Esc shuts it.
    - A *monster* becomes a boss. Strike it down with SPACE. Each class attacks
      in its own way: Sword Wave (knight), Fireball (mage), Arrow Shot (ranger),
      Dagger Throw (rogue) and Holy Smite (cleric). There are eight kinds, and a
@@ -87,6 +98,13 @@ party on or stops anyone doing anything:
 The boxes on the screen grow with the window. In a small one the party list folds away behind **Show** and the
 classes behind **Hero**, and an open board has the screen to itself. The stage's box says what to do now; **More**
 gives the rest.
+
+Someone playing for the first time in a browser gets three short hints, one at a time: how to move, how to open a
+board and how to add a card. Each goes once they have done it, **Skip hints** ends them all, and the browser
+remembers. Whoever arrives after the Gather gets only those that still apply, and touch screens have their own wording.
+
+Sound effects and music each have an on/off button and a volume slider below the party list, and the browser remembers
+both. Music starts off. A slider all the way down is the same as off, and moving one turns its sound on.
 
 The Chronicle can be copied or downloaded as Markdown. It is written as a plain
 retrospective, without the game's wording: what went well, what went badly and

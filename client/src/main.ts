@@ -8,6 +8,7 @@ import { local, savedClass, secret, session, takeRefusal, type Refused } from '.
 import * as game from './game';
 import * as ui from './ui';
 import { arrange } from './hud';
+import { startHints } from './hints';
 import { hush, sfx, tuneNow } from './audio';
 import { groupPhoto } from './photo';
 import { heroSprite } from './sprites';
@@ -177,6 +178,7 @@ function onMessage(msg: ServerMsg) {
         $('title').hidden = true;
         $('hud').hidden = false;
         game.start($<HTMLCanvasElement>('game'));
+        startHints($('hint'), () => !game.arrived());
       }
       if (lastPhase && lastPhase !== msg.s.phase && (lastPhase === 'gather' || msg.s.phase === 'gather')) {
         // Start the board afresh for the new phase, and reopen it if the hero is standing in a place.
