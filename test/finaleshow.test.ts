@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { FINALE, type RoomView } from '../shared/types.ts';
 import { page } from './page.ts';
 
-const { flights, health, lanes } = await import('../client/src/finale.ts');
+const { clear, flights, health, lanes } = await import('../client/src/finale.ts');
 const { G } = await import('../client/src/state.ts');
 const { renderGm, setPrompt } = await import('../client/src/ui.ts');
 
@@ -38,6 +38,24 @@ test('quests keep on the screen and off the dragon', () => {
     for (const l of all) {
       assert.ok(l.x - l.w / 2 >= 9 && l.x + l.w / 2 <= w - 9, `${w}: ${JSON.stringify(l)}`);
       assert.ok(l.x + l.w / 2 <= dragon.left || l.x - l.w / 2 >= dragon.right || l.y + 18 <= dragon.top + 0.1 || l.y - 18 >= dragon.bottom - 0.1);
+    }
+  }
+});
+
+test('no quest shows its words behind a box, on a phone on its side either', () => {
+  const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom });
+  const screens = [
+    { w: 780, h: 390, dragon: box(298, 155, 480, 308), upper: [box(10, 10, 217, 120), box(228, 10, 590, 85), box(600, 10, 770, 62)], lower: [box(10, 333, 236, 380), box(462, 318, 770, 380)] },
+    { w: 390, h: 780, dragon: box(105, 345, 287, 500), upper: [box(10, 10, 208, 120), box(218, 10, 380, 60), box(10, 128, 380, 202)], lower: [box(10, 656, 380, 698), box(10, 708, 380, 768)] },
+    // The list of a big party reaches most of the way down.
+    { w: 1850, h: 830, dragon: box(785, 330, 1065, 565), upper: [box(12, 12, 350, 135), box(580, 12, 1270, 100), box(1510, 12, 1838, 570)], lower: [box(12, 560, 306, 818), box(1540, 745, 1838, 818)] },
+  ];
+  for (const { w, h, dragon, upper, lower } of screens) for (const tall of [34, 56]) {
+    const all = lanes(clear(upper, lower, w, h, dragon, tall), dragon, tall, 340);
+    assert.ok(all.length >= 2);
+    for (const l of all) for (const b of [...upper, ...lower]) {
+      const off = l.x + l.w / 2 <= b.left || l.x - l.w / 2 >= b.right || l.y + tall / 2 <= b.top || l.y - tall / 2 >= b.bottom;
+      assert.ok(off, `${w}x${h}, ${tall}: ${JSON.stringify(l)} is behind ${JSON.stringify(b)}`);
     }
   }
 });

@@ -26,6 +26,22 @@ export function health(f: Pick<FinaleView, 'step' | 'quests' | 'struck'>, landed
 }
 
 export interface Box { left: number; top: number; right: number; bottom: number }
+/**
+ * What is left of a screen of `w` by `h` for the quests, between the boxes at the top and at the bottom of it: all of its
+ * width where there is height enough for two of them, or else the space between the boxes at both sides.
+ */
+export function clear(upper: Box[], lower: Box[], w: number, h: number, dragon: Box, tall: number): Box {
+  const between = (up: Box[], low: Box[]) => ({ top: Math.max(0, ...up.map((b) => b.bottom)) + 8, bottom: Math.min(h, ...low.map((b) => b.top)) - 8 });
+  const strip = between(upper, lower);
+  if (strip.bottom - strip.top >= tall * 2) return { ...strip, left: 10, right: w - 10 };
+  const middle = (b: Box) => b.left < w / 2 && b.right > w / 2, { top, bottom } = between(upper.filter(middle), lower.filter(middle));
+  const across = upper.filter((b) => b.bottom > Math.max(top, dragon.top - tall));
+  return {
+    top, bottom,
+    left: Math.max(0, ...across.filter((b) => b.right <= w / 2).map((b) => b.right)) + 10,
+    right: Math.min(w, ...across.filter((b) => b.left >= w / 2).map((b) => b.left)) - 10,
+  };
+}
 /** A place where a quest shows its words: the middle of it, and which way it comes in from. */
 export interface Lane { x: number; y: number; w: number; from: number }
 /**

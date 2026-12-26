@@ -8,7 +8,7 @@ import { advance as advanceLight, drawLighting, night, type Light } from './ligh
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
 import { drawNameTag, levelBadgeWidth } from './tags';
 import { DRAGON_SIZE, FLINCH_TIME, RISE_TIME, championOf, drawChampionGrave, drawCrown, drawDragon, drawFall, drawRise } from './champion';
-import { drawQuest, flights, health, lanes } from './finale';
+import { clear, drawQuest, flights, health, lanes } from './finale';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
 import { allBoxes, cardBeside, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom, type Rect } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
@@ -969,13 +969,7 @@ function drawQuests(room: RoomView, f: FinaleView) {
   const size = Math.round(((few ? 11 : 10) + scale * 1.4) * layout().ui), line = size + 4, tall = line * (few ? 2 : 1) + 20;
   const half = 10 * DRAGON_SIZE * scale, x = DRAGON.x * scale + ox, y = DRAGON.y * scale + oy;
   const dragon = { left: x - half, right: x + half, top: (BOSS.y - DRAGON_SIZE * 16 - 12) * scale + oy, bottom: BOSS.y * scale + oy + 6 };
-  const { top, bottom } = freeScreen(), across = upperBoxes().filter((b) => b.bottom > Math.max(top, dragon.top - tall));
-  const free = {
-    top, bottom,
-    left: Math.max(0, ...across.filter((b) => b.right <= innerWidth / 2).map((b) => b.right)) + 10,
-    right: Math.min(innerWidth, ...across.filter((b) => b.left >= innerWidth / 2).map((b) => b.left)) - 10,
-  };
-  const places = lanes(free, dragon, tall, (few ? 340 : 280) * layout().ui);
+  const places = lanes(clear(upperBoxes(), lowerBoxes(), innerWidth, innerHeight, dragon, tall), dragon, tall, (few ? 340 : 280) * layout().ui);
   g.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
   // With a great many, only the last in each lane can be seen.
   const shown = new Map<number, number>();
