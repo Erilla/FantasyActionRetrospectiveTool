@@ -5,7 +5,7 @@ export class El {
   value = '';
   hidden = false;
   className = '';
-  style = {};
+  style = { setProperty(name: string, value: string) { (this as Record<string, unknown>)[name] = value; } };
   dataset: Record<string, string> = {};
   selectionStart = null;
   selectionEnd = null;
@@ -32,6 +32,7 @@ export class El {
   focus() { doc.activeElement = this; }
   blur() { doc.activeElement = null; }
   setSelectionRange() {}
+  setPointerCapture() {}
   /** Nothing is laid out here, so nothing takes up any room. */
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   /** Events bubble, as they do in a browser, until something stops them. */

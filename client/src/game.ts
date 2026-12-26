@@ -2,7 +2,7 @@ import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME
 import { characters } from '../../shared/text';
 import { firstToChoose, lettered, overlap, spread, type LabelBox, type Shift } from './labels';
 import { G } from './state';
-import { groupsOf, unrevealed } from './ui';
+import { groupsOf, slideTopics, unrevealed } from './ui';
 import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
@@ -2053,21 +2053,22 @@ const BUTTERFLIES = [[250, 330, '#ffd54a'], [130, 250, '#ffffff'], [470, 400, '#
 let cardHeight = 0, cardAbove = 0, cardFrom = 0;
 /** The list of topics hangs below the card's first line, or stands on it where there is more room above. */
 function placeTopicList(card: Rect) {
-  const list = topicEl!.querySelector<HTMLElement>('.topics');
-  if (!list || list.hidden) return;
+  const box = topicEl!.querySelector<HTMLElement>('.topics'), list = box?.querySelector('ol');
+  if (!box || !list || box.hidden) return;
   const { ui } = layout();
   const [line] = rectOf(topicEl!.firstElementChild!), inWay = (b: Rect) => b.left < card.right && b.right > card.left;
   const below = Math.min(innerHeight - 8, ...lowerBoxes().filter(inWay).map((b) => b.top - 8)) - line.bottom;
   const over = line.top - Math.max(8, ...upperBoxes().filter(inWay).map((b) => b.bottom + 8));
-  list.classList.toggle('up', over > below);
+  box.classList.toggle('up', over > below);
   const room = `${Math.floor(Math.max(over, below) / ui) - 6}px`;
-  if (list.style.getPropertyValue('--room') !== room) {
+  if (box.style.getPropertyValue('--room') !== room) {
     // The topic in front stays in sight as the list grows or shrinks, unless the player had scrolled away from it.
     const here = list.querySelector<HTMLElement>('.here')?.parentElement;
     const inSight = () => !here || (here.offsetTop >= list.scrollTop && here.offsetTop + here.offsetHeight <= list.scrollTop + list.clientHeight);
     const was = inSight();
-    list.style.setProperty('--room', room);
+    box.style.setProperty('--room', room);
     if (was && !inSight()) here!.scrollIntoView({ block: 'nearest' });
+    slideTopics();
   }
 }
 

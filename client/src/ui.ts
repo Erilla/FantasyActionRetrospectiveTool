@@ -1039,9 +1039,48 @@ function renderBanner(room: RoomView) {
 let listing = false, listKey = '';
 const topicList = () => $('topic').querySelector('ol');
 const topicOpener = () => $('topic').querySelector('button');
+/** The box round the list, with its bar beside it. */
+let topicBox: HTMLElement | null = null, topicBar: HTMLElement | null = null;
+/** Says where the list is with its bar, and with a shadow at each edge that has more behind it. */
+export function slideTopics() {
+  const list = topicList();
+  if (!list || !topicBox || !topicBar) return;
+  const { scrollTop: top, scrollHeight: all, clientHeight: seen } = list, more = all - seen;
+  topicBar.hidden = !(more > 1);
+  topicBox.classList.toggle('more-up', more > 1 && top > 1);
+  topicBox.classList.toggle('more-down', more > 1 && top < more - 1);
+  if (topicBar.hidden) return;
+  topicBar.style.setProperty('--size', `${seen / all * 100}%`);
+  topicBar.style.setProperty('--at', String(Math.max(0, Math.min(1, top / more))));
+}
+/**
+ * The browser's own bar is too easy to miss: in Firefox, and on a phone, it is a thin line that soon fades, whatever
+ * the page asks for. So the list has one of its own, to drag or to press.
+ */
+function makeBar(list: HTMLElement) {
+  const thumb = h('i', {}), bar = h('div', { class: 'slide', 'aria-hidden': 'true' }, thumb);
+  /** How far down the thumb it is held, or null while it isn't. */
+  let held: number | null = null;
+  const drag = (y: number) => {
+    const track = bar.getBoundingClientRect(), room = track.height - thumb.getBoundingClientRect().height;
+    if (held !== null && room > 0) list.scrollTop = Math.max(0, Math.min(1, (y - held - track.top) / room)) * (list.scrollHeight - list.clientHeight);
+  };
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    // The keyboard stays where it was, and nothing is selected on the way.
+    e.preventDefault();
+    const { top, bottom, height } = thumb.getBoundingClientRect();
+    held = e.clientY >= top && e.clientY <= bottom ? e.clientY - top : height / 2;
+    bar.setPointerCapture(e.pointerId);
+    drag(e.clientY);
+  });
+  bar.addEventListener('pointermove', (e) => { if (!e.buttons) held = null; drag(e.clientY); });
+  bar.addEventListener('lostpointercapture', () => { held = null; });
+  return bar;
+}
 /** The list of topics itself is kept while the card around it is drawn anew. */
 function makeList() {
-  const list = h('ol', { class: 'topics', tabindex: '-1', 'aria-label': 'All the topics' });
+  const list = h('ol', { tabindex: '-1', 'aria-label': 'All the topics' });
   list.hidden = true;
   list.addEventListener('keydown', (e) => {
     const rows = [...list.querySelectorAll('button')], at = rows.indexOf(document.activeElement as HTMLButtonElement);
@@ -1053,6 +1092,9 @@ function makeList() {
     if (rows.length) rows[Math.max(0, Math.min(rows.length - 1, row))].focus();
     else list.scrollTop = { ArrowUp: list.scrollTop - 48, ArrowDown: list.scrollTop + 48, Home: 0 }[e.key] ?? list.scrollHeight;
   });
+  list.addEventListener('scroll', slideTopics);
+  topicBar = makeBar(list);
+  topicBox = h('div', { class: 'topics' }, list, topicBar);
   return list;
 }
 function toggleTopics() {
@@ -1077,7 +1119,7 @@ export function closeTopics(): boolean {
 function renderTopics(room: RoomView) {
   const list = topicList();
   if (!list) return;
-  list.hidden = !listing;
+  topicBox!.hidden = list.hidden = !listing;
   topicOpener()!.setAttribute('aria-expanded', String(listing));
   if (!listing) return;
   const isGm = room.gm === room.you.name;
@@ -1085,31 +1127,36 @@ function renderTopics(room: RoomView) {
   const topics = room.topicOrder.flatMap((id) => groups.get(id) ?? []);
   const how = ({ kind, slain, accepted, cheers }: CardView) => (kind === 'monster' ? slain && 'Slain' : kind === 'quest' ? accepted && 'Accepted' : cheers > 0 && 'Cheered');
   // It is left alone unless something in it changed: in a fight there is news several times a second.
-  const key = JSON.stringify([isGm, room.topicId, topics.map(({ lead }) => how(lead))]);
+  const key = JSON.stringify([isGm, room.topicId, topics.map(({ lead }) => how(lead)), room.pastTopics]);
   if (key === listKey) return;
   const follow = listKey === '' || JSON.parse(listKey)[1] !== room.topicId;
   listKey = key;
   const scrolled = list.scrollTop;
   list.replaceChildren(...topics.map((g, i) => {
-    const { lead } = g, here = lead.id === room.topicId, done = how(lead);
+    const { lead } = g, here = lead.id === room.topicId, done = how(lead), past = !here && room.pastTopics.includes(lead.id);
+    const looks = `topic-row ${here ? 'here' : past ? 'past' : ''}`;
     const row = [
       h('span', { class: 'pix no' }, String(i + 1)),
       h('span', { class: 'what', title: g.title }, g.title),
       h('span', { class: 'tag score' }, `${lead.score ?? 0} pts`),
+      // Under the number, where there is always room for it.
+      past && h('span', { class: 'tick', role: 'img', 'aria-label': 'Faced', title: 'Faced' }),
       h('span', { class: 'dim about' }, `${KIND[lead.kind].one}${g.members.length ? ` ${groupLabel(g)}` : ''}`,
-        here && h('span', { class: 'tag now' }, 'Now'), done && h('span', { class: 'tag good' }, done)),
+        // The spaces are for screen readers, which would run the words together.
+        here && ' ', here && h('span', { class: 'tag now' }, 'Now'), done && ' ', done && h('span', { class: 'tag good' }, done)),
       // A popular topic has far more coins than fit in a row, so they are counted.
       h('span', { class: 'dim coins' }, ...COINS.map((c) => !!lead.coins?.[c] && h('span', {}, String(lead.coins[c]), coin(c)))),
     ];
     return h('li', { class: lead.kind }, isGm
-      ? h('button', { class: `topic-row ${here ? 'here' : ''}`, type: 'button', 'data-key': `go ${lead.id}`, 'aria-current': here && 'true', onclick: () => {
+      ? h('button', { class: looks, type: 'button', 'data-key': `go ${lead.id}`, 'aria-current': here && 'true', onclick: () => {
         if (lead.id === G.room?.topicId || G.send({ t: 'goTopic', id: lead.id })) closeTopics();
       } }, ...row)
-      : h('div', { class: `topic-row ${here ? 'here' : ''}`, 'aria-current': here && 'true' }, ...row));
+      : h('div', { class: looks, 'aria-current': here && 'true' }, ...row));
   }));
   list.scrollTop = scrolled;
   const at = list.children[room.topicOrder.indexOf(room.topicId ?? '')] as HTMLElement | undefined;
   if (follow && at) list.scrollTop = at.offsetTop - (list.clientHeight - at.offsetHeight) / 2;
+  slideTopics();
 }
 
 export function renderTopic(room: RoomView) {
@@ -1149,7 +1196,7 @@ export function renderTopic(room: RoomView) {
           h('button', { class: 'mini opener', type: 'button', 'data-key': 'topics', title: 'See all the topics', onclick: toggleTopics }, `Topic ${n}/${room.topicOrder.length}`),
           ` ${KIND[card.kind].one}${group.members.length ? ` ${groupLabel(group)}` : ''}`),
         h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`)),
-        list),
+        topicBox!),
       h('div', { class: 'words' },
         h('div', { class: `text${group.title.length > 120 ? ' long' : ''}` }, group.title),
         group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : ''),

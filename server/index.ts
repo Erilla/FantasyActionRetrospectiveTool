@@ -88,6 +88,8 @@ interface RoomData {
   heroes: HeroKey[];
   topicOrder: string[];
   topicIndex: number;
+  /** The topics the party has been to and moved on from. Drawn up anew with `topicOrder`. */
+  pastTopics: string[];
   /** Which lamp posts in the square are lit. */
   lamps: boolean[];
   /** Each hero's mood stone, 1 (stormy) to 5 (sunny). */
@@ -116,6 +118,8 @@ interface Room extends RoomData {
   leftAt: number;
   /** Whether there are changes not yet on disk, and tallies not yet sent to everyone. Saving doesn't send them. */
   dirty: boolean; untold: boolean;
+  /** When the topic in front came up (0 if that was before the realm was read from disk). */
+  topicSince: number;
   duel: Duel | null;
   /** Challenges waiting for an answer, by the challenger's id. */
   challenges: Map<number, { to: number; until: number }>;
@@ -174,9 +178,9 @@ const roomFile = (code: string) => path.join(DATA, `${code}.json`);
 function newRoom(code: string): Room {
   return {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
-    topicOrder: [], topicIndex: 0,
+    topicOrder: [], topicIndex: 0, pastTopics: [],
     lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', bunting: false, timer: null, ready: [],
-    conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, duel: null, challenges: new Map(),
+    conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, topicSince: 0, duel: null, challenges: new Map(),
     duck: null, duckRested: 0, regrowAt: 0, lastGhost: 0,
     song: false, songRested: 0, file: null, conga: [], congaAt: 0, congaRested: 0, lostAt: 0,
   };
@@ -224,6 +228,8 @@ function parseRoom(code: string, json: string): Room {
   const until = room.timer?.until;
   room.timer = Number.isFinite(until) ? { until: until!, rung: until! <= Date.now() } : null;
   room.ready = Array.isArray(room.ready) ? room.ready.filter((n) => typeof n === 'string') : [];
+  // Realms saved before the past topics were remembered have none.
+  room.pastTopics = Array.isArray(room.pastTopics) ? room.topicOrder.filter((id) => room.pastTopics.includes(id)) : [];
   // Its forest was all felled, and the server stopped before it grew back (or it is from before it did).
   if (forestGone(room)) regrow(room);
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
@@ -392,6 +398,7 @@ function view(room: Room, conn: Conn): RoomView {
     actions: room.actions.map((a) => ({ id: a.id, text: a.text, owner: a.owner, cardId: a.cardId, done: a.done, removable: canRemove(room, conn, a) })),
     topicOrder: room.phase === 'adventure' ? room.topicOrder : [],
     topicId: room.phase === 'adventure' ? room.topicOrder[room.topicIndex] ?? null : null,
+    pastTopics: room.phase === 'adventure' ? room.pastTopics : [],
     away: conn.name === room.gm ? awayHeroes(room) : [],
     you: { id: conn.id, name: conn.name, left: coinsLeft(room, conn.name) },
     lamps: room.lamps,
@@ -511,7 +518,28 @@ function faceMonster(room: Room, heroes: Iterable<Conn>) {
   if (room.phase === 'adventure' && card?.kind === 'monster' && !card.slain) for (const c of heroes) best(room, c.name, 'faced', 1);
 }
 
+/** How long a topic has to be in front to count as one the party has been to, if nothing comes of it. */
+const TOPIC_SEEN_MS = 5_000;
+
+/** Notes the topic in front as past, as the party moves on from it: unless it was only passed over, by a second press say. */
+function leaveTopic(room: Room) {
+  const card = topicCard(room);
+  if (!card || room.pastTopics.includes(card.id)) return;
+  const group = [card, ...membersOf(room, card)].map((c) => c.id);
+  const settled = card.slain || card.accepted || card.cheers > 0 || room.actions.some((a) => a.cardId && group.includes(a.cardId));
+  if (settled || Date.now() - room.topicSince >= TOPIC_SEEN_MS) room.pastTopics.push(card.id);
+}
+
+/** Takes the party to the topic at this place in the order. */
+function goToTopic(room: Room, index: number) {
+  if (index === room.topicIndex) return;
+  leaveTopic(room);
+  room.topicIndex = index;
+  prepareTopic(room);
+}
+
 function prepareTopic(room: Room) {
+  room.topicSince = Date.now();
   const card = topicCard(room);
   if (card?.kind === 'monster' && card.maxHp === undefined) {
     // A pack is one bigger boss: every monster in it adds half again to its strength.
@@ -533,6 +561,7 @@ function slay(room: Room, card: Card) {
 function setPhase(room: Room, phase: Phase) {
   const from = room.phase;
   if (from === phase) return;
+  if (from === 'adventure') leaveTopic(room);
   if (from === 'gather') payOnce(room, 'card', room.bonuses.wrote, CARD_BONUS);
   // Before the adventure the cards can still change, so the topics are drawn up again when it next begins.
   if (PHASES.indexOf(phase) < PHASES.indexOf('adventure')) { room.topicOrder = []; room.topicIndex = 0; }
@@ -544,6 +573,7 @@ function setPhase(room: Room, phase: Phase) {
       .sort((a, b) => scoreOf(b) - scoreOf(a) || a.created - b.created)
       .map((c) => c.id);
     room.topicIndex = 0;
+    room.pastTopics = [];
     // The coins may have changed too: let the strength of every living monster be measured again.
     for (const c of room.cards) if (!c.slain) { delete c.maxHp; delete c.hp; }
   }
@@ -1025,15 +1055,13 @@ function handle(conn: Conn, msg: ClientMsg) {
       break;
     case 'topic':
       if (!isGm || room.phase !== 'adventure') return;
-      room.topicIndex = Math.max(0, Math.min(room.topicOrder.length - 1, room.topicIndex + (msg.d === 1 ? 1 : -1)));
-      prepareTopic(room);
+      goToTopic(room, Math.max(0, Math.min(room.topicOrder.length - 1, room.topicIndex + (msg.d === 1 ? 1 : -1))));
       break;
     case 'goTopic': {
       if (!isGm || room.phase !== 'adventure') return;
       const to = room.topicOrder.indexOf(msg.id);
       if (to < 0 || to === room.topicIndex) return;
-      room.topicIndex = to;
-      prepareTopic(room);
+      goToTopic(room, to);
       break;
     }
     case 'slay': {
