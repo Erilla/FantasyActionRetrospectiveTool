@@ -132,7 +132,7 @@ const IMPACT: Record<HeroClass, { colours: string[]; n: number; power: number }>
 
 const typing = () => {
   const el = document.activeElement;
-  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || !!el.closest('.quick'));
 };
 
 /** A button reached with the Tab key is pressed with Enter or Space. One clicked with the mouse leaves both to the game. */
