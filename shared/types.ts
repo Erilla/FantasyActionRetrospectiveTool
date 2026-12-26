@@ -285,6 +285,8 @@ export type ClientMsg =
   /** Says you are ready for the next stage, or takes it back. `phase` is the stage you mean: it may just have ended. */
   | { t: 'ready'; yes: boolean; phase: Phase }
   | { t: 'topic'; d: 1 | -1 }
+  /** The Game Master takes the party straight to topic `id`. By its id, so that an old list can't lead to the wrong one. */
+  | { t: 'goTopic'; id: string }
   | { t: 'attack' }
   /** The Game Master slays monster `id`, the topic in front, at once to move on. */
   | { t: 'slay'; id: string }

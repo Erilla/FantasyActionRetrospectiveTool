@@ -83,7 +83,7 @@ export const lowerBoxes = () => rectOf(...el('hud-dock').children);
 /** Every box over the world, in screen pixels: a name must not run in under one. */
 export function allBoxes(): Rect[] {
   // an open board takes the place of the topic card
-  return rectOf(...el('hud').querySelectorAll(`#hud-upper .box, #hud-dock .box, .roll, .hero-more, ${el('panel').hidden ? '#topic' : '#panel'}`));
+  return rectOf(...el('hud').querySelectorAll(`#hud-upper .box, #hud-dock .box, .roll, .hero-more, ${el('panel').hidden ? '#topic, .topics' : '#panel'}`));
 }
 
 /** Tells the style sheet the sizes it can't work out: how much room the boxes in the corners leave for the rest. */

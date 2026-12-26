@@ -11,6 +11,7 @@ export class El {
   selectionEnd = null;
   draggable = false;
   classList = { add() {}, remove() {}, toggle() {} };
+  attrs: Record<string, string> = {};
   heard: Record<string, ((e: object) => void)[]> = {};
   constructor(readonly tag: string) {}
   get tagName() { return this.tag.toUpperCase(); }
@@ -23,9 +24,10 @@ export class El {
   replaceChildren(...kids: (El | string)[]) { this.kids = []; this.append(...kids); }
   prepend(...kids: El[]) { for (const k of kids) k.parent = this; this.kids.unshift(...kids); }
   remove() { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); }
-  setAttribute(name: string, value: string) { if (name === 'value') this.value = value; }
+  setAttribute(name: string, value: string) { this.attrs[name] = value; if (name === 'value') this.value = value; }
   addEventListener(name: string, fn: (e: object) => void) { (this.heard[name] ??= []).push(fn); }
   querySelectorAll(tag: string): El[] { return this.children.flatMap((k) => [...(k.tag === tag ? [k] : []), ...k.querySelectorAll(tag)]); }
+  contains(el: El | null): boolean { return !!el && (el === this || this.contains(el.parent)); }
   querySelector(tag: string) { return this.querySelectorAll(tag)[0] ?? null; }
   focus() { doc.activeElement = this; }
   blur() { doc.activeElement = null; }

@@ -984,12 +984,89 @@ function renderBanner(room: RoomView) {
     !!more && h('button', { class: 'mini', 'data-key': 'more', 'aria-expanded': String(all), onclick: () => { session.set('rq.more', all ? '' : room.phase); renderBanner(G.room!); } }, all ? 'Less' : 'More')].filter((k): k is HTMLElement | string => !!k));
 }
 
+/** Whether the list of topics is open, and what is drawn in it. It hangs from the topic card, over whatever is below. */
+let listing = false, listKey = '';
+const topicList = () => $('topic').querySelector('ol');
+const topicOpener = () => $('topic').querySelector('button');
+/** The list of topics itself is kept while the card around it is drawn anew. */
+function makeList() {
+  const list = h('ol', { class: 'topics', tabindex: '-1', 'aria-label': 'All the topics' });
+  list.hidden = true;
+  list.addEventListener('keydown', (e) => {
+    const rows = [...list.querySelectorAll('button')], at = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const row = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (row === undefined) return;
+    // Left to the game, the arrows would walk the hero away.
+    e.preventDefault();
+    e.stopPropagation();
+    if (rows.length) rows[Math.max(0, Math.min(rows.length - 1, row))].focus();
+    else list.scrollTop = { ArrowUp: list.scrollTop - 48, ArrowDown: list.scrollTop + 48, Home: 0 }[e.key] ?? list.scrollHeight;
+  });
+  return list;
+}
+function toggleTopics() {
+  if (listing) { closeTopics(); return; }
+  listing = true;
+  listKey = '';
+  renderTopics(G.room!);
+  // Someone using the mouse goes on walking with the keys.
+  if (G.tabbing) (topicList()!.querySelectorAll('button')[G.room!.topicOrder.indexOf(G.room!.topicId!)] ?? topicList()!).focus();
+}
+/** Shuts the list of topics; says whether it was open. */
+export function closeTopics(): boolean {
+  if (!listing) return false;
+  listing = false;
+  const list = topicList(), back = !!list?.contains(document.activeElement);
+  if (G.room) renderTopics(G.room);
+  if (back) topicOpener()?.focus();
+  return true;
+}
+
+/** Every topic in its order, with its votes. The Game Master can go to any of them; for the others it is only to be read. */
+function renderTopics(room: RoomView) {
+  const list = topicList();
+  if (!list) return;
+  list.hidden = !listing;
+  topicOpener()!.setAttribute('aria-expanded', String(listing));
+  if (!listing) return;
+  const isGm = room.gm === room.you.name;
+  const groups = new Map(groupsOf(room.cards).map((g) => [g.lead.id, g]));
+  const topics = room.topicOrder.flatMap((id) => groups.get(id) ?? []);
+  const how = ({ kind, slain, accepted, cheers }: CardView) => (kind === 'monster' ? slain && 'Slain' : kind === 'quest' ? accepted && 'Accepted' : cheers > 0 && 'Cheered');
+  // It is left alone unless something in it changed: in a fight there is news several times a second.
+  const key = JSON.stringify([isGm, room.topicId, topics.map(({ lead }) => how(lead))]);
+  if (key === listKey) return;
+  const follow = listKey === '' || JSON.parse(listKey)[1] !== room.topicId;
+  listKey = key;
+  const scrolled = list.scrollTop;
+  list.replaceChildren(...topics.map((g, i) => {
+    const { lead } = g, here = lead.id === room.topicId, done = how(lead);
+    const row = [
+      h('span', { class: 'pix no' }, String(i + 1)),
+      h('span', { class: 'what', title: g.title }, g.title),
+      h('span', { class: 'tag score' }, `${lead.score ?? 0} pts`),
+      h('span', { class: 'dim about' }, `${KIND[lead.kind].one}${g.members.length ? ` ${groupLabel(g)}` : ''}`,
+        here && h('span', { class: 'tag now' }, 'Now'), done && h('span', { class: 'tag good' }, done)),
+      // A popular topic has far more coins than fit in a row, so they are counted.
+      h('span', { class: 'dim coins' }, ...COINS.map((c) => !!lead.coins?.[c] && h('span', {}, String(lead.coins[c]), coin(c)))),
+    ];
+    return h('li', { class: lead.kind }, isGm
+      ? h('button', { class: `topic-row ${here ? 'here' : ''}`, type: 'button', 'data-key': `go ${lead.id}`, 'aria-current': here && 'true', onclick: () => {
+        if (lead.id === G.room?.topicId || G.send({ t: 'goTopic', id: lead.id })) closeTopics();
+      } }, ...row)
+      : h('div', { class: `topic-row ${here ? 'here' : ''}`, 'aria-current': here && 'true' }, ...row));
+  }));
+  list.scrollTop = scrolled;
+  const at = list.children[room.topicOrder.indexOf(room.topicId ?? '')] as HTMLElement | undefined;
+  if (follow && at) list.scrollTop = at.offsetTop - (list.clientHeight - at.offsetHeight) / 2;
+}
+
 export function renderTopic(room: RoomView) {
   const box = $('topic');
   const card = room.cards.find((c) => c.id === room.topicId);
   drafts.tidy(room);
   if (topicDyn && topicDyn.card !== card?.id && drafts.get(topicDyn.card)) toast('Your unfinished quest is kept with the topic you left.', 4, true);
-  if (!card) { box.hidden = true; topicKey = ''; topicDyn = null; return; }
+  if (!card) { listing = false; box.hidden = true; topicKey = ''; topicDyn = null; return; }
   box.hidden = false;
   const group = groupOf(room, card);
   const key = `${card.id}|${group.members.length}|${group.title}`;
@@ -1014,17 +1091,23 @@ export function renderTopic(room: RoomView) {
     form.addEventListener('input', keep);
     form.addEventListener('compositionend', keep);
     toggle.addEventListener('click', () => { form.hidden = false; toggle.hidden = true; form.querySelector('input')?.focus(); });
+    const list = topicList() ?? makeList(), reading = document.activeElement === list;
     box.replaceChildren(
       h('div', { class: 'row between' },
-        h('span', { class: 'kind' }, `Topic ${n}/${room.topicOrder.length} · ${KIND[card.kind].one}${group.members.length ? ` ${groupLabel(group)}` : ''}`),
-        h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`))),
+        h('span', { class: 'kind' },
+          h('button', { class: 'mini opener', type: 'button', 'data-key': 'topics', title: 'See all the topics', onclick: toggleTopics }, `Topic ${n}/${room.topicOrder.length}`),
+          ` ${KIND[card.kind].one}${group.members.length ? ` ${groupLabel(group)}` : ''}`),
+        h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`)),
+        list),
       h('div', { class: 'words' },
         h('div', { class: `text${group.title.length > 120 ? ' long' : ''}` }, group.title),
         group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : ''),
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
     topicDyn = { card: card.id, bar, status, linked, owner, form, toggle, accepting: isQuest && !card.accepted };
+    if (reading) list.focus({ preventScroll: true });
   }
+  renderTopics(room);
   const d = topicDyn;
   const pledged = pledgedAt(room, group);
   // Whether it only says what to do here: a Game Master on a phone does without that.
@@ -1330,7 +1413,9 @@ export function init() {
   addEventListener('pointerdown', () => { G.tabbing = false; }, true);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || G.stopped) return;
-    if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); } else closePanel();
+    if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); }
+    // An open board covers the list, so it goes first.
+    else if (open || !closeTopics()) closePanel();
   });
   addEventListener('pointerdown', applyMusic, { once: true });
   // A click beside the button must not take the keyboard from it.
