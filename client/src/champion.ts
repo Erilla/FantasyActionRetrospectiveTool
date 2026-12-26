@@ -1,5 +1,5 @@
-// The champion: the boss that stands in for the monster topic with the most points. Only its looks are special.
-import { DARK, GOLD, INK, blit, disc, drawGrave, shadow, sprite, unit } from './sprites';
+// The champion, the monster topic with the most points, wears a crown. The dragon of the finale is drawn here too.
+import { DARK, GOLD, INK, blit, disc, drawGrave, headTop, shadow, sprite, unit } from './sprites';
 import type { CardView } from '../../shared/types';
 
 type Ctx = CanvasRenderingContext2D;
@@ -14,9 +14,9 @@ export function championOf(cards: Pick<CardView, 'id' | 'kind' | 'parentId' | 's
   return best;
 }
 
-/** As tall as the biggest pack, which the topic card and the names already make room for; its wings make it wider. */
-export const CHAMPION_SIZE = 4.5;
-/** The box it is painted in, in units: `CHAMPION_SIZE` pixels each in the arena. */
+/** A little bigger than the biggest pack, and its wings make it wider. */
+export const DRAGON_SIZE = 4.5;
+/** The box it is painted in, in units: `DRAGON_SIZE` pixels each in the arena. */
 const BOX = { w: 20, h: 16 };
 /** How long it takes to rise, how long it flinches from a blow, and how long it takes to fall, in seconds. */
 export const RISE_TIME = 1.5, FLINCH_TIME = 0.22, FALL_TIME = 1.7;
@@ -98,16 +98,21 @@ function paintCrown(R: (x: number, y: number, w: number, h: number, c: string) =
   R(x, y + 1.6, 5.6, 0.45, '#fff2a0'); R(x + 2.4, y + 2.1, 0.8, 0.7, '#6fe0ff'); R(x + 0.8, y + 2.1, 0.6, 0.7, '#e0455a'); R(x + 4.2, y + 2.1, 0.6, 0.7, '#e0455a');
 }
 
-const picture = (pose: Pose, size: number, gloom = false) => sprite(`champion|${pose}|${size}|${gloom}`, Math.round(BOX.w * size), Math.round(BOX.h * size), (c) => paint(c, pose, size), gloom ? '#3a0d1c' : INK, gloom ? '#1c0a18' : undefined);
-const crown = (size: number) => sprite(`champion|crown|${size}`, Math.round(5.6 * size), Math.round(3.1 * size), (c) => paintCrown(unit(c, size).R, 0));
+const picture = (pose: Pose, size: number, gloom = false) => sprite(`dragon|${pose}|${size}|${gloom}`, Math.round(BOX.w * size), Math.round(BOX.h * size), (c) => paint(c, pose, size), gloom ? '#3a0d1c' : INK, gloom ? '#1c0a18' : undefined);
+const crown = (size: number) => sprite(`crown|${size}`, Math.round(5.6 * size), Math.round(3.1 * size), (c) => paintCrown(unit(c, size).R, 0));
 
-/** Draws the champion with its feet centred on (x, y). */
-export function drawChampion(g: Ctx, x: number, y: number, pose: Pose = 'calm', size = CHAMPION_SIZE) {
-  shadow(g, x, y, size * 6);
-  blit(g, picture(pose, size), x, y);
+/** Draws the dragon with its feet centred on (x, y). */
+export function drawDragon(g: Ctx, x: number, y: number, pose: Pose = 'calm') {
+  shadow(g, x, y, DRAGON_SIZE * 6);
+  blit(g, picture(pose, DRAGON_SIZE), x, y);
 }
 
-/** Its grave, which keeps the crown. */
+/** The champion's crown, on a monster drawn by `drawMonster` at (x, y), `over` units above its head if it wears a hat as well. */
+export function drawCrown(g: Ctx, id: string, x: number, y: number, size: number, over = 0) {
+  blit(g, crown(size * 0.8), x, y - Math.round((15.6 - headTop(id) + over) * size));
+}
+
+/** The champion's grave, or the dragon's, which keeps the crown. */
 export function drawChampionGrave(g: Ctx, x: number, y: number, size = 3) {
   drawGrave(g, x, y, size);
   blit(g, crown(size * 0.8), x, y - Math.round(11.4 * size));
@@ -119,11 +124,11 @@ function emerge(g: Ctx, img: HTMLCanvasElement, x: number, y: number, out: numbe
   if (h) g.drawImage(img, 0, 0, img.width, h, Math.round(x - img.width / 2), Math.round(y) - h + 1, img.width, h);
 }
 
-/** The champion comes up out of the rune circle, `t` seconds in: a shape with burning eyes, then itself, roaring. When `calm`, it only fades in. */
+/** The dragon comes up out of the rune circle, `t` seconds in: a shape with burning eyes, then itself, roaring. When `calm`, it only fades in. */
 export function drawRise(g: Ctx, x: number, y: number, t: number, calm: boolean) {
   if (calm) {
     g.globalAlpha = Math.min(1, t / 0.8);
-    drawChampion(g, x, y);
+    drawDragon(g, x, y);
     g.globalAlpha = 1;
     return;
   }
@@ -132,27 +137,27 @@ export function drawRise(g: Ctx, x: number, y: number, t: number, calm: boolean)
   disc(g, x, y, 14 + k * 30, 5 + k * 11, 'rgba(120,20,40,.75)');
   disc(g, x, y, 9 + k * 24, 3 + k * 8, 'rgba(255,140,60,.55)');
   g.globalAlpha = 1;
-  if (t > 0.95) { drawChampion(g, x, y, 'roar'); return; }
-  const img = picture('calm', CHAMPION_SIZE, true);
+  if (t > 0.95) { drawDragon(g, x, y, 'roar'); return; }
+  const img = picture('calm', DRAGON_SIZE, true);
   emerge(g, img, x, y, out);
-  const eyes = y - Math.round(img.height * out) + Math.round(5.8 * CHAMPION_SIZE);
-  if (eyes < y - 2) for (const side of [-1, 1]) disc(g, x + side * 1.9 * CHAMPION_SIZE, eyes, 3, 2, '#ffe14a');
+  const eyes = y - Math.round(img.height * out) + Math.round(5.8 * DRAGON_SIZE);
+  if (eyes < y - 2) for (const side of [-1, 1]) disc(g, x + side * 1.9 * DRAGON_SIZE, eyes, 3, 2, '#ffe14a');
 }
 
-/** The champion falls, `t` seconds in: light breaks out of it, it sinks away, and its crown lands on the grave. When `calm`, it only fades. */
+/** The dragon falls, `t` seconds in: light breaks out of it, it sinks away, and its crown lands on the grave. When `calm`, it only fades. */
 export function drawFall(g: Ctx, x: number, y: number, t: number, calm: boolean) {
   const end = 0.6, k = Math.max(0, Math.min(1, (t - end) / 0.7));
   if (calm) {
     const gone = Math.min(1, t / 1.2);
     g.globalAlpha = gone; drawChampionGrave(g, x, y);
-    g.globalAlpha = 1 - gone; drawChampion(g, x, y, 'broken');
+    g.globalAlpha = 1 - gone; drawDragon(g, x, y, 'broken');
     g.globalAlpha = 1;
     return;
   }
   if (k > 0.5) { g.globalAlpha = k * 2 - 1; drawGrave(g, x, y, 3); g.globalAlpha = 1; }
   if (k < 1) {
-    shadow(g, x, y, CHAMPION_SIZE * 6);
-    emerge(g, picture(k ? 'fallen' : 'broken', CHAMPION_SIZE), x + Math.round(Math.sin(t * 60) * 1.5), y, 1 - k * k);
+    shadow(g, x, y, DRAGON_SIZE * 6);
+    emerge(g, picture(k ? 'fallen' : 'broken', DRAGON_SIZE), x + Math.round(Math.sin(t * 60) * 1.5), y, 1 - k * k);
   }
   if (!k) return;
   // the crown is thrown up, and comes down on the stone with a bounce

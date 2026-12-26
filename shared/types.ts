@@ -62,8 +62,8 @@ export const DUEL_MOVE: Record<HeroClass, { reach: number; min: number; max: num
   mage: { reach: 140, min: 10, max: 14, every: 1000 },
   cleric: { reach: 120, min: 8, max: 11, every: 800 },
 };
-/** `closed`: the Game Master stepped back to the gather mid-bout, which shuts the ring; nobody wins. */
-export type DuelEnd = 'ko' | 'forfeit' | 'left' | 'time' | 'closed';
+/** `closed`: the Game Master stepped back to the gather mid-bout, which shuts the ring, or `finale`: the dragon rose. Nobody wins either. */
+export type DuelEnd = 'ko' | 'forfeit' | 'left' | 'time' | 'closed' | 'finale';
 
 /** The bar and the Proving Grounds are shut during the gather, and the arena is under construction, so the party spends it adding cards. */
 export const closedIn = (phase: Phase | undefined) => phase === 'gather';
@@ -74,6 +74,22 @@ export const CLOSED = {
   bar: 'The bar opens after the gather.',
   ring: 'The Proving Grounds open after the gather.',
 };
+
+/**
+ * The finale between the Adventure and the Chronicle: a dragon rises, the pledged quests strike it, every hero has one
+ * blow, and it falls. Each step lasts this long, in milliseconds; the blows end sooner once everyone here has struck.
+ */
+export const FINALE = { rise: 2000, quests: 5000, blows: 5000, fall: 2500 };
+export type FinaleStep = keyof typeof FINALE;
+export interface FinaleView {
+  step: FinaleStep;
+  /** How long the step had left when this view was sent, out of how long. */
+  ms: number; of: number;
+  /** The quests that strike, by the id of their action, in order. */
+  quests: string[];
+  /** The heroes here who have had their blow, by id. */
+  struck: number[];
+}
 
 /** How long the spirit of the last tree speaks before the forest grows back. */
 export const SPIRIT_TIME = 6500;
@@ -201,6 +217,8 @@ export interface RoomView {
   conga: number[];
   /** The whole party toasted together, and the bar is decked out until the stage ends. */
   bunting: boolean;
+  /** The finale, while it runs. The party is still in the adventure then, but faces no topic. */
+  finale: FinaleView | null;
 }
 
 export type Fx =
@@ -240,6 +258,8 @@ export type Fx =
   /** A duel blow from hero `by` landing on hero `on`. */
   | { k: 'duelHit'; by: number; on: number; dmg: number }
   | { k: 'duelStart'; a: number; b: number; names: [string, string] }
+  /** Hero `by` has struck the dragon of the finale. */
+  | { k: 'blow'; by: number }
   /** `win` is null for a draw. */
   | { k: 'duelEnd'; win: string | null; lose: string | null; how: DuelEnd };
 
@@ -288,6 +308,10 @@ export type ClientMsg =
   /** The Game Master takes the party straight to topic `id`. By its id, so that an old list can't lead to the wrong one. */
   | { t: 'goTopic'; id: string }
   | { t: 'attack' }
+  /** Your one blow at the dragon of the finale. */
+  | { t: 'strike' }
+  /** The Game Master skips the rest of the finale. */
+  | { t: 'skipFinale' }
   /** The Game Master slays monster `id`, the topic in front, at once to move on. */
   | { t: 'slay'; id: string }
   /**

@@ -5,8 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, PULL_TIME, SPIRIT_TIME, TAKEN_OVER, TIMER_MAX, levelOf, readyIn,
-  type StatKey, type Stats,
+  BEER_SIPS, BEER_TIME, CARD_BONUS, TRIBUTE_BONUS, CHALLENGE_TIME, CLASSES, CLOSED, FINALE, closedIn, DUEL_HP, DUEL_MOVE, DUEL_TIME, COINS, COIN_LIMIT, COIN_VALUE, KINDS, LAMP_COUNT, MAX_GROUP_NAME, MAX_TEXT, MOODS, PHASES, POKES, PULL_TIME, SPIRIT_TIME, TAKEN_OVER, TIMER_MAX, levelOf, readyIn,
+  type FinaleStep, type StatKey, type Stats,
   type CardKind, type ClientMsg, type Fx, type HeroClass, type Phase, type Purse,
   type DuelEnd, type Refusal, type RoomView, type ServerMsg,
 } from '../shared/types.ts';
@@ -31,6 +31,8 @@ const DUCK_STONES = 10;
 const DUCK_MS = Number(process.env.DUCK_MS ?? 60_000);
 /** How long a hero is a chicken, and must then wait before being one again. */
 const CHICKEN_MS = Number(process.env.CHICKEN_MS ?? 30_000);
+/** The tests make the finale quicker or slower with this. */
+const FINALE_PACE = Number(process.env.FINALE_PACE ?? 1);
 /** The least time between two ghosts. */
 const GHOST_REST = 90_000;
 /** How long the party stands still round the fire before it sings, and how long before it can sing or dance again. */
@@ -105,6 +107,9 @@ interface RoomData {
   timer: { until: number; rung: boolean } | null;
   /** Heroes who said they are ready for the next stage, here or not. */
   ready: string[];
+  /** The finale, while it runs, with the names of those who have struck; and whether it has been, since it comes only once. */
+  finale: { step: FinaleStep; until: number; quests: string[]; struck: string[] } | null;
+  finaleSeen: boolean;
 }
 /** A bout in the Proving Grounds. Only one at a time per realm, and it lives only in memory. */
 interface Duel { a: Conn; b: Conn; hp: [number, number]; until: number }
@@ -173,7 +178,7 @@ function newRoom(code: string): Room {
   return {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0,
-    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', bunting: false, timer: null, ready: [],
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', bunting: false, timer: null, ready: [], finale: null, finaleSeen: false,
     conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, duel: null, challenges: new Map(),
     duck: null, duckRested: 0, regrowAt: 0, lastGhost: 0,
     song: false, songRested: 0, file: null, conga: [], congaAt: 0, congaRested: 0, lostAt: 0,
@@ -222,6 +227,9 @@ function parseRoom(code: string, json: string): Room {
   const until = room.timer?.until;
   room.timer = Number.isFinite(until) ? { until: until!, rung: until! <= Date.now() } : null;
   room.ready = Array.isArray(room.ready) ? room.ready.filter((n) => typeof n === 'string') : [];
+  // The server stopped in the middle of the finale: the party goes on to where it was heading.
+  room.finaleSeen = room.finaleSeen === true || !!room.finale;
+  if (room.finale) endFinale(room);
   // Its forest was all felled, and the server stopped before it grew back (or it is from before it did).
   if (forestGone(room)) regrow(room);
   // Realms saved before heroes had secrets have none: whoever first joins as a hero claims them.
@@ -389,7 +397,7 @@ function view(room: Room, conn: Conn): RoomView {
     }),
     actions: room.actions.map((a) => ({ id: a.id, text: a.text, owner: a.owner, cardId: a.cardId, done: a.done, removable: canRemove(room, conn, a) })),
     topicOrder: room.phase === 'adventure' ? room.topicOrder : [],
-    topicId: room.phase === 'adventure' ? room.topicOrder[room.topicIndex] ?? null : null,
+    topicId: room.phase === 'adventure' && !room.finale ? room.topicOrder[room.topicIndex] ?? null : null,
     away: conn.name === room.gm ? awayHeroes(room) : [],
     you: { id: conn.id, name: conn.name, left: coinsLeft(room, conn.name) },
     lamps: room.lamps,
@@ -406,6 +414,10 @@ function view(room: Room, conn: Conn): RoomView {
     song: room.song,
     conga: room.conga,
     bunting: room.bunting,
+    finale: room.finale && {
+      step: room.finale.step, ms: Math.max(0, room.finale.until - Date.now()), of: lasts(room.finale.step), quests: room.finale.quests,
+      struck: online.filter((c) => room.finale!.struck.includes(c.name)).map((c) => c.id),
+    },
   };
 }
 
@@ -506,7 +518,7 @@ const topicCard = (room: Room) => room.cards.find((c) => c.id === room.topicOrde
 /** Notes that these heroes were there with a living monster in front, whatever they then do about it. */
 function faceMonster(room: Room, heroes: Iterable<Conn>) {
   const card = topicCard(room);
-  if (room.phase === 'adventure' && card?.kind === 'monster' && !card.slain) for (const c of heroes) best(room, c.name, 'faced', 1);
+  if (room.phase === 'adventure' && !room.finale && card?.kind === 'monster' && !card.slain) for (const c of heroes) best(room, c.name, 'faced', 1);
 }
 
 function prepareTopic(room: Room) {
@@ -556,13 +568,60 @@ function setPhase(room: Room, phase: Phase) {
   if (closedIn(phase) && !closedIn(from)) closeUp(room);
 }
 
+// ---------- the finale ----------
+
+const lasts = (step: FinaleStep) => FINALE[step] * FINALE_PACE;
+
+/** The way to the Chronicle: past the dragon the first time, if anything went badly. */
+function toChronicle(room: Room) {
+  if (room.phase !== 'adventure' || room.finaleSeen || !room.cards.some((c) => c.kind === 'monster')) return setPhase(room, 'chronicle');
+  if (room.duel) endDuel(room, null, null, 'finale');
+  callOff(room, NOT_NOW);
+  room.timer = null;
+  room.finaleSeen = true;
+  room.finale = { step: 'rise', until: Date.now() + lasts('rise'), quests: room.actions.map((a) => a.id), struck: [] };
+  // Without the usual delay, so that even a crash in the middle leads on to the Chronicle.
+  writeRoom(room);
+}
+const NOT_NOW = 'No duels now: the dragon is here.';
+
+/** Goes on to the next step, which counts from `from`. After the last, the Chronicle opens. */
+function nextStep(room: Room, from = Date.now()) {
+  const f = room.finale!;
+  const next = ({ rise: f.quests.length ? 'quests' : 'blows', quests: 'blows', blows: 'fall', fall: null } as const)[f.step];
+  if (!next) return endFinale(room);
+  f.step = next;
+  f.until = from + lasts(next);
+}
+function endFinale(room: Room) {
+  room.finale = null;
+  setPhase(room, 'chronicle');
+}
+/** Whether everyone who is here has had their blow. A party that is all gone may only have lost its connection. */
+const allStruck = (room: Room) => room.finale?.step === 'blows' && !!room.conns.size && [...room.conns.values()].every((c) => room.finale!.struck.includes(c.name));
+
+/** The finale goes on by the clock, whoever is here. True if there is something to tell. */
+function runFinale(room: Room, now: number) {
+  if (!room.finale) return false;
+  if (allStruck(room)) nextStep(room);
+  // Counted from when the last one ended, so that the whole takes no longer than its steps.
+  else if (room.finale.until <= now) nextStep(room, room.finale.until);
+  else return false;
+  return true;
+}
+
 /** Back to the gather: the bar and the Proving Grounds shut (the arena becomes a building site, which needs nothing here). */
 function closeUp(room: Room) {
   if (room.duel) endDuel(room, null, null, 'closed');
-  for (const [from, c] of room.challenges) { tell(room.conns.get(from), CLOSED.ring); tell(room.conns.get(c.to), CLOSED.ring); }
-  room.challenges.clear();
+  callOff(room, CLOSED.ring);
   // Tankards are cleared away with the bar.
   for (const c of room.conns.values()) c.beer = null;
+}
+
+/** Calls off every challenge that waits for an answer, and says why. */
+function callOff(room: Room, why: string) {
+  for (const [from, c] of room.challenges) { tell(room.conns.get(from), why); tell(room.conns.get(c.to), why); }
+  room.challenges.clear();
 }
 
 /** Takes a card out of its group. A lead that leaves hands the group (and its name) to the next member. */
@@ -671,6 +730,7 @@ function challenge(room: Room, conn: Conn, to: number) {
   const foe = room.conns.get(to);
   if (!foe || foe === conn) return;
   if (closedIn(room.phase)) return tell(conn, CLOSED.ring);
+  if (room.finale) return tell(conn, NOT_NOW);
   if (room.duel) return tell(conn, ringTaken(room.duel));
   if (room.challenges.has(conn.id)) return tell(conn, 'You already have a challenge waiting for an answer.');
   if (now - conn.lastChallenge < 5000) return tell(conn, 'Catch your breath before you challenge again.');
@@ -822,7 +882,7 @@ const within = (v: unknown, max: number) => Math.max(0, Math.min(max, Number(v) 
  * player does: walking sends ten messages a second, and nobody clicks fifteen times a second for long.
  */
 const LIMITS = { all: { burst: 200, rate: 60 }, heavy: { burst: 60, rate: 15 } };
-const LIGHT = new Set(['move', 'emote', 'attack', 'poke', 'lamp', 'chop', 'duelHit', 'pull']);
+const LIGHT = new Set(['move', 'emote', 'attack', 'poke', 'lamp', 'chop', 'duelHit', 'pull', 'strike']);
 function spend(conn: Conn, kind: keyof typeof LIMITS) {
   const now = Date.now();
   if (anyLeft(conn.allowance[kind], LIMITS[kind])) { conn.allowance[kind].left -= 1; return true; }
@@ -833,6 +893,9 @@ function spend(conn: Conn, kind: keyof typeof LIMITS) {
 /** Whether a connection, and everyone at its address, may found another realm or get another code wrong. */
 const allowed = (conn: Conn, what: keyof Allowances) => anyLeft(conn.entries[what], CONN_LIMITS[what]) && anyLeft(conn.address.allowances[what], ADDRESS_LIMITS[what]);
 const count = (conn: Conn, what: keyof Allowances) => { conn.entries[what].left -= 1; conn.address.allowances[what].left -= 1; };
+
+/** What does nothing during the finale. */
+const STILL = new Set<ClientMsg['t']>(['phase', 'timer', 'topic', 'goTopic', 'slay', 'attack']);
 
 function handle(conn: Conn, msg: ClientMsg) {
   if (msg.t === 'join') {
@@ -904,6 +967,8 @@ function handle(conn: Conn, msg: ClientMsg) {
   const room = conn.room;
   if (!room) return;
   const isGm = room.gm === conn.name;
+  // The finale runs by itself: nothing else moves the party, and there is no topic to face.
+  if (room.finale && STILL.has(msg.t)) return;
 
   switch (msg.t) {
     case 'move': {
@@ -995,8 +1060,20 @@ function handle(conn: Conn, msg: ClientMsg) {
     }
     case 'phase':
       if (!isGm || !PHASES.includes(msg.phase)) return;
-      setPhase(room, msg.phase);
+      if (msg.phase === 'chronicle') toChronicle(room); else setPhase(room, msg.phase);
       break;
+    case 'skipFinale':
+      if (!isGm || !room.finale) return;
+      endFinale(room);
+      break;
+    case 'strike': {
+      const f = room.finale;
+      if (f?.step !== 'blows' || f.struck.includes(conn.name)) return;
+      f.struck.push(conn.name);
+      fxAll(room, { k: 'blow', by: conn.id });
+      if (allStruck(room)) nextStep(room);
+      break;
+    }
     case 'timer': {
       if (!isGm) return;
       if (msg.act === 'cancel') {
@@ -1082,7 +1159,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       // Nor is accepting a topic in its own words, or picking an owner who plays here.
       whisper(room, conn, card && [card.text, card.title].includes(text) ? '' : msg.text, owner in room.xp ? '' : msg.owner);
       if (card?.kind === 'quest') card.accepted = true;
-      if (card?.kind === 'monster' && !card.slain && card.maxHp !== undefined) {
+      // Sent as the finale began, it is kept, but the monster it was for has left the arena.
+      if (card?.kind === 'monster' && !card.slain && card.maxHp !== undefined && !room.finale) {
         const before = card.hp ?? card.maxHp;
         card.hp = Math.max(0, before - Math.ceil(card.maxHp * 0.35));
         const dmg = before - card.hp;
@@ -1345,14 +1423,15 @@ setInterval(() => {
   }
 }, 3000);
 
-// The timer runs out, songs and dances begin and end, chickens are heroes again, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
+// The finale goes on, the timer runs out, songs and dances begin and end, chickens are heroes again, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
     // With nobody here to hear it, the timer runs out in silence.
     if (!room.conns.size && room.timer && room.timer.until <= now) room.timer.rung = true;
-    if (!room.conns.size && !room.regrowAt) { room.song = false; room.file = null; room.conga = []; continue; }
-    let changed = revel(room, now);
+    const onward = runFinale(room, now);
+    if (!room.conns.size && !room.regrowAt && !onward) { room.song = false; room.file = null; room.conga = []; continue; }
+    let changed = revel(room, now) || onward;
     // It only says so: moving on is up to the Game Master.
     if (room.timer && !room.timer.rung && room.timer.until <= now) { room.timer.rung = true; fxAll(room, { k: 'timeUp' }); changed = true; }
     for (const c of room.conns.values()) if (c.chickenUntil && c.chickenUntil <= now) { unchicken(c); changed = true; }

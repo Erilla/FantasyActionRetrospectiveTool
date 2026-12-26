@@ -223,12 +223,12 @@ function onMessage(msg: ServerMsg) {
       if (fx.k === 'duelStart') ui.toast(`${fx.names[0]} and ${fx.names[1]} step into the Proving Grounds!`);
       if (fx.k === 'duelEnd') {
         const { win, lose } = fx;
-        ui.toast(fx.how === 'closed' ? 'The Proving Grounds close for the gather: the duel is called off.' : !win ? 'Time! The duel is a draw.' : {
+        ui.toast(fx.how === 'finale' ? 'The dragon is here: the duel is called off.' : fx.how === 'closed' ? 'The Proving Grounds close for the gather: the duel is called off.' : !win ? 'Time! The duel is a draw.' : {
           ko: `${win} knocks out ${lose}! ${win} wins the duel!`,
           forfeit: `${lose} yields. ${win} wins the duel!`,
           left: `${lose} has fled the realm. ${win} wins the duel!`,
           time: `Time! ${win} wins the duel on hit points.`,
-          closed: '',
+          closed: '', finale: '',
         }[fx.how]);
       }
       if (fx.k === 'timeUp') { sfx.timeUp(); ui.toast('The hourglass has run out: time is up!', 6, true); }

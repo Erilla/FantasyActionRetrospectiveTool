@@ -146,6 +146,11 @@ async function copy(text: string, done: string, failed: string) {
   toast(done);
 }
 
+/** Whether you still have your blow at the dragon to give, and it is time for it. */
+export const toStrike = (room: RoomView) => room.finale?.step === 'blows' && !room.finale.struck.includes(room.you.id);
+/** Whether this is a screen to tap on, with no keys to speak of. */
+const touching = () => matchMedia('(pointer: coarse)').matches;
+
 type Foe = { id: number; name: string } | null;
 let promptAt: { zone: Zone | null; spot: Spot | null; foe: Foe } = { zone: null, spot: null, foe: null };
 
@@ -153,6 +158,11 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
   promptAt = { zone, spot, foe };
   const el = $('prompt');
   const room = G.room;
+  if (room?.finale) {
+    el.hidden = !toStrike(room);
+    el.textContent = `${touching() ? 'Tap' : 'SPACE'} — ${ATTACK_NAME[room.players.find((p) => p.id === room.you.id)?.cls ?? 'knight']}!`;
+    return;
+  }
   const beer = room?.players.find((p) => p.id === room.you.id)?.beer ?? 0;
   const duel = room?.duel, mine = duel && (duel.a === room.you.id ? 0 : duel.b === room.you.id ? 1 : -1);
   if (room && duel && mine !== -1) {
@@ -337,7 +347,8 @@ export function openPanel(id: PanelId, focus = true) {
     cardForm.append(area, h('div', { class: 'row between' }, h('span', { class: 'dim' }, 'Enter to add. Others see it dimmed until the muster.'), h('button', { class: 'primary', type: 'submit' }, KIND[id].add)));
     panel.append(cardForm);
   }
-  panel.hidden = false;
+  // Nothing covers the finale: it waits until that is over.
+  panel.hidden = !!room.finale;
   renderPanel(room);
   setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
   if (focus && cardForm && room.phase === 'gather') {
@@ -1005,6 +1016,18 @@ function renderBanner(room: RoomView) {
     el.replaceChildren(h('b', {}, trouble.title), trouble.text);
     return;
   }
+  if (room.finale) {
+    const { step, struck } = room.finale, touch = touching();
+    const [title, text] = {
+      rise: ['The dragon rises!', 'It is made of everything that went badly.'],
+      quests: ['Your quests strike!', 'What you decided to do is what beats it.'],
+      blows: [touch ? 'Everyone, tap to strike!' : 'Everyone, press SPACE!', `One blow each. ${struck.length} of ${room.players.length} have struck.`],
+      fall: ['The dragon falls!', 'You beat it together.'],
+    }[step];
+    el.hidden = false;
+    el.replaceChildren(h('b', {}, title), text);
+    return;
+  }
   // A duellist has the scoreboard to read instead.
   const fighting = !!room.duel && (room.duel.a === room.you.id || room.duel.b === room.you.id);
   el.hidden = fighting || (room.phase === 'adventure' && !!room.topicId);
@@ -1204,6 +1227,11 @@ export function renderGm(room: RoomView) {
     return;
   }
   el.hidden = false;
+  if (room.finale) {
+    managing = false;
+    el.replaceChildren(h('div', { class: 'row' }, h('button', { class: 'primary', 'data-key': 'skip', title: 'Skip the dragon and open the Chronicle for everyone', onclick: steady(() => G.send({ t: 'skipFinale' })) }, 'Skip to the Chronicle >')));
+    return;
+  }
   const at = PHASES.indexOf(room.phase);
   const label = (text: string) => h('span', { class: 'pix dim label' }, text);
   const i = room.topicOrder.indexOf(room.topicId ?? ''), last = room.topicOrder.length - 1;
@@ -1422,8 +1450,18 @@ function letGo(what: keyof typeof holding) {
   setTimeout(() => { if (missed && !holding.press && !holding.drag && G.room) update(G.room); });
 }
 
+/** Boards make way for the finale, just as they are, and whoever was typing gives the keys back to the game. */
+function makeWay(room: RoomView) {
+  const on = !!room.finale;
+  if ($('hud').classList.contains('finale') === on) return;
+  $('hud').classList.toggle('finale', on);
+  $('panel').hidden = on || !open;
+  if (on) { closeTopics(); (document.activeElement as HTMLElement | null)?.blur(); }
+}
+
 export function update(room: RoomView) {
   viewAt = performance.now();
+  makeWay(room);
   missed = holding.press || holding.drag;
   if (missed) return;
   keepingFocus(() => draw(room));

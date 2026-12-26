@@ -235,5 +235,7 @@ export async function refused(t: TestContext, server: TestServer, realm: string,
 /** The Game Master moves the party on, and everyone sees it. */
 export async function moveTo(phase: RoomView['phase'], gm: Hero, ...others: Hero[]) {
   gm.send({ t: 'phase', phase });
+  // The dragon on the way to the Chronicle has tests of its own.
+  if (phase === 'chronicle' && (await gm.sees('the chronicle or the finale', (v) => v.phase === phase || !!v.finale)).finale) gm.send({ t: 'skipFinale' });
   for (const hero of [gm, ...others]) await hero.sees(`the ${phase}`, (v) => v.phase === phase);
 }

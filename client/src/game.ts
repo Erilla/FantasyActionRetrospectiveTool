@@ -1,13 +1,14 @@
-import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME, DUEL_HP, closedIn, offersDuel, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type Phase, type RoomView } from '../../shared/types';
+import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME, DUEL_HP, closedIn, offersDuel, DUEL_MOVE, type CardKind, type CardView, type Fx, type HeroClass, type FinaleView, type Phase, type RoomView } from '../../shared/types';
 import { characters } from '../../shared/text';
 import { firstToChoose, lettered, overlap, spread, type LabelBox, type Shift } from './labels';
 import { G } from './state';
-import { groupsOf, unrevealed } from './ui';
+import { groupsOf, toStrike, unrevealed } from './ui';
 import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
 import { drawNameTag, levelBadgeWidth } from './tags';
-import { CHAMPION_SIZE, FALL_TIME, FLINCH_TIME, RISE_TIME, championOf, drawChampion, drawChampionGrave, drawFall, drawRise } from './champion';
+import { DRAGON_SIZE, FLINCH_TIME, RISE_TIME, championOf, drawChampionGrave, drawCrown, drawDragon, drawFall, drawRise } from './champion';
+import { drawQuest, flights, health, lanes } from './finale';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
 import { allBoxes, cardBeside, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom, type Rect } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
@@ -30,21 +31,18 @@ const code = konami();
 const bossSize = (members: number) => BOSS_SIZE + Math.min(2, members) * 0.5;
 /** How many cards stand in the arena with the topic. */
 let topicMembers = 0;
-/** Whether the topic is the champion, which is as tall as the biggest pack however many are in its own. */
-let topicChampion = false;
-const topicSize = () => (topicChampion ? CHAMPION_SIZE : bossSize(topicMembers));
-const topicHeight = (kind: CardKind) => TOPIC_HEIGHT[kind] + (kind === 'monster' ? (topicSize() - BOSS_SIZE) * 16 : 0);
+const topicHeight = (kind: CardKind) => TOPIC_HEIGHT[kind] + (kind === 'monster' ? (bossSize(topicMembers) - BOSS_SIZE) * 16 : 0);
 /** Which monster is the champion, worked out once for each view of the realm. */
 let championFor: RoomView | null = null, champion: string | null = null;
 const championIn = (room: RoomView) => { if (room !== championFor) { championFor = room; champion = championOf(room.cards); } return champion; };
-/** How far what stands in the arena reaches to each side, with a little room: the champion by its wings. */
-const bossHalf = () => (topicChampion ? 48 : 28 + (bossSize(topicMembers) - BOSS_SIZE) * 7);
+/** How far what stands in the arena reaches to each side, with a little room. */
+const bossHalf = () => 28 + (bossSize(topicMembers) - BOSS_SIZE) * 7;
 
 interface Remote { x: number; y: number; tx: number; ty: number; dir: number; moving: boolean; swing: number }
 interface Floater { x: number; y: number; text: string; colour: string; life: number }
 interface Particle { x: number; y: number; vx: number; vy: number; colour: string; life: number; float?: boolean }
-/** A class attack in flight from (x0, y0) to (tx, ty): at the topic in the arena, or at the training dummy. */
-interface Attack { cls: HeroClass; x0: number; y0: number; tx: number; ty: number; t: number; dur: number; dmg: number; dummy: boolean; on?: number }
+/** A class attack in flight from (x0, y0) to (tx, ty): at the topic in the arena, or at the training dummy. A `big` one is for the dragon. */
+interface Attack { cls: HeroClass; x0: number; y0: number; tx: number; ty: number; t: number; dur: number; dmg: number; dummy: boolean; on?: number; big?: boolean }
 /** A puff of the smoke that hides a hero while the whispers change them. */
 interface Puff { x: number; y: number; vx: number; vy: number; r: number; life: number; colour: string }
 interface Mark { cls: HeroClass; x: number; y: number; life: number; flip: number }
@@ -121,10 +119,15 @@ const growing = new Map<number, number>();
 const GROW_TIME = 0.9, GHOST_TIME = 9;
 /** Fireflies hover near the glowing mushrooms and the forest's edge, and scatter when a hero comes close. */
 const flies = GLOWS.flatMap((g, k) => Array.from({ length: 5 }, (_, i) => ({ hx: g.x, hy: g.y, seed: k * 7 + i, ox: 0, oy: 0 })));
-/** When the champion last came into the arena, was struck and was slain, by the clock. */
-let roseAt = -9, struckAt = -9, fellAt = -9;
-/** The topic as of the last frame, or null before there was a realm. */
-let faced: string | null = null, roared = false, announced = false;
+/** When the dragon was last struck, by the clock. */
+let struckAt = -9;
+/** The step the finale is at and when it began, by the time of day: a clock that lags must not make it late. `done` is what has happened in it. */
+let act: { step: FinaleView['step']; began: number; done: Set<string> } | null = null;
+const sinceAct = () => (act ? (performance.now() - act.began) / 1000 : 0);
+/** How far the camera has gone from your hero to the arena (0 to 1), how high in the screen it holds the dragon, and what health the dragon shows. */
+let looking = 0, eyeAt = 0, dragonHp = 1;
+/** The first moments of the finale are for the camera to get there, and the first of the fall for the last blow to land. */
+const RISE_FROM = 0.4, FALL_FROM = 0.4;
 let shake = 0, jolt = 0, flash = 0, lastAttack = 0, lastSent = '';
 let clock = 0;
 /** The last click on the ground, what came of it and when, for the little effect that answers it. */
@@ -133,6 +136,8 @@ let clicked: (Answer & { at: number }) | null = null;
 let mouse: { x: number; y: number } | null = null;
 
 const TARGET = { x: BOSS.x, y: BOSS.y - 26 };
+/** The middle of the dragon, which is half as big again. */
+const DRAGON = { x: BOSS.x, y: BOSS.y - 34 };
 const ATTACK_TIME: Record<HeroClass, number> = { knight: 0.16, rogue: 0.2, ranger: 0.22, mage: 0.38, cleric: 0.34 };
 const IMPACT: Record<HeroClass, { colours: string[]; n: number; power: number }> = {
   knight: { colours: ['#ffffff', '#cfe6ff'], n: 6, power: 45 },
@@ -157,6 +162,7 @@ const onButton = () => G.tabbing && !!document.activeElement?.matches('button, s
  */
 function clickOnTopic(wx: number, wy: number): 'strike' | 'cheer' | null {
   const room = G.room;
+  if (room?.finale) return toStrike(room) ? 'strike' : null;
   if (room?.phase !== 'adventure' || Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) >= 34 || !nearBoss()) return null;
   const card = room.cards.find((c) => c.id === room.topicId);
   return card?.kind === 'monster' && !card.slain ? 'strike' : card?.kind === 'treasure' ? 'cheer' : null;
@@ -200,6 +206,7 @@ export function start(el: HTMLCanvasElement) {
   canvas.addEventListener('pointerleave', () => { mouse = null; });
   canvas.addEventListener('pointerdown', (e) => {
     const wx = e.clientX / scale + camX, wy = e.clientY / scale + camY;
+    if (G.room?.finale) return strike();
     if (myDuel() && !inRing(wx, wy)) return hooks.onLeaveRing();
     if (G.room?.phase === 'adventure' && Math.hypot(wx - BOSS.x, wy - (BOSS.y - 20)) < 34 && nearBoss()) return attack();
     me.path = findPath(me.x, me.y, wx, wy);
@@ -336,7 +343,8 @@ function resize() {
 const nearBoss = () => Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 72;
 
 export function interact() {
-  if (myDuel()) duelAttack();
+  if (G.room?.finale) strike();
+  else if (myDuel()) duelAttack();
   // In the lair, E is for the board, and SPACE for the sword.
   else if (spot && !(spot.id === 'sword' && zone && zone.id !== 'arena')) useSpot(spot);
   else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
@@ -394,7 +402,16 @@ function train() {
   G.send({ t: 'poke', what: 'dummy' });
 }
 
+/** Your one blow at the dragon, from wherever your hero stands. Until it is time, nothing happens. */
+function strike() {
+  const now = performance.now();
+  if (!G.room || !toStrike(G.room) || now - lastAttack < 350) return;
+  lastAttack = now;
+  G.send({ t: 'strike' });
+}
+
 export function attack() {
+  if (G.room?.finale) return strike();
   // In the ring, SPACE is for your opponent.
   if (myDuel()) return duelAttack();
   const room = G.room;
@@ -465,13 +482,19 @@ export function onFx(fx: Fx) {
       sfx[cls]();
       break;
     }
+    case 'blow': {
+      const hero = heroPos(fx.by), cls = G.room?.players.find((p) => p.id === fx.by)?.cls ?? 'knight';
+      const x = hero?.x ?? BOSS.x, y = (hero?.y ?? BOSS.y + 50) - 14;
+      if (hero) { hero.swing = 0.3; hero.dir = Math.abs(BOSS.x - x) > Math.abs(BOSS.y - y) ? (BOSS.x < x ? 1 : 2) : BOSS.y < y ? 3 : 0; }
+      // From far off it comes in from that side of the arena, slow enough to be seen.
+      const far = Math.max(1, Math.hypot(x - DRAGON.x, y - DRAGON.y) / 150);
+      attacks.push({ cls, x0: DRAGON.x + (x - DRAGON.x) / far, y0: DRAGON.y + (y - DRAGON.y) / far, tx: DRAGON.x, ty: DRAGON.y, t: 0, dur: Math.min(0.38, ATTACK_TIME[cls] * 1.4), dmg: 0, dummy: false, big: true });
+      sfx[cls]();
+      break;
+    }
     case 'slain':
       burst(TARGET.x, TARGET.y, ['#ffec70', '#ff8a8a', '#ffffff', '#a45ee0'], 70, 120);
       floaters.push({ x: BOSS.x, y: BOSS.y - 40, text: 'SLAIN!', colour: '#ffec70', life: 2 });
-      if (G.room?.topicId && G.room.topicId === championIn(G.room)) {
-        fellAt = clock;
-        if (!still.matches) for (let i = 0; i < 6; i++) fireworks.push({ at: clock + 0.6 + i * 0.18, x: BOSS.x + Math.random() * 120 - 60, y: BOSS.y - 30 - Math.random() * 50 });
-      }
       if (!still.matches) shake = 0.5;
       sfx.slain();
       break;
@@ -708,10 +731,10 @@ function smokeUp(x: number, y: number) {
 
 function land(a: Attack) {
   const hit = IMPACT[a.cls];
-  const small = a.dummy ? 0.5 : 1;
+  const small = a.dummy ? 0.5 : a.big ? 1.6 : 1;
   burst(a.tx, a.ty, hit.colours, Math.ceil(hit.n * small), hit.power * small);
   marks.push({ cls: a.cls, x: a.tx, y: a.ty, life: 0.22, flip: Math.random() < 0.5 ? 1 : -1 });
-  floaters.push({ x: a.tx + (Math.random() * 16 - 8), y: a.ty - (a.dummy ? 8 : 4), text: `-${a.dmg}`, colour: '#ffec70', life: 0.9 });
+  if (a.dmg) floaters.push({ x: a.tx + (Math.random() * 16 - 8), y: a.ty - (a.dummy ? 8 : 4), text: `-${a.dmg}`, colour: '#ffec70', life: 0.9 });
   if (a.on !== undefined) {
     // a duel blow: the struck hero flinches, and your screen shakes if it was you
     const h = heroPos(a.on);
@@ -723,8 +746,7 @@ function land(a: Attack) {
     // The monster jolts and the screen holds still: with a whole party striking, it would never stop shaking.
     jolt = Math.max(jolt, a.cls === 'mage' ? 0.22 : 0.12);
     flash = 0.08;
-    struckAt = clock;
-    if (topicChampion && !still.matches) burst(a.tx, a.ty, ['#ffd24a', '#ff9a3c'], 4, 70);
+    if (a.big) { struckAt = clock; if (!still.matches) shake = Math.max(shake, 0.12); }
   }
   sfx.hit();
 }
@@ -748,7 +770,7 @@ function ringInView() {
 export const isNearRing = () => nearRing;
 function update(dt: number) {
   let dx = 0, dy = 0;
-  if (!typing()) {
+  if (!typing() && !G.room?.finale) {
     if (keys.has('arrowleft') || keys.has('a')) dx -= 1;
     if (keys.has('arrowright') || keys.has('d')) dx += 1;
     if (keys.has('arrowup') || keys.has('w')) dy -= 1;
@@ -830,7 +852,7 @@ function update(dt: number) {
 
   // keep the felled trees and rocks in step with the realm
   const room = G.room;
-  if (room) watchChampion(room);
+  runFinale(room, dt);
   if (room && room.felled !== felledFrom) {
     felledFrom = room.felled;
     const gone = new Set(Object.entries(room.felled).filter(([, n]) => n >= FELL_HITS).map(([i]) => Number(i)));
@@ -858,43 +880,111 @@ function update(dt: number) {
   }
 }
 
-/** Notices the champion as it comes into the arena. Whoever opens the page while it is there finds it standing. */
-function watchChampion(room: RoomView) {
-  const topic = room.topicId ?? '';
-  if (topic !== faced) {
-    const card = room.cards.find((c) => c.id === topic);
-    if (faced !== null && card && !card.slain && topic === championIn(room)) {
-      roseAt = clock;
-      roared = false;
-      if (!announced) hooks.toast('The mightiest monster of all rises!');
-      announced = true;
-    }
-    faced = topic;
+/** Keeps up with the finale: moves the camera, and sets off whatever is due. */
+function runFinale(room: RoomView | null, dt: number) {
+  const f = room?.finale;
+  looking = still.matches ? (f ? 1 : 0) : Math.max(0, Math.min(1, looking + (f ? dt : -dt) / 0.6));
+  if (!f) { act = null; return; }
+  if (act?.step !== f.step) act = { step: f.step, began: performance.now() - (f.of - f.ms), done: new Set() };
+  const { done } = act, t = sinceAct(), calm = still.matches;
+  /** Does something once, when it is due. Whoever arrives later has missed it. */
+  const cue = (what: string, at: number, fn: () => void) => {
+    if (t < at || done.has(what)) return;
+    done.add(what);
+    if (t < at + 0.5) fn();
+  };
+  let landed = 0;
+  if (f.step === 'rise') {
+    const up = t - RISE_FROM;
+    if (!calm && up > 0 && up < 0.9 && Math.random() < 0.5) particles.push({ x: BOSS.x + Math.random() * 80 - 40, y: BOSS.y + Math.random() * 10 - 5, vx: 0, vy: -30 - Math.random() * 40, colour: Math.random() < 0.5 ? '#ff9a3c' : '#ffd24a', life: 0.7, float: true });
+    cue('roar', RISE_FROM + 0.95, () => {
+      sfx.roar();
+      if (calm) return;
+      shake = Math.max(shake, 0.25);
+      rings.push({ x: BOSS.x, y: BOSS.y - 30, t: 0, colour: '#ff9a3c', max: 80, flat: 0.8 });
+    });
+  } else if (f.step === 'quests') {
+    flights(f.quests.length, f.of / 1000).forEach(({ to }, i) => {
+      if (t >= to) landed++;
+      cue(`quest ${i}`, to, () => {
+        if (clock - struckAt > 0.1) sfx.hit();
+        struckAt = clock;
+        burst(DRAGON.x, DRAGON.y, ['#ffd54a', '#fff6dc', '#ffffff'], calm ? 4 : 14, 90);
+      });
+    });
+  } else if (f.step === 'blows') cue('horn', 0, sfx.duel);
+  else {
+    cue('fall', FALL_FROM, () => {
+      sfx.slain();
+      burst(DRAGON.x, DRAGON.y, ['#ffec70', '#ff8a8a', '#ffffff', '#a45ee0'], calm ? 20 : 70, 120);
+      if (calm) return;
+      shake = 0.5;
+      for (let i = 0; i < 8; i++) fireworks.push({ at: clock + 0.6 + i * 0.16, x: BOSS.x + Math.random() * 160 - 80, y: BOSS.y - 30 - Math.random() * 60 });
+    });
+    cue('cheer', FALL_FROM + 0.7, sfx.victory);
   }
-  const t = clock - roseAt;
-  if (t > RISE_TIME || topic !== championIn(room) || still.matches) return;
-  if (t < 0.9 && Math.random() < 0.5) particles.push({ x: BOSS.x + Math.random() * 80 - 40, y: BOSS.y + Math.random() * 10 - 5, vx: 0, vy: -30 - Math.random() * 40, colour: Math.random() < 0.5 ? '#ff9a3c' : '#ffd24a', life: 0.7, float: true });
-  if (t < 0.95 || roared) return;
-  roared = true;
-  if (Math.hypot(me.x - BOSS.x, me.y - BOSS.y) > 280) return;
-  shake = Math.max(shake, 0.25);
-  rings.push({ x: BOSS.x, y: BOSS.y - 30, t: 0, colour: '#ff9a3c', max: 80, flat: 0.8 });
-  sfx.roar();
+  const hp = health(f, landed, room.players.length);
+  dragonHp = f.step === 'rise' ? 1 : dragonHp + (hp - dragonHp) * Math.min(1, dt * 10);
 }
 
-/** Draws the champion in the arena at whatever it is doing. */
-function drawChampionBoss(room: RoomView, card: CardView, bob: number) {
-  const { x, y } = BOSS, calm = still.matches;
-  if (card.slain) {
-    if (clock - fellAt < FALL_TIME) drawFall(g, x, y, clock - fellAt, calm); else drawChampionGrave(g, x, y);
-    return;
+/** Where the camera looks to hold the dragon in the middle of what the boxes leave free. */
+function dragonView(vh: number) {
+  const { top, bottom } = freeScreen(), want = (top + bottom) / 2 / scale;
+  eyeAt = eyeAt && looking > 0.05 ? ease(eyeAt, want) : want;
+  return DRAGON.y - eyeAt + vh / 2;
+}
+/** What the boxes leave free in the middle of the screen, from top to bottom. */
+function freeScreen() {
+  const middle = (b: Rect) => b.left < innerWidth / 2 && b.right > innerWidth / 2;
+  return {
+    top: Math.max(0, ...upperBoxes().filter(middle).map((b) => b.bottom)) + 8,
+    bottom: Math.min(innerHeight, ...lowerBoxes().filter(middle).map((b) => b.top)) - 8,
+  };
+}
+
+/** The dragon at whatever it is doing, and at first the monsters it is made of. */
+function finaleSprites(sprites: Sprite[], room: RoomView, f: FinaleView) {
+  const { x, y } = BOSS, t = sinceAct(), calm = still.matches;
+  // Everything that went badly is drawn into the circle it comes up from.
+  if (f.step === 'rise' && !calm) room.cards.filter((c) => c.kind === 'monster').slice(0, 16).forEach((c, i, all) => {
+    const k = Math.min(1, Math.max(0, (t - 0.1 - (i / all.length) * 0.3) / 0.8)), a = (i / all.length) * Math.PI * 2 + k * 1.5, r = 95 * (1 - k * k);
+    if (k > 0 && k < 1) sprites.push({ y: y + Math.sin(a) * r * 0.5, draw: () => { g.globalAlpha = Math.min(1, k * 5, (1 - k) * 5); drawMonster(g, c.id, x + Math.cos(a) * r, y + Math.sin(a) * r * 0.5, 1.5, 'shadow'); g.globalAlpha = 1; } });
+  });
+  sprites.push({ y, draw: () => {
+    if (f.step === 'rise' && t < RISE_FROM + RISE_TIME) { if (t > RISE_FROM) drawRise(g, x, y, t - RISE_FROM, calm); return; }
+    if (f.step === 'fall' && t > FALL_FROM) { drawFall(g, x, y, t - FALL_FROM, calm); return; }
+    // It rears back from a blow, and does not flash: with the whole party striking, something this big would flicker.
+    const hurt = clock - struckAt < FLINCH_TIME, sway = Math.floor(clock * 2.5) % 2;
+    drawDragon(g, x + (hurt && !calm ? Math.round(Math.sin(clock * 70) * 1.5) : 0), y + (calm ? 0 : hurt ? 1 : -sway * 2), hurt ? 'hurt' : sway && !calm ? 'sway' : 'calm');
+    const w = 72, top = y - DRAGON_SIZE * 16 - 9;
+    rect(INK, x - w / 2 - 1, top - 1, w + 2, 7); rect('#5a1f1f', x - w / 2, top, w, 5);
+    const left = Math.round(w * dragonHp);
+    if (left) { rect('#e05050', x - w / 2, top, left, 5); rect('#ff8a7a', x - w / 2, top, left, 1); }
+  } });
+}
+
+/** The pledged quests on their way to the dragon, each with its words. */
+function drawQuests(room: RoomView, f: FinaleView) {
+  const n = f.quests.length, t = sinceAct(), few = n <= 6;
+  const size = Math.round(((few ? 11 : 10) + scale * 1.4) * layout().ui), line = size + 4, tall = line * (few ? 2 : 1) + 20;
+  const half = 10 * DRAGON_SIZE * scale, x = DRAGON.x * scale + ox, y = DRAGON.y * scale + oy;
+  const dragon = { left: x - half, right: x + half, top: (BOSS.y - DRAGON_SIZE * 16 - 12) * scale + oy, bottom: BOSS.y * scale + oy + 6 };
+  const { top, bottom } = freeScreen(), across = upperBoxes().filter((b) => b.bottom > Math.max(top, dragon.top - tall));
+  const free = {
+    top, bottom,
+    left: Math.max(0, ...across.filter((b) => b.right <= innerWidth / 2).map((b) => b.right)) + 10,
+    right: Math.min(innerWidth, ...across.filter((b) => b.left >= innerWidth / 2).map((b) => b.left)) - 10,
+  };
+  const places = lanes(free, dragon, tall, (few ? 340 : 280) * layout().ui);
+  g.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
+  // With a great many, only the last in each lane can be seen.
+  const shown = new Map<number, number>();
+  const all = flights(n, f.of / 1000);
+  all.forEach(({ from, to }, i) => { if (t >= from && t < to) shown.set(i % places.length, i); });
+  for (const [at, i] of shown) {
+    const quest = room.actions.find((a) => a.id === f.quests[i]);
+    if (quest) drawQuest(g, wrapped(quest.text, places[at].w - 24, few ? 2 : 1), places[at], line, t - all[i].from, all[i].to - t, [x, y], still.matches);
   }
-  if (clock - roseAt < (calm ? 0.8 : RISE_TIME)) { drawRise(g, x, y, clock - roseAt, calm); return; }
-  const hurt = clock - struckAt < FLINCH_TIME;
-  // it rears back from a blow, and does not flash: with the whole party striking, something this big would flicker
-  const dx = hurt && !calm ? Math.round(Math.sin(clock * 70) * 1.5) : 0, dy = calm ? 0 : hurt ? 1 : -bob * 2;
-  drawChampion(g, x + dx, y + dy, hurt ? 'hurt' : bob && !calm ? 'sway' : 'calm');
-  if (hatOn(room)) drawHardHat(g, card.id, x + dx, y + dy, CHAMPION_SIZE, 3);
 }
 
 /** Where the barkeep stands. */
@@ -1540,11 +1630,13 @@ function render() {
   const room = G.room;
   const vw = canvas.width / scale, vh = canvas.height / scale;
   const mapW = MW * T, mapH = MH * T;
-  camX = vw >= mapW ? (mapW - vw) / 2 : Math.max(0, Math.min(mapW - vw, me.x - vw / 2));
-  camY = vh >= mapH ? (mapH - vh) / 2 : Math.max(0, Math.min(mapH - vh, me.y - 8 - vh / 2));
+  // The finale takes the camera to the dragon and back, and leaves your hero where they are.
+  const k = looking * looking * (3 - 2 * looking), arena = k ? dragonView(vh) : 0;
+  const eyeX = me.x + (BOSS.x - me.x) * k, eyeY = me.y - 8 + (arena - me.y + 8) * k;
+  camX = vw >= mapW ? (mapW - vw) / 2 : Math.max(0, Math.min(mapW - vw, eyeX - vw / 2));
+  camY = vh >= mapH ? (mapH - vh) / 2 : Math.max(0, Math.min(mapH - vh, eyeY - vh / 2));
   const facing = room?.cards.find((c) => c.id === room.topicId);
   topicMembers = facing ? room!.cards.filter((c) => c.parentId === facing.id).length : 0;
-  topicChampion = !!facing && facing.id === championIn(room!);
   const near = !!facing && !!topicEl && Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 130;
   // On a phone on its side the topic card takes the left: keep your hero, and most of all what stands in the arena, clear of it.
   const beside = facing && topicEl && layout().beside && cardFrom ? { from: cardFrom / scale, half: bossHalf() } : null;
@@ -1561,7 +1653,7 @@ function render() {
   const overHero = (b: { left: number; right: number }) => b.left < heroX + 30 * scale && b.right > heroX - 30 * scale;
   if (vh < mapH) {
     const roof = Math.max(0, ...upperBoxes().filter(overHero).map((b) => b.bottom)) / scale;
-    past = ease(past, Math.min(0, Math.max(me.y - 8 - vh / 2, me.y - 54 - roof)));
+    past = ease(past, k ? 0 : Math.min(0, Math.max(me.y - 8 - vh / 2, me.y - 54 - roof)));
     if (camY === 0) camY = past;
   }
   // In the arena, lift the view so the topic card has room above whatever stands there.
@@ -1663,7 +1755,8 @@ function render() {
   if (room?.bunting) sprites.push({ y: TAVERN.y0 * T - 0.5, draw: () => { bunting(KEEP.x - 62, TAVERN.y0 * T - 36, KEEP.x, TAVERN.y0 * T - 36, 5); bunting(KEEP.x, TAVERN.y0 * T - 36, KEEP.x + 62, TAVERN.y0 * T - 36, 5); } });
   // the barkeep lifts one of their own
   if (clock - roundAt < 6) sprites.push({ y: KEEP.y + 0.1, draw: () => drawMug(KEEP.x + 9, KEEP.y - 14 - (still.matches ? 0 : Math.round(Math.abs(Math.sin((clock - roundAt) * 4)) * 4)), BEER_SIPS) });
-  for (const sign of SIGNS) sprites.push({ y: sign.y, draw: () => drawSign(stage < 3 && sign.title === ARENA_SIGN ? { ...sign, sub: 'Under construction' } : sign) });
+  // the arena's own sign makes way for the dragon and its health
+  for (const sign of SIGNS) if (!room?.finale || sign.title !== ARENA_SIGN) sprites.push({ y: sign.y, draw: () => drawSign(stage < 3 && sign.title === ARENA_SIGN ? { ...sign, sub: 'Under construction' } : sign) });
   if (closed) closedSprites(sprites);
   if (stage < 3) arenaSprites(sprites, stage);
   if (clock - openedAt < 1.6) sprites.push({ y: RIBBON.y, draw: snappedRibbon });
@@ -1709,13 +1802,12 @@ function render() {
         sprites.push({ y, draw: veiled(veil, 'chest', x, y, (x, y) => drawChest(g, x, y, true), x + 7, y - 14) });
       } else if (card.slain) {
         sprites.push({ y, draw: veiled(veil, 'grave', x, y, (x, y) => (card.id === championIn(room) ? drawChampionGrave(g, x, y, 1) : drawGrave(g, x, y))) });
-      } else if (card.id === championIn(room)) {
-        // it looks the part in the lair too, once the points are out
-        const bob = Math.floor(clock * 3 + i) % 2;
-        sprites.push({ y, draw: () => drawChampion(g, x, y - bob, 'calm', 1.5) });
       } else {
         const bob = Math.floor(clock * 3 + i) % 2;
-        sprites.push({ y, draw: veiled(veil, `monster|${card.id}`, x, y - bob, (x, y) => drawMonster(g, card.id, x, y, 1.5), x + 9, y - 22) });
+        sprites.push({ y, draw: veiled(veil, `monster|${card.id}`, x, y - bob, (x, y) => {
+          drawMonster(g, card.id, x, y, 1.5);
+          if (card.id === championIn(room)) drawCrown(g, card.id, x, y, 1.5);
+        }, x + 9, y - 22) });
       }
       considerTip(card, x, y, 13, tip);
     }
@@ -1738,13 +1830,15 @@ function render() {
       sprites.push({
         y: BOSS.y,
         draw: () => {
-          if (card.kind === 'monster' && topicChampion) drawChampionBoss(room, card, bob);
-          else if (card.kind === 'monster') {
-            if (card.slain) drawGrave(g, BOSS.x, BOSS.y, 3);
+          if (card.kind === 'monster') {
+            const crowned = card.id === championIn(room);
+            if (card.slain) (crowned ? drawChampionGrave : drawGrave)(g, BOSS.x, BOSS.y, 3);
             else {
-              const x = BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), y = BOSS.y - bob * 2, size = topicSize();
+              const x = BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), y = BOSS.y - bob * 2, size = bossSize(topicMembers);
               drawMonster(g, card.id, x, y, size, flash > 0 ? 'flash' : 'normal');
               if (hatOn(room)) drawHardHat(g, card.id, x, y, size);
+              // on top of the hard hat, if it wears both
+              if (crowned) drawCrown(g, card.id, x, y, size, hatOn(room) ? 2.6 : 0);
             }
           } else if (card.kind === 'treasure') {
             drawChest(g, BOSS.x, BOSS.y, true, 3);
@@ -1755,6 +1849,8 @@ function render() {
         },
       });
     }
+
+    if (room.finale) finaleSprites(sprites, room, room.finale);
 
     for (const p of room.players) {
       const pos = heroPos(p.id);
@@ -1833,7 +1929,12 @@ function render() {
   // the time of day shades the world; attacks, sparks, hit points and text stay bright
   drawLighting(g, { scale, ox, oy, w: canvas.width, h: canvas.height }, lightsFor(room, closed), sparks, signBoxes.map((b) => ({ x: b.x - b.w / 2, y: b.y - b.h, w: b.w, h: b.h })));
   drawRefusal();
-  for (const a of attacks) drawAttack(a);
+  for (const a of attacks) {
+    if (!a.big) { drawAttack(a); continue; }
+    // twice the size, about wherever it is just then
+    const p = Math.min(1, a.t / a.dur), x = a.cls === 'cleric' ? a.tx : a.x0 + (a.tx - a.x0) * p, y = a.cls === 'cleric' ? a.ty : a.y0 + (a.ty - a.y0) * p;
+    g.save(); g.translate(x, y); g.scale(2, 2); g.translate(-x, -y); drawAttack(a); g.restore();
+  }
   for (const m of marks) drawMark(m);
   notes.forEach(drawNote);
   drawGhost();
@@ -1872,7 +1973,7 @@ function render() {
   const last = names.map((l) => nudges.get(l.id!)?.to);
   const moved = (i: number, [dx, dy]: Shift) => ({ ...spaces[i], x: spaces[i].x + dx, y: spaces[i].y + dy });
   const onScreen = boxes.map((b): LabelBox => ({ x: ((b.left + b.right) / 2 - ox) / scale, y: (b.bottom - oy) / scale, w: (b.right - b.left) / scale, h: (b.bottom - b.top) / scale }));
-  const topicTop = topic && !topic.slain ? topicHeight(topic.kind) : 0;
+  const topicTop = room?.finale ? DRAGON_SIZE * 16 : topic && !topic.slain ? topicHeight(topic.kind) : 0;
   const foe: LabelBox[] = topicTop ? [{ x: BOSS.x, y: BOSS.y + 4, w: topicTop + 8, h: topicTop + 8 }] : [];
   // Yours finds a clear place first. The others keep off it, and off your hero.
   const mine = names[0]?.id === room?.you.id ? 1 : 0;
@@ -1923,6 +2024,7 @@ function render() {
   }
   for (const f of floaters) { g.globalAlpha = Math.min(1, f.life * 2); text(f.text, f.x, f.y, f.colour); }
   g.globalAlpha = 1;
+  if (room?.finale?.step === 'quests') drawQuests(room, room.finale);
 
   if (tip) drawTip(tip);
   placeTopicCard(topic);
@@ -1959,7 +2061,8 @@ function lightsFor(room: typeof G.room, closed: boolean): Light[] {
       const [x, y] = slotPos(grp.lead.kind, i);
       out.push({ x, y: y - 8, r: 24, a: 0.55, kind: 'cool' });
     }
-    if (room.topicId != null) out.push({ x: BOSS.x, y: BOSS.y - (topicChampion ? 32 : 20), r: topicChampion ? 84 : 60, a: 0.6, kind: 'warm' });
+    if (room.finale) out.push({ ...DRAGON, r: 84, a: 0.6, kind: 'warm' });
+    else if (room.topicId != null) out.push({ x: BOSS.x, y: BOSS.y - 20, r: 60, a: 0.6, kind: 'warm' });
   }
   return out;
 }
@@ -2098,13 +2201,12 @@ function placeTopicCard(topic: CardView | undefined) {
   topicEl.classList.toggle('adrift', Math.abs(left - x) > 4 || Math.abs(top - y) > 4);
 }
 
-function drawTip(tip: { x: number; y: number; text: string }) {
-  g.font = `${12 + scale}px ui-monospace, Menlo, Consolas, monospace`;
-  const maxW = 280;
+/** Text in lines no wider than `maxW` in the font that is set, cut short after `max` of them. */
+function wrapped(text: string, maxW: number, max: number) {
   const lines: string[] = [];
   let line = '';
   // a word too long for the box is broken wherever it has to be
-  const words = tip.text.split(' ').flatMap((word) => {
+  const words = text.split(' ').flatMap((word) => {
     const parts = [''];
     for (const ch of g.measureText(word).width > maxW ? characters(word) : [word]) {
       if (parts[parts.length - 1] && g.measureText(parts[parts.length - 1] + ch).width > maxW) parts.push(ch); else parts[parts.length - 1] += ch;
@@ -2116,7 +2218,18 @@ function drawTip(tip: { x: number; y: number; text: string }) {
     if (g.measureText(next).width > maxW && line) { lines.push(line); line = word; } else line = next;
   }
   lines.push(line);
-  if (lines.length > 6) { lines.length = 6; lines[5] += '…'; }
+  if (lines.length > max) {
+    lines.length = max;
+    const cut = characters(lines[max - 1]);
+    while (cut.length > 1 && g.measureText(`${cut.join('')}…`).width > maxW) cut.pop();
+    lines[max - 1] = `${cut.join('').trimEnd()}…`;
+  }
+  return lines;
+}
+
+function drawTip(tip: { x: number; y: number; text: string }) {
+  g.font = `${12 + scale}px ui-monospace, Menlo, Consolas, monospace`;
+  const maxW = 280, lines = wrapped(tip.text, maxW, 6);
   const lh = 16 + scale;
   const w = Math.min(maxW, Math.max(...lines.map((l) => g.measureText(l).width))) + 20;
   const h = lines.length * lh + 14;
