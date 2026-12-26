@@ -9,7 +9,7 @@ import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHe
 import { drawNameTag, levelBadgeWidth } from './tags';
 import { CHAMPION_SIZE, FALL_TIME, FLINCH_TIME, RISE_TIME, championOf, drawChampion, drawChampionGrave, drawFall, drawRise } from './champion';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
-import { allBoxes, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom } from './hud';
+import { allBoxes, cardBeside, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
@@ -37,6 +37,8 @@ const topicHeight = (kind: CardKind) => TOPIC_HEIGHT[kind] + (kind === 'monster'
 /** Which monster is the champion, worked out once for each view of the realm. */
 let championFor: RoomView | null = null, champion: string | null = null;
 const championIn = (room: RoomView) => { if (room !== championFor) { championFor = room; champion = championOf(room.cards); } return champion; };
+/** How far what stands in the arena reaches to each side, with a little room: the champion by its wings. */
+const bossHalf = () => (topicChampion ? 48 : 28 + (bossSize(topicMembers) - BOSS_SIZE) * 7);
 
 interface Remote { x: number; y: number; tx: number; ty: number; dir: number; moving: boolean; swing: number }
 interface Floater { x: number; y: number; text: string; colour: string; life: number }
@@ -1524,8 +1526,8 @@ function drawBeyond(top: number) {
 
 /** How far each hero's name is shifted to stay clear of the others, where it is heading, and how plainly it shows. */
 const nudges = new Map<number, { x: number; y: number; to: Shift; a: number }>();
-/** How far the camera is past the top edge of the world, and how far it is lifted for the topic card. */
-let past = 0, lift = 0;
+/** How far the camera is past the top edge of the world, and how far it is lifted for the topic card, or moved sideways. */
+let past = 0, lift = 0, pan = 0;
 const ease = (from: number, to: number) => (Math.abs(to - from) < 0.2 ? to : from + (to - from) * 0.15);
 
 /** A name with its level, ready to be drawn faded: letters and outline fade as one. */
@@ -1540,6 +1542,20 @@ function render() {
   const mapW = MW * T, mapH = MH * T;
   camX = vw >= mapW ? (mapW - vw) / 2 : Math.max(0, Math.min(mapW - vw, me.x - vw / 2));
   camY = vh >= mapH ? (mapH - vh) / 2 : Math.max(0, Math.min(mapH - vh, me.y - 8 - vh / 2));
+  const facing = room?.cards.find((c) => c.id === room.topicId);
+  topicMembers = facing ? room!.cards.filter((c) => c.parentId === facing.id).length : 0;
+  topicChampion = !!facing && facing.id === championIn(room!);
+  const near = !!facing && !!topicEl && Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 130;
+  // On a phone on its side the topic card takes the left: keep your hero, and most of all what stands in the arena, clear of it.
+  const beside = facing && topicEl && layout().beside && cardFrom ? { from: cardFrom / scale, half: bossHalf() } : null;
+  let aside = 0;
+  if (beside && vw < mapW) {
+    aside = me.x - (beside.from + vw) / 2;
+    if (near) aside = Math.max(BOSS.x + beside.half - vw, Math.min(BOSS.x - beside.half - beside.from, aside));
+    aside = Math.max(0, Math.min(mapW - vw, aside)) - camX;
+  }
+  pan = ease(pan, aside);
+  camX += pan;
   // Near the top of the world, go past its edge rather than leave your hero behind the boxes along the top.
   const boxes = allBoxes(), heroX = (me.x - camX) * scale;
   const overHero = (b: { left: number; right: number }) => b.left < heroX + 30 * scale && b.right > heroX - 30 * scale;
@@ -1549,15 +1565,15 @@ function render() {
     if (camY === 0) camY = past;
   }
   // In the arena, lift the view so the topic card has room above whatever stands there.
-  const facing = room?.cards.find((c) => c.id === room.topicId);
-  topicMembers = facing ? room!.cards.filter((c) => c.parentId === facing.id).length : 0;
-  topicChampion = !!facing && facing.id === championIn(room!);
   let raise = 0;
-  if (facing && topicEl && vh < mapH && Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 130) {
-    const want = BOSS.y - topicHeight(facing.kind) - (cardHeight + cardAbove + 24) / scale;
+  if (facing && near && vh < mapH) {
+    // beside the card it only has to be clear of the boxes at the right
+    const over = beside ? Math.max(0, ...upperBoxes().filter((b) => b.right > cardFrom).map((b) => b.bottom)) + 8 : cardHeight + cardAbove + 24;
+    const want = BOSS.y - topicHeight(facing.kind) - over / scale;
     // not so far that your hero, or the name under their feet, ends up behind the boxes along the bottom
     const floor = Math.min(innerHeight, ...lowerBoxes().filter(overHero).map((b) => b.top)) / scale;
-    raise = Math.min(0, Math.max(want, me.y + 16 - floor) - camY);
+    // (while you fight on a phone on its side, seeing what you face matters more than your boots)
+    raise = Math.min(0, Math.max(want, me.y + (beside && nearBoss() ? -8 : 16) - floor) - camY);
   }
   lift = ease(lift, raise);
   camY += lift;
@@ -1723,7 +1739,7 @@ function render() {
         y: BOSS.y,
         draw: () => {
           if (card.kind === 'monster' && topicChampion) drawChampionBoss(room, card, bob);
-            else if (card.kind === 'monster') {
+          else if (card.kind === 'monster') {
             if (card.slain) drawGrave(g, BOSS.x, BOSS.y, 3);
             else {
               const x = BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), y = BOSS.y - bob * 2, size = topicSize();
@@ -2023,14 +2039,26 @@ const BOARD_PIN_Y = 25 * T + 31.5;
 const BUTTERFLIES = [[250, 330, '#ffd54a'], [130, 250, '#ffffff'], [470, 400, '#ff9ec0'], [560, 300, '#9ad8ff'], [300, 120, '#ffd54a'], [640, 470, '#ffffff'], [420, 110, '#c58cff']]
   .map(([x, y, colour]) => ({ x: x as number, y: y as number, colour: colour as string }));
 
-/** How tall the topic card is on the screen, and how much of the top it had to leave to other boxes. */
-let cardHeight = 0, cardAbove = 0;
+/** How tall the topic card is on the screen, how much of the top it had to leave to other boxes, and where it ends if it stands beside the arena. */
+let cardHeight = 0, cardAbove = 0, cardFrom = 0;
 /** Keeps the topic card floating just above whatever stands in the arena. */
 function placeTopicCard(topic: CardView | undefined) {
   if (!topicEl || !topic || topicEl.hidden) return;
   const [card] = rectOf(topicEl), { ui } = layout();
   if (!card) return;
   cardHeight = card.bottom - card.top;
+  cardFrom = 0;
+  if (layout().beside) {
+    const width = card.right - card.left, spot = cardBeside(width, 2 * bossHalf() * scale + 8, { w: innerWidth }, upperBoxes());
+    const [words] = rectOf(topicEl.querySelector('.words')!);
+    const bottom = Math.min(innerHeight, ...lowerBoxes().map((b) => b.top));
+    topicEl.style.setProperty('--words', `${Math.floor(wordsRoom({ h: cardHeight, words: words.bottom - words.top }, { top: spot.top, bottom }, 8))}px`);
+    cardFrom = spot.from;
+    topicEl.style.left = `${Math.round(spot.x)}px`;
+    topicEl.style.top = `${Math.round(Math.min(innerHeight - 8, spot.top + cardHeight))}px`;
+    topicEl.classList.add('adrift');
+    return;
+  }
   if (layout().size === 'phone') {
     // The card is as wide as the screen, so its words make way for what stands in the arena and a hero in front of it.
     const [words] = rectOf(topicEl.querySelector('.words')!);
