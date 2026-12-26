@@ -19,7 +19,7 @@ const hits = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top
 /**
  * Where the topic card goes: the middle of its bottom edge at (x, y) if it can be, moved sideways to stay between the
  * boxes at the sides of the screen, or below them where there is no such gap. `above` is how much of the top of the
- * screen it had to leave free.
+ * screen it has to leave free there, however low it stands now: the camera makes room by it, and must come to rest.
  */
 export function cardSpot(card: { w: number; h: number }, want: { x: number; y: number }, view: { w: number; h: number }, boxes: Rect[]) {
   const middle = view.w / 2, half = card.w / 2;
@@ -28,14 +28,26 @@ export function cardSpot(card: { w: number; h: number }, want: { x: number; y: n
   const y = Math.max(card.h + 8, Math.min(view.h - 8, want.y));
   // What it could meet at this height, wherever it stood.
   const beside = boxes.filter((b) => b.top < y && b.bottom > y - card.h);
-  const from = Math.max(8, ...beside.filter((b) => b.right <= middle).map((b) => b.right + 8));
-  const to = Math.min(view.w - 8, ...beside.filter((b) => b.left >= middle).map((b) => b.left - 8));
-  const between = clamp(want.x, from, to);
-  if (to - from >= card.w && !beside.some((b) => hits(b, on(between, y)))) return { x: between, y, above: 0 };
-  const x = clamp(want.x, 8, view.w - 8);
-  const above = Math.max(0, ...boxes.filter((b) => b.left < x + half && b.right > x - half).map((b) => b.bottom));
+  const gap = (among: Rect[]) => ({
+    from: Math.max(8, ...among.filter((b) => b.right <= middle).map((b) => b.right + 8)),
+    to: Math.min(view.w - 8, ...among.filter((b) => b.left >= middle).map((b) => b.left - 8)),
+  });
+  const under = (x: number) => Math.max(0, ...boxes.filter((b) => b.left < x + half && b.right > x - half).map((b) => b.bottom));
+  const { from, to } = gap(beside), between = clamp(want.x, from, to);
+  if (to - from >= card.w && !beside.some((b) => hits(b, on(between, y)))) {
+    const all = gap(boxes);
+    return { x: between, y, above: all.to - all.from >= card.w ? under(clamp(want.x, all.from, all.to)) : under(between) };
+  }
+  const x = clamp(want.x, 8, view.w - 8), above = under(x);
   return { x, y: Math.max(above + card.h + 8, Math.min(view.h - 8, want.y)), above };
 }
+
+/**
+ * How tall the words of a topic can be on a phone, where they scroll: what is left between the boxes at the top and the
+ * bottom after `need`, which the arena keeps, and the rest of the card. Never less than three lines.
+ */
+export const wordsRoom = (card: { h: number; words: number }, between: { top: number; bottom: number }, need: number) =>
+  Math.max(60, between.bottom - between.top - need - (card.h - card.words));
 
 let now: Layout = { ui: 1, size: 'full', w: 1280, h: 720 };
 export const layout = () => now;

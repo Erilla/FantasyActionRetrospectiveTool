@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import { page } from './page.ts';
 
-const { cardSpot, layoutFor } = await import('../client/src/hud.ts');
+const { cardSpot, layoutFor, wordsRoom } = await import('../client/src/hud.ts');
 const { toast } = await import('../client/src/ui.ts');
 
 test('the boxes grow in steps with the window, and always keep enough room', () => {
@@ -44,6 +44,7 @@ test('the topic card goes below the boxes where there is no room between them, o
   const spot = cardSpot(small, { x: 200, y: 200 }, phone, boxes);
   assert.equal(spot.above, 120);
   assert.ok(spot.y - 300 >= 120);
+  assert.equal(cardSpot(small, { x: 200, y: 600 }, phone, boxes).above, 120, 'the same lower down, or the camera would never come to rest');
   const middle = { left: 300, top: 10, right: 740, bottom: 90 };
   assert.ok(cardSpot(card, { x: 500, y: 320 }, view, [left, middle, right]).y - 300 >= 90);
 });
@@ -76,4 +77,12 @@ test('a notice said again starts over and does not pile up, showing or waiting',
   mock.timers.tick(3300);
   mock.timers.tick(3300);
   assert.deepEqual(shown(), []);
+});
+
+test("a topic's words leave room for the monster and your hero, but always show three lines", () => {
+  const card = { h: 260, words: 140 };
+  assert.equal(wordsRoom(card, { top: 134, bottom: 664 }, 230), 180, 'the rest of the card keeps its height');
+  assert.equal(wordsRoom(card, { top: 100, bottom: 524 }, 230), 74);
+  assert.equal(wordsRoom(card, { top: 160, bottom: 450 }, 230), 60, 'too little room for everything');
+  assert.equal(wordsRoom({ h: 180, words: 60 }, { top: 134, bottom: 664 }, 230), 180, 'however tall they are now');
 });
