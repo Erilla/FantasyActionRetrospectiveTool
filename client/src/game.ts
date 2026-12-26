@@ -11,6 +11,7 @@ import { DRAGON_SIZE, FLINCH_TIME, RISE_TIME, championOf, drawChampionGrave, dra
 import { clear, drawQuest, flights, health, lanes } from './finale';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
 import { allBoxes, cardBeside, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom, type Rect } from './hud';
+import { atBar } from './tavern';
 import { answer, landing, trail, type Answer } from './walk';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
@@ -192,7 +193,7 @@ export function start(el: HTMLCanvasElement) {
     keys.add(k);
     if (/^(arrow.*|[wasd])$/.test(k)) G.tabbing = false;
     // The key opens a board and focuses its text box; stop it from also typing into that box.
-    if (k === 'e' || k === 'enter') { e.preventDefault(); interact(); }
+    if (k === 'e' || k === 'enter') { e.preventDefault(); interact(e.repeat); }
     if (k === ' ') { e.preventDefault(); attack(); }
     if (k >= '1' && k <= '4') G.send({ t: 'emote', e: Number(k) - 1 });
     if (k === 'c') challenge();
@@ -342,11 +343,12 @@ function resize() {
 
 const nearBoss = () => Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 72;
 
-export function interact() {
+/** `held` is for a key that repeats because it is held down. */
+export function interact(held = false) {
   if (G.room?.finale) strike();
   else if (myDuel()) duelAttack();
   // In a place with a board, E is for the board, as the prompt says; SPACE still chops, mines and pulls the sword.
-  else if (spot && !(QUIET.has(spot.id) && zone && zone.id !== 'arena')) useSpot(spot);
+  else if (spot && !(QUIET.has(spot.id) && zone && zone.id !== 'arena')) useSpot(spot, held);
   else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
   else if (zone?.id === 'arena') attack();
   else if (myBeer()) sip();
@@ -363,6 +365,14 @@ function sip() {
   lastSip = now;
   G.send({ t: 'poke', what: 'sip' });
 }
+/** When E was last pressed at the tavern with a beer in hand, or too soon after one. */
+let lastDrink = -Infinity;
+function bar(held: boolean) {
+  const now = performance.now(), does = atBar(myBeer(), held, now - lastDrink);
+  if (does === 'order') return G.send({ t: 'poke', what: 'beer' });
+  lastDrink = now;
+  if (does === 'sip') sip();
+}
 function chop(i: number) {
   const now = performance.now();
   if (now - lastChop < 300) return;
@@ -377,7 +387,7 @@ function pull() {
   G.send({ t: 'pull' });
 }
 
-function useSpot(s: Spot) {
+function useSpot(s: Spot, held: boolean) {
   switch (s.id) {
     case 'notice': return hooks.onOpen('log');
     case 'well': return hooks.onOpen('well');
@@ -386,8 +396,8 @@ function useSpot(s: Spot) {
     case 'crop': return G.send({ t: 'poke', what: 'harvest', i: s.i ?? 0 });
     case 'fire': return G.send({ t: 'poke', what: 'fire' });
     case 'pond': return G.send({ t: 'poke', what: 'stone' });
-    case 'bar': return G.send({ t: 'poke', what: 'beer' });
-    case 'cheers': return G.send({ t: 'poke', what: 'cheers' });
+    case 'bar': return bar(held);
+    case 'cheers': lastDrink = performance.now(); return G.send({ t: 'poke', what: 'cheers' });
     case 'chop': return chop(s.i ?? 0);
     case 'sword': return pull();
     case 'gong': return G.send({ t: 'poke', what: 'gong' });

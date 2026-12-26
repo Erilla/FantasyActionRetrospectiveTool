@@ -161,9 +161,10 @@ and hears what you do.
   attack on it (E or SPACE).
 - **Lamp posts** around the square: light them all for a surprise.
 - **The Foaming Tankard**: an open-air tavern yard west of the square: order a
-  beer at the bar. While you hold it, SPACE (or E out in the open) takes a sip;
-  stand close to another hero with a beer to raise a toast. A tankard holds
-  five sips and goes flat after a minute. The bar opens after the Gather.
+  beer at the bar, one at a time. While you hold it, SPACE (or E at the bar or
+  out in the open) takes a sip; stand close to another hero with a beer to raise
+  a toast. A tankard holds five sips and goes flat after a minute. The bar opens
+  after the Gather.
 - **Trees and rocks**: E or SPACE beside one to chop or mine it (in a place with
   a board, E opens the board, so use SPACE). Ten blows fell
   a tree (leaving a stump and logs) or break a rock, sometimes with a gem.

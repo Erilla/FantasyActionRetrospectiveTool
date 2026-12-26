@@ -49,4 +49,4 @@ The server decides all of it but the scarecrow and the hard hat, which every pag
 `client/src/secrets.ts`, with the old code and the words that earn a hard hat. Who sings and dances is worked out in
 `server/revels.ts`, famous names in `server/heroes.ts`, the awards in `client/src/ui.ts`, and the pictures are in
 `client/src/sprites.ts`. The tests start the server with `LUCK` (a fixed roll from 0, the luckiest, up to 1), `DUCK_MS`
-(how long the duck stays ashore, and rests) and `CHICKEN_MS` (the same for a chicken); leave them unset otherwise.
+(how long the duck stays ashore, and rests), `CHICKEN_MS` (the same for a chicken) and `BEER_MS` (how long a beer stays fresh); leave them unset otherwise.

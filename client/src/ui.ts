@@ -166,6 +166,7 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
     return;
   }
   const beer = room?.players.find((p) => p.id === room.you.id)?.beer ?? 0;
+  const sipIt = `sip your beer (${beer} left)`;
   const duel = room?.duel, mine = duel && (duel.a === room.you.id ? 0 : duel.b === room.you.id ? 1 : -1);
   if (room && duel && mine !== -1) {
     const cls = room.players.find((p) => p.id === room.you.id)?.cls ?? 'knight';
@@ -177,14 +178,15 @@ export function setPrompt(zone: Zone | null, spot: Spot | null = null, foe: Foe 
     let verb = spot.id === 'lamp' && room.lamps[spot.i ?? 0] ? 'put out the lamp' : spot.verb;
     if (spot.id === 'chop') verb += ` (${room.felled[spot.i ?? 0] ?? 0}/${FELL_HITS})`;
     if (spot.id === 'bar' && closedIn(room.phase)) { el.textContent = CLOSED.bar.replace(/\.$/, ''); el.hidden = false; return; }
-    if (spot.id === 'bar' && beer) verb = 'order another beer';
-    const both = spot.id === 'dummy' || spot.id === 'chop' || spot.id === 'cheers';
+    const sips = spot.id === 'bar' && beer;
+    if (sips) verb = sipIt;
+    const both = sips || spot.id === 'dummy' || spot.id === 'chop' || spot.id === 'cheers';
     el.textContent = `${both ? 'E or SPACE' : 'E'} — ${verb}`;
     el.hidden = false;
     return;
   }
   if (!zone && beer && room) {
-    el.textContent = `SPACE — sip your beer (${beer} left)`;
+    el.textContent = `SPACE — ${sipIt}`;
     el.hidden = false;
     return;
   }
