@@ -479,3 +479,5 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .takeaway { margin-bottom: 10px; flex-wrap: wrap; }
 .takeaway button { white-space: nowrap; }
 .takeaway span { flex: 1; min-width: 200px; }
+.photo { margin-bottom: 10px; }
+.photo canvas { display: block; width: 100%; height: auto; border: 3px solid var(--ink); margin-bottom: 8px; }

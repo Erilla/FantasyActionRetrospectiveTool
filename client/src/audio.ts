@@ -151,6 +151,7 @@ export const sfx = {
   ranger: play(() => tone(1300, 0, 0.14, 'triangle', 0.05, 420)),
   rogue: play(() => { tone(1500, 0, 0.05, 'square', 0.03, 900); tone(1700, 0.06, 0.05, 'square', 0.03, 1000); }),
   cleric: play(() => arp([1047, 1319, 1568], 0.04, 0.16, 'triangle')),
+  roar: play(() => { hiss(0, 0.9, 0.09, 500); tone(140, 0, 0.9, 'sawtooth', 0.07, 45); tone(95, 0.05, 1, 'sawtooth', 0.06, 38); }),
   slain: play(() => arp([523, 392, 330, 262, 196, 131], 0.08, 0.16, 'sawtooth')),
   cheer: play(() => arp([784, 988, 1175], 0.05, 0.1, 'triangle')),
   phase: play(() => arp([392, 523, 659, 784], 0.11, 0.2)),

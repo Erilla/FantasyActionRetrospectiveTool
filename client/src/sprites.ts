@@ -2,7 +2,7 @@ import type { HeroClass } from '../../shared/types';
 
 type Ctx = CanvasRenderingContext2D;
 export const INK = '#2e1a12';
-const GOLD = '#e8b030';
+export const GOLD = '#e8b030';
 const cache = new Map<string, HTMLCanvasElement>();
 
 function mk(w: number, h: number): [HTMLCanvasElement, Ctx] {
@@ -378,10 +378,10 @@ const TINTS: [string, string, string][] = [
   ['#2f7d3a', '#5fc45a', '#a6ec8a'], ['#5a2f8a', '#9a5fe0', '#cfa6f5'], ['#8a2a2a', '#e05a4a', '#f5a68a'],
   ['#2a4f8a', '#4f8fe8', '#a6d0f5'], ['#8a5412', '#f09a30', '#f8d080'], ['#4a4a5a', '#9a9ab0', '#d0d0e0'],
 ];
-const DARK = '#1f1424';
+export const DARK = '#1f1424';
 
 /** Painters work in a 16-unit box, so the same monster can be drawn small in the lair and large as a boss. */
-function unit(g: Ctx, u: number) {
+export function unit(g: Ctx, u: number) {
   return {
     R: (x: number, y: number, w: number, h: number, c: string) => {
       g.fillStyle = c;
@@ -426,6 +426,30 @@ function paintMonster(g: Ctx, kind: number, [d, b, l]: [string, string, string],
       D(8, 8.2, 3.6, 3.6, '#fff'); D(8, 8.4, 2.1, 2.1, '#c03030'); D(8, 8.4, 1, 1, DARK);
       R(5, 12.8, 6, 1.1, DARK); R(5.6, 12.8, 0.9, 0.6, '#fff'); R(7.6, 12.8, 0.9, 0.6, '#fff'); R(9.6, 12.8, 0.9, 0.6, '#fff');
       break;
+    case 5: // golem
+      R(0.6, 6, 3, 6.6, b); R(12.4, 6, 3, 6.6, b); R(0.2, 11, 3.6, 3, d); R(12.2, 11, 3.6, 3, d); R(0.6, 6, 3, 0.9, l); R(12.4, 6, 3, 0.9, l);
+      R(4, 12.6, 3, 3.2, d); R(9, 12.6, 3, 3.2, d); R(3, 5.2, 10, 8, b); R(10.6, 6.4, 2.4, 6.8, d); R(3, 5.2, 10, 0.9, l);
+      R(5, 0.8, 6, 5, b); R(5, 0.8, 6, 0.8, l); R(9.6, 1.8, 1.4, 4, d); R(4.6, 2.3, 6.8, 0.8, d);
+      R(5.8, 3.2, 1.6, 1.1, '#ffe14a'); R(8.6, 3.2, 1.6, 1.1, '#ffe14a'); R(6.4, 4.9, 3.2, 0.5, DARK);
+      R(6.6, 7.6, 2.8, 2.8, DARK); R(7.1, 8.1, 1.8, 1.8, '#ff9a3c'); R(7.6, 8.6, 0.8, 0.8, '#fff2a0');
+      R(4.2, 7.4, 0.5, 2, d); R(4.7, 9.2, 1, 0.5, d); R(11, 10.6, 0.5, 1.8, DARK); R(1.6, 8, 0.5, 1.6, d);
+      break;
+    case 6: // serpent
+      D(8, 13.4, 7, 2.5, d); D(8, 12.9, 6.6, 2.2, b); D(5, 12, 1.8, 0.6, l); D(8, 11, 4.9, 1.9, d); D(8, 10.5, 4.6, 1.7, b); D(6, 9.8, 1.3, 0.5, l);
+      R(13.6, 10.4, 1, 2.6, b); R(14.2, 9, 0.9, 1.8, l);
+      D(8, 6.2, 5.2, 4.6, d); D(8, 6, 4.6, 4.2, b); R(6.4, 6, 3.2, 5, l); for (const y of [7.4, 8.6, 9.8]) R(6.4, y, 3.2, 0.4, d);
+      D(8, 3.8, 2.8, 2.7, b); D(7, 2.1, 1, 0.6, l); D(4.6, 6.2, 0.7, 1.3, l); D(11.4, 6.2, 0.7, 1.3, l);
+      R(5.9, 3, 1.5, 1.4, '#ffe14a'); R(8.6, 3, 1.5, 1.4, '#ffe14a'); R(6.5, 3, 0.5, 1.4, DARK); R(9, 3, 0.5, 1.4, DARK);
+      R(6.4, 5.2, 3.2, 0.5, DARK); R(6.7, 5.4, 0.6, 1.1, '#fff'); R(8.7, 5.4, 0.6, 1.1, '#fff'); R(7.7, 5.6, 0.6, 1.8, '#ff4060'); R(7.2, 7.2, 0.6, 0.6, '#ff4060'); R(8.2, 7.2, 0.6, 0.6, '#ff4060');
+      break;
+    case 7: // toadstool
+      D(8, 11, 3.8, 4.6, '#efe2c4'); R(10, 9, 1.8, 5.4, '#cdb98f'); D(6, 14.8, 1.7, 1.1, d); D(10, 14.8, 1.7, 1.1, d);
+      D(3.4, 11.4, 1.3, 1, '#efe2c4'); D(12.6, 11.4, 1.3, 1, '#cdb98f');
+      D(8, 6.4, 7.6, 5.6, b); D(8, 8.4, 7, 1.7, d); D(8, 8.2, 5, 0.9, DARK);
+      D(4.2, 5, 1.5, 1.3, l); D(9.4, 2.9, 1.7, 1.2, l); D(13, 5.6, 1.1, 1.3, l); D(7.4, 6, 0.9, 0.7, l);
+      R(5.6, 9.8, 1.5, 1.6, DARK); R(8.9, 9.8, 1.5, 1.6, DARK); R(6, 10.1, 0.6, 0.6, '#ff5a4a'); R(9.3, 10.1, 0.6, 0.6, '#ff5a4a');
+      R(6, 12.4, 4, 1, DARK); R(6.5, 12.4, 0.6, 0.6, '#fff'); R(8.9, 12.4, 0.6, 0.6, '#fff');
+      break;
     default: // imp
       R(11, 12, 3.4, 0.8, d); R(13.6, 10, 0.9, 2.6, d);
       R(3.4, 0.8, 1.2, 3, '#f4efe0'); R(11.4, 0.8, 1.2, 3, '#f4efe0');
@@ -436,12 +460,15 @@ function paintMonster(g: Ctx, kind: number, [d, b, l]: [string, string, string],
   }
 }
 
+/** How many kinds of ordinary monster there are, and which of them a card is: by its id, so the same for everyone and for good. */
+export const MONSTER_KINDS = 8;
+export const monsterKind = (id: string) => hash(id) % MONSTER_KINDS;
 export type MonsterLook = 'normal' | 'shadow' | 'flash';
 
 /** Draws a monster with its feet centred on (x, y). */
 export function drawMonster(g: Ctx, id: string, x: number, y: number, size = 1.5, look: MonsterLook = 'normal') {
   const h = hash(id);
-  const kind = h % 5, tint = (h >>> 4) % TINTS.length;
+  const kind = monsterKind(id), tint = (h >>> 4) % TINTS.length;
   const px = Math.round(16 * size);
   const img = sprite(`m|${kind}|${tint}|${size}|${look}`, px, px, (c) => paintMonster(c, kind, TINTS[tint], size),
     look === 'shadow' ? '#120c18' : look === 'flash' ? '#ffffff' : INK,
@@ -451,15 +478,15 @@ export function drawMonster(g: Ctx, id: string, x: number, y: number, size = 1.5
 }
 
 /** Where the top of each kind of monster's head is, in its 16-unit box. */
-const CROWNS = [4.6, 6, 2.6, 3.9, 2.9];
+const CROWNS = [4.6, 6, 2.6, 3.9, 2.9, 2.4, 2.6, 2.6];
 /** A tiny hard hat, on a monster drawn by `drawMonster` at (x, y). */
-export function drawHardHat(g: Ctx, id: string, x: number, y: number, size: number) {
+export function drawHardHat(g: Ctx, id: string, x: number, y: number, size: number, crown = CROWNS[monsterKind(id)]) {
   const img = sprite(`hardhat|${size}`, Math.round(8 * size), Math.round(3.6 * size), (c) => {
     const { R, D } = unit(c, size);
     D(4, 2.8, 3, 2.7, '#ffc62a'); R(0.3, 2.6, 7.4, 1, '#ffc62a'); R(0.3, 3.2, 7.4, 0.4, '#d08a10');
     R(3.5, 0.1, 1, 2.6, '#ffe58a'); R(1.9, 1.2, 0.5, 1.3, '#d08a10'); R(5.6, 1.2, 0.5, 1.3, '#d08a10');
   });
-  blit(g, img, x, y - Math.round((16 - CROWNS[hash(id) % 5]) * size));
+  blit(g, img, x, y - Math.round((16 - crown) * size));
 }
 
 export function drawChest(g: Ctx, x: number, y: number, open: boolean, size = 1) {
