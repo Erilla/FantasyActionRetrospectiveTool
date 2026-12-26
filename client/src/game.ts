@@ -337,8 +337,8 @@ const nearBoss = () => Math.hypot(me.x - BOSS.x, me.y - BOSS.y) < 72;
 
 export function interact() {
   if (myDuel()) duelAttack();
-  // In the lair, E is for the board, and SPACE for the sword.
-  else if (spot && !(spot.id === 'sword' && zone && zone.id !== 'arena')) useSpot(spot);
+  // In a place with a board, E is for the board, as the prompt says; SPACE still chops, mines and pulls the sword.
+  else if (spot && !(QUIET.has(spot.id) && zone && zone.id !== 'arena')) useSpot(spot);
   else if (zone && zone.id !== 'arena') hooks.onInteract(zone);
   else if (zone?.id === 'arena') attack();
   else if (myBeer()) sip();

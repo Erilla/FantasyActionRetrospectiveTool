@@ -109,6 +109,8 @@ const groupLabel = (g: Group) => `${GROUP_NAME[g.lead.kind]} of ${g.members.leng
 
 type PanelId = CardKind | 'quick' | 'chronicle' | 'log' | 'well';
 let open: PanelId | null = null;
+/** The place the hero stands in, and whether its board has yet to open by itself: it does so once for each time they walk in. */
+let standing: CardKind | null = null, due = false;
 let listEl: HTMLElement | null = null;
 let cardForm: HTMLFormElement | null = null;
 let topicKey = '';
@@ -202,6 +204,7 @@ export function closePanel() {
   const quick = open === 'quick';
   editing.clear();
   open = null;
+  due = false;
   listEl = cardForm = null;
   $('panel').hidden = true;
   setPrompt(promptAt.zone, promptAt.spot, promptAt.foe);
@@ -296,14 +299,25 @@ const canSeeChronicle = (room: RoomView) => room.gm === room.you.name || room.ph
 /**
  * Walking into a place opens its board, and walking out closes it. The board opens without taking
  * the keyboard, so WASD keeps moving the hero until the player clicks into the form.
+ * This is called for every rock and hero they pass, too: a board they closed stays closed until they walk in again.
  */
 export function followZone(zone: Zone | null) {
-  // The chronicle stays open while the hero walks about; only closing it hands the panel back to the places.
+  const place = zone && zone.id !== 'arena' ? zone.id : null;
+  if (place !== standing) { standing = place; due = !!place; }
+  // The chronicle stays open while the hero walks about, whatever place they walk into.
   if (open === 'chronicle') return;
   // A card being written anywhere is not taken away by a hero who is still on the way somewhere.
-  if (open === 'quick' && (!zone || zone.id === 'arena' || $('panel').contains(document.activeElement))) return;
-  if (zone && zone.id !== 'arena') { if (open !== zone.id) openPanel(zone.id, false); }
+  if (open === 'quick' && (!place || $('panel').contains(document.activeElement))) return;
+  if (place) { if (due) openPanel(place, false); }
   else if (open) closePanel();
+}
+
+/** Starts the board afresh for a new stage, if the hero stands at one. One they closed stays closed. */
+export function restartBoard(zone: Zone | null) {
+  const again = due || !!boardOpen();
+  closePanel();
+  due = again;
+  followZone(zone);
 }
 
 export function openPanel(id: PanelId, focus = true) {
@@ -312,6 +326,7 @@ export function openPanel(id: PanelId, focus = true) {
   drafts.tidy(room);
   const from = boardOpen();
   open = id;
+  due = false;
   const panel = $('panel');
   const head = id === 'chronicle' ? { title: 'The Chronicle', q: `Realm ${room.code}` }
     : id === 'log' ? { title: 'Quest Log', q: 'What the party has pledged to do. Tick one off when it is done.' }
