@@ -2007,7 +2007,15 @@ function placeTopicCard(topic: CardView | undefined) {
     const below = Math.min(innerHeight - 8, ...lowerBoxes().filter(inWay).map((b) => b.top - 8)) - line.bottom;
     const over = line.top - Math.max(8, ...upperBoxes().filter(inWay).map((b) => b.bottom + 8));
     list.classList.toggle('up', over > below);
-    list.style.setProperty('--room', `${Math.floor(Math.max(over, below) / ui) - 6}px`);
+    const room = `${Math.floor(Math.max(over, below) / ui) - 6}px`;
+    if (list.style.getPropertyValue('--room') !== room) {
+      // The topic in front stays in sight as the list grows or shrinks, unless the player had scrolled away from it.
+      const here = list.querySelector<HTMLElement>('.here')?.parentElement;
+      const inSight = () => !here || (here.offsetTop >= list.scrollTop && here.offsetTop + here.offsetHeight <= list.scrollTop + list.clientHeight);
+      const was = inSight();
+      list.style.setProperty('--room', room);
+      if (was && !inSight()) here!.scrollIntoView({ block: 'nearest' });
+    }
   }
   topicEl.classList.toggle('adrift', Math.abs(left - x) > 4 || Math.abs(top - y) > 4);
 }
