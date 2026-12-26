@@ -24,11 +24,12 @@ export class El {
   replaceChildren(...kids: (El | string)[]) { this.kids = []; this.append(...kids); }
   prepend(...kids: El[]) { for (const k of kids) k.parent = this; this.kids.unshift(...kids); }
   remove() { if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); }
-  setAttribute(name: string, value: string) { this.attrs[name] = value; if (name === 'value') this.value = value; }
+  setAttribute(name: string, value: string) { this.attrs[name] = value; if (name === 'value') this.value = value; if (name.startsWith('data-')) this.dataset[name.slice(5)] = value; }
   addEventListener(name: string, fn: (e: object) => void) { (this.heard[name] ??= []).push(fn); }
   querySelectorAll(tag: string): El[] { return this.children.flatMap((k) => [...(k.tag === tag ? [k] : []), ...k.querySelectorAll(tag)]); }
   contains(el: El | null): boolean { return !!el && (el === this || this.contains(el.parent)); }
   querySelector(tag: string) { return this.querySelectorAll(tag)[0] ?? null; }
+  closest() { return null; }
   focus() { doc.activeElement = this; }
   blur() { doc.activeElement = null; }
   setSelectionRange() {}
@@ -42,8 +43,8 @@ export class El {
     for (let el: El | null = this; el && !stopped; el = el.parent) for (const fn of el.heard[name] ?? []) fn(e);
   }
 }
-export const page: Record<string, El> = Object.fromEntries(['topic', 'toasts', 'panel', 'prompt', 'hud', 'hud-tl', 'hud-top', 'hud-right', 'hud-dock', 'hud-bl', 'gm'].map((id) => [id, new El('div')]));
-const doc = { activeElement: null as El | null, createElement: (tag: string) => new El(tag), getElementById: (id: string) => page[id] };
+export const page: Record<string, El> = Object.fromEntries(['topic', 'toasts', 'panel', 'prompt', 'hud', 'hud-tl', 'hud-top', 'hud-right', 'party-top', 'settings', 'party', 'hud-dock', 'hud-bl', 'gm'].map((id) => [id, new El('div')]));
+const doc = { activeElement: null as El | null, createElement: (tag: string) => new El(tag), getElementById: (id: string) => page[id], querySelectorAll: () => [] };
 /** What the tab's storage holds. */
 export const saved = new Map<string, string>();
 Object.assign(globalThis, { document: doc, getSelection: () => null });
