@@ -93,7 +93,7 @@ button.x { padding: 4px 7px; }
 #gm .tally { margin-left: auto; }
 #gm .row .label { width: 42px; margin: 0; }
 #gm .row { gap: 6px; }
-#gm .row + .row { margin-top: 9px; border-top: 2px dashed #d9b877; padding-top: 9px; }
+#gm :is(.row, .gm-more) + :is(.row, .gm-more) { margin-top: 9px; border-top: 2px dashed #d9b877; padding-top: 9px; }
 #prompt { grid-column: 2; min-width: 120px; margin-bottom: 4px; font-size: 9px; padding: 11px 15px; background: var(--panel); }
 
 .row { display: flex; align-items: center; gap: 8px; }
@@ -240,7 +240,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: max(4.5em, calc(var(--h) * .24)); overflow-y: auto; }
 #topic .text.long { font-size: 13px; }
 /* a shadow at the edge says there is more that way */
-#topic :is(.text, ul.members) { background:
+#topic :is(.text, ul.members, .words) { background:
   linear-gradient(var(--panel) 30%, transparent) top / 100% 28px no-repeat local,
   linear-gradient(to top, var(--panel) 30%, transparent) bottom / 100% 28px no-repeat local,
   linear-gradient(transparent 1px, rgba(58, 31, 16, .4) 1px, transparent) top / calc(100% - 4px) 11px no-repeat scroll,
@@ -261,7 +261,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 @keyframes pop { 0% { opacity: 0; transform: translateY(8px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
 /* little room: the party list and the classes fold away, and an open board has the screen to itself */
-.pick { display: none; }
+.pick, .gm-fold { display: none; }
 [data-size=compact] #hud-upper { grid-template-columns: 208px minmax(0, 1fr) 170px; }
 [data-size=phone] #hud-upper { grid-template-columns: minmax(0, 1fr) 164px; gap: 6px; }
 [data-size=phone] #hud-top { grid-column: 1 / -1; grid-row: 2; }
@@ -290,7 +290,47 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 [data-size=phone] #gm { justify-content: stretch; }
 [data-size=phone] #prompt { justify-self: center; width: auto; margin: 0; }
 [data-size=phone] #topic form { grid-template-columns: 1fr; }
-[data-size=phone] #topic .text { max-height: max(4.5em, calc(var(--h) * .21)); }
+/* here a topic and its members scroll as one; game.ts works out how much of them there is room for */
+[data-size=phone] #topic .words { max-height: min(var(--words, 60px), calc(var(--h) * .3)); overflow-y: auto; margin: 6px 0; }
+[data-size=phone] #topic .words > * { max-height: none; overflow: visible; background: none; margin: 0; }
+[data-size=phone] #topic .words > ul.members { margin-top: 6px; }
+
+/*
+ * A phone, upright or on its side. In the Adventure the Game Master keeps the buttons for the topics, and the rest folds
+ * away behind one of them, so that the arena can be seen.
+ */
+@media (max-width: 599px), (max-width: 999px) and (max-height: 479px) {
+  .gm-fold { display: block; margin-left: auto; }
+  #hud:not([data-size=full]) #gm:has(.gm-more) { position: relative; width: auto; }
+  #hud:not([data-size=full]) #gm:has(.gm-more) .row { flex-wrap: nowrap; }
+  #gm:has(.gm-more) > .row > .label { display: none; }
+  #gm .row + .gm-more { display: none; position: absolute; z-index: 1; right: -3px; width: max-content; bottom: calc(100% + 4px); margin: 0; padding: 12px; background: var(--panel); border: 3px solid var(--ink); }
+  #gm .row + .gm-more.open { display: block; }
+  #gm:has(.gm-more) button { min-height: 40px; }
+  /* what they know by now makes way too */
+  #hud:has(.gm-more) :is(#topic .todo, #timer .dim) { display: none; }
+}
+/* upright, the hero's button and the prompt share a line; the coins are spent, and the level is by the hero's name */
+@media (max-width: 599px) {
+  #hud #hud-dock:has(.gm-more) { grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
+  #hud #hud-dock:has(.gm-more) > #hud-bl { grid-column: 1; width: auto; padding: 4px 6px; }
+  #hud #hud-dock:has(.gm-more) > #hud-bl > :is(.row, .purse) { display: none; }
+  #hud #hud-dock:has(.gm-more) > #prompt { grid-column: 2; width: 100%; padding-inline: 6px; }
+  #hud #hud-dock:has(.gm-more) > #gm { grid-column: 1 / -1; }
+  #hud-dock:has(.gm-more) .gm-more { left: -3px; width: auto; }
+  #hud:has(.gm-more) #topic .kind + span { flex: 1 1 auto; min-width: 0; }
+}
+/* a short one has no line to spare for the stage, which the topic card shows as well */
+@media (max-width: 599px) and (max-height: 699px) {
+  #hud:has(.gm-more) #hud-upper { grid-template-columns: minmax(184px, 1fr) fit-content(164px); }
+  #hud:has(.gm-more) :is(#hud-tl, #hud-tr) { padding-inline: 9px; }
+  #hud:has(.gm-more) #hud-tl .row { gap: 6px; }
+  #hud:has(.gm-more) .party-head { flex-wrap: wrap; }
+  #hud:has(.gm-more) .steps { display: none; }
+}
+@media (max-width: 359px) {
+  #gm:has(.gm-more) button { padding-inline: 7px; }
+}
 
 #join .row input { margin-top: 0; }
 #join #reroll { flex: none; padding: 10px; }

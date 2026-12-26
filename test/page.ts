@@ -39,7 +39,7 @@ export class El {
     for (let el: El | null = this; el && !stopped; el = el.parent) for (const fn of el.heard[name] ?? []) fn(e);
   }
 }
-export const page: Record<string, El> = Object.fromEntries(['topic', 'toasts', 'panel', 'prompt', 'hud', 'hud-tl', 'hud-top', 'hud-right', 'hud-dock'].map((id) => [id, new El('div')]));
+export const page: Record<string, El> = Object.fromEntries(['topic', 'toasts', 'panel', 'prompt', 'hud', 'hud-tl', 'hud-top', 'hud-right', 'hud-dock', 'hud-bl', 'gm'].map((id) => [id, new El('div')]));
 const doc = { activeElement: null as El | null, createElement: (tag: string) => new El(tag), getElementById: (id: string) => page[id] };
 /** What the tab's storage holds. */
 export const saved = new Map<string, string>();

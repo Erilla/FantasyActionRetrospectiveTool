@@ -862,7 +862,11 @@ function renderPurse(room: RoomView) {
     h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(((xp - from) / (to - from)) * 100)}%` })),
     purse,
     // Folded away behind a button where there is little room.
-    h('button', { class: 'mini pick', 'data-key': 'pick', 'aria-expanded': String(picking), onclick: () => { picking = !picking; renderPurse(G.room!); } }, picking ? 'Close' : 'Hero'),
+    h('button', { class: 'mini pick', 'data-key': 'pick', 'aria-expanded': String(picking), onclick: () => {
+      picking = !picking;
+      if (picking && managing) { managing = false; renderGm(G.room!); }
+      renderPurse(G.room!);
+    } }, picking ? 'Close' : 'Hero'),
     h('div', { class: `hero-more ${picking ? 'open' : ''}` }, me?.cultist ? h('div', { class: 'row cultist' }, picture(me.cls), h('span', {}, h('b', { class: 'pix' }, 'Cultist'), h('br'), 'The whispers don\'t let go: you can\'t change class now.'))
     : h('div', { class: 'classes' }, ...CLASSES.map((c) => {
       const pic = picture(c);
@@ -933,14 +937,17 @@ export function renderTopic(room: RoomView) {
       h('div', { class: 'row between' },
         h('span', { class: 'kind' }, `Topic ${n}/${room.topicOrder.length} · ${KIND[card.kind].one}${group.members.length ? ` ${groupLabel(group)}` : ''}`),
         h('span', {}, coins, h('span', { class: 'tag score', style: 'margin-left:6px' }, `${card.score ?? 0} pts`))),
-      h('div', { class: `text${group.title.length > 120 ? ' long' : ''}` }, group.title),
-      group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : '',
+      h('div', { class: 'words' },
+        h('div', { class: `text${group.title.length > 120 ? ' long' : ''}` }, group.title),
+        group.members.length ? h('ul', { class: 'members' }, ...memberTexts(group).map((t) => h('li', {}, t))) : ''),
       bar ? h('div', { class: 'bar hp' }, bar) : '',
       status, linked, toggle, form);
     topicDyn = { card: card.id, bar, status, linked, owner, form, toggle, accepting: isQuest && !card.accepted };
   }
   const d = topicDyn;
   const pledged = pledgedAt(room, group);
+  // Whether it only says what to do here: a Game Master on a phone does without that.
+  d.status.className = `dim ${card.kind === 'monster' && !card.slain || card.kind === 'quest' && !card.accepted ? 'todo' : ''}`;
   if (card.kind === 'monster') {
     d.bar!.style.width = `${card.maxHp ? Math.round(((card.hp ?? 0) / card.maxHp) * 100) : 0}%`;
     d.status.textContent = card.slain ? 'Slain! The party earned 20 XP each.' : group.members.length ? 'A whole pack! Talk them through and strike it down (SPACE).' : 'Talk it through and strike it down (SPACE).';
@@ -987,10 +994,13 @@ export function giveBack(quest: Pledge): string {
   return ' Your version is back in the box: pledge it as another quest if you still want it.';
 }
 
-function renderGm(room: RoomView) {
+/** Whether the Game Master's stages and timer are unfolded, where they fold away. */
+let managing = false;
+export function renderGm(room: RoomView) {
   const el = $('gm');
   const isGm = room.gm === room.you.name;
   if (!isGm) {
+    managing = false;
     el.hidden = room.gmOnline;
     el.replaceChildren(h('span', { class: 'dim' }, `${room.gm} (GM) is away.`), h('button', { onclick: () => G.send({ t: 'claimGm' }) }, 'Take the GM staff'));
     return;
@@ -1006,7 +1016,7 @@ function renderGm(room: RoomView) {
     at < PHASES.length - 1 && h('button', { class: topics && i < last ? '' : 'primary', title: `Take the whole party on to the ${PHASE[PHASES[at + 1]].name}`, onclick: steady(() => G.send({ t: 'phase', phase: PHASES[at + 1] })) }, `${PHASE[PHASES[at + 1]].name} >`),
   ];
   const stages = h('div', { class: 'row' }, label('Stage'), ...stage, readyIn(room.phase) && readyTally(room));
-  if (!topics) { el.replaceChildren(stages, timerRow(room, label('Timer'))); return; }
+  if (!topics) { managing = false; el.replaceChildren(stages, timerRow(room, label('Timer'))); return; }
   // Moving between topics and moving the whole party to another stage are kept apart.
   const foe = room.cards.find((c) => c.id === room.topicId && c.kind === 'monster' && !c.slain);
   el.replaceChildren(
@@ -1014,8 +1024,14 @@ function renderGm(room: RoomView) {
       h('button', { title: 'Back to the topic before', disabled: i <= 0, onclick: steady(() => G.send({ t: 'topic', d: -1 })) }, '< Back'),
       // Always there, so that the buttons beside it never move under the mouse.
       h('button', { title: foe ? 'Slay this monster at once, to move on' : 'There is no monster to slay', disabled: !foe, onclick: steady(() => { if (foe) G.send({ t: 'slay', id: foe.id }); }) }, 'Slay'),
-      h('button', { class: 'primary', title: 'On to the next topic', disabled: i >= last, onclick: steady(() => G.send({ t: 'topic', d: 1 })) }, 'Next >')),
-    stages, timerRow(room, label('Timer')));
+      h('button', { class: 'primary', title: 'On to the next topic', disabled: i >= last, onclick: steady(() => G.send({ t: 'topic', d: 1 })) }, 'Next >'),
+      // On a phone the rest is folded away behind this. It is green once it is the way on.
+      h('button', { class: `gm-fold ${i >= last ? 'primary' : ''}`, 'data-key': 'stage', 'aria-expanded': String(managing), title: 'Move to another stage, or set the timer', onclick: () => {
+        managing = !managing;
+        if (managing && picking) { picking = false; renderPurse(G.room!); }
+        keepingFocus(() => renderGm(G.room!));
+      } }, managing ? 'Close' : 'Stage')),
+    h('div', { class: `gm-more ${managing ? 'open' : ''}` }, stages, timerRow(room, label('Timer'))));
 }
 
 /** How many of the heroes who are here have said they are ready. */

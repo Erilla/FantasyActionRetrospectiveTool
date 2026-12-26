@@ -7,7 +7,7 @@ import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
-import { allBoxes, cardSpot, layout, lowerBoxes, rectOf, upperBoxes } from './hud';
+import { allBoxes, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
@@ -1986,6 +1986,13 @@ function placeTopicCard(topic: CardView | undefined) {
   const [card] = rectOf(topicEl), { ui } = layout();
   if (!card) return;
   cardHeight = card.bottom - card.top;
+  if (layout().size === 'phone') {
+    // The card is as wide as the screen, so its words make way for what stands in the arena and a hero in front of it.
+    const [words] = rectOf(topicEl.querySelector('.words')!);
+    const top = Math.max(0, ...upperBoxes().map((b) => b.bottom)), bottom = Math.min(innerHeight, ...lowerBoxes().map((b) => b.top));
+    const room = wordsRoom({ h: cardHeight, words: words.bottom - words.top }, { top, bottom }, (topicHeight(topic.kind) + 56) * scale + 32);
+    topicEl.style.setProperty('--words', `${Math.floor(room)}px`);
+  }
   // Placed by the camera alone, so that it can be read while the screen shakes, and a little off whatever it points at.
   const x = (BOSS.x - camX) * scale, y = (BOSS.y - topicHeight(topic.kind) - camY) * scale - 12 * ui;
   const spot = cardSpot({ w: card.right - card.left, h: cardHeight }, { x, y }, { w: innerWidth, h: innerHeight }, upperBoxes());
