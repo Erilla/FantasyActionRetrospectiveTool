@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import { page } from './page.ts';
 
-const { cardSpot, layoutFor, wordsRoom } = await import('../client/src/hud.ts');
+const { cardBeside, cardSpot, layoutFor, wordsRoom } = await import('../client/src/hud.ts');
 const { toast } = await import('../client/src/ui.ts');
 
 test('the boxes grow in steps with the window, and always keep enough room', () => {
@@ -47,6 +47,20 @@ test('the topic card goes below the boxes where there is no room between them, o
   assert.equal(cardSpot(small, { x: 200, y: 600 }, phone, boxes).above, 120, 'the same lower down, or the camera would never come to rest');
   const middle = { left: 300, top: 10, right: 740, bottom: 90 };
   assert.ok(cardSpot(card, { x: 500, y: 320 }, view, [left, middle, right]).y - 300 >= 90);
+});
+
+test('on a phone on its side the topic card stands beside the arena', () => {
+  assert.deepEqual([[780, 390], [844, 390], [600, 479], [999, 479]].map(([w, h]) => layoutFor(w, h).beside), [true, true, true, true]);
+  assert.deepEqual([[599, 390], [1000, 390], [780, 480], [390, 780], [1280, 720]].map(([w, h]) => layoutFor(w, h).beside), [false, false, false, false, false]);
+  const corners = (w: number) => [{ left: 10, top: 10, right: 218, bottom: 120 }, { left: w - 180, top: 10, right: w - 10, bottom: 62 }];
+  assert.deepEqual(cardBeside(366, 120, { w: 780 }, corners(780)), { x: 409, from: 592, top: 8 }, 'between the corners');
+  assert.deepEqual(cardBeside(340, 120, { w: 640 }, corners(640)), { x: 178, from: 348, top: 128 }, 'or below the left one');
+  const banner = { left: 228, top: 10, right: 590, bottom: 50 };
+  assert.equal(cardBeside(366, 120, { w: 780 }, [...corners(780), banner]).top, 58, 'below whatever is in the middle');
+  for (let w = 600; w < 1000; w++) {
+    const width = Math.min(430, Math.max(340, w - 414));
+    for (const need of [120, 148]) assert.ok(cardBeside(width, need, { w }, corners(w)).from + need <= w, `${w}`);
+  }
 });
 
 const shown = () => page.toasts.children.map((t) => t.textContent);
