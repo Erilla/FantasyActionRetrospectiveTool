@@ -40,7 +40,7 @@ const championIn = (room: RoomView) => { if (room !== championFor) { championFor
 const bossHalf = () => 28 + (bossSize(topicMembers) - BOSS_SIZE) * 7;
 
 interface Remote { x: number; y: number; tx: number; ty: number; dir: number; moving: boolean; swing: number }
-interface Floater { x: number; y: number; text: string; colour: string; life: number }
+interface Floater { x: number; y: number; text: string; colour: string; life: number; /** Goes behind the names. */ behind?: boolean }
 interface Particle { x: number; y: number; vx: number; vy: number; colour: string; life: number; float?: boolean }
 /** A class attack in flight from (x0, y0) to (tx, ty): at the topic in the arena, or at the training dummy. A `big` one is for the dragon. */
 interface Attack { cls: HeroClass; x0: number; y0: number; tx: number; ty: number; t: number; dur: number; dmg: number; dummy: boolean; on?: number; big?: boolean }
@@ -492,7 +492,7 @@ function hiccups(room: RoomView | null, dt: number) {
     if (!h || room!.phase === 'adventure') continue;
     // Beside the head, away from the tankard, and gone before it is as high as a name.
     const side = h.dir === 1 ? 1 : -1;
-    floaters.push({ x: h.x + side * 17, y: h.y - 14, text: 'hic!', colour: '#ffd0e0', life: 0.8 });
+    floaters.push({ x: h.x + side * 17, y: h.y - 14, text: 'hic!', colour: '#ffd0e0', life: 0.8, behind: true });
     if (!still.matches) for (let k = Math.random() < 0.5 ? 1 : 2; k > 0; k--) particles.push({ x: h.x + side * (5 + k * 2), y: h.y - 17, vx: side * (3 + k * 3), vy: -9 - k * 3, colour: '#dff4ff', life: 0.7, float: true });
     if (clock - hicHeard > HIC_REST && Math.hypot(h.x - me.x, h.y - me.y) < 130) { hicHeard = clock; sfx.hiccup(); }
   }
@@ -2029,6 +2029,8 @@ function render() {
     l.x += n.x; l.y += n.y;
   });
   if (nudges.size > names.length) for (const id of nudges.keys()) if (!names.some((l) => l.id === id)) nudges.delete(id);
+  const float = (f: Floater) => { g.globalAlpha = Math.min(1, f.life * 2); text(f.text, f.x, f.y, f.colour); g.globalAlpha = 1; };
+  for (const f of floaters) if (f.behind) float(f);
   // the plainest last, and yours on top of them all
   const plainness = (l: typeof labels[number]) => (l.id === undefined ? 1 : l.id === room?.you.id ? 2 : nudges.get(l.id)!.a);
   for (const l of labels.sort((a, b) => plainness(a) - plainness(b))) {
@@ -2053,8 +2055,7 @@ function render() {
     const half = g.measureText(line).width / 2 / scale + 4;
     if (line) text(line, Math.max(camX + half, Math.min(camX + vw - half, spirit.x)), spirit.y - 66, '#a6ec8a');
   }
-  for (const f of floaters) { g.globalAlpha = Math.min(1, f.life * 2); text(f.text, f.x, f.y, f.colour); }
-  g.globalAlpha = 1;
+  for (const f of floaters) if (!f.behind) float(f);
   if (room?.finale?.step === 'quests') drawQuests(room, room.finale);
 
   if (tip) drawTip(tip);
