@@ -45,6 +45,13 @@ export function stepDuck(d: Duck, hero: Point | null, dt: number): 'ashore' | 'h
   return news;
 }
 
+/** How far to the side a tipsy hero leans `t` seconds into their walk, in map pixels: uneven, and never more than 3. */
+export const stagger = (t: number) => Math.sin(t * 4.3) * 2 + Math.sin(t * 2.6 + 1);
+/** Seconds until a tipsy hero's next hiccup, for a `roll` from 0 up to 1. With reduced motion they are rarer. */
+export const nextHic = (roll: number, calm: boolean) => (calm ? 7 + roll * 6 : 2.5 + roll * 4.5);
+/** The least time between two hiccups that can be heard, however many heroes are tipsy. */
+export const HIC_REST = 3;
+
 const POST = { x: DUMMY.x * T + 8, y: DUMMY.y * T + 14 };
 /** Which way the scarecrow looks at you: -1 left, 0 ahead, 1 right, or null if you are not alone with it. */
 export function gaze(me: Point, others: Iterable<Point>): -1 | 0 | 1 | null {

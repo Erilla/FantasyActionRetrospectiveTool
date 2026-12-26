@@ -35,6 +35,9 @@ const CHICKEN_MS = Number(process.env.CHICKEN_MS ?? 30_000);
 const FINALE_PACE = Number(process.env.FINALE_PACE ?? 1);
 /** How long a beer stays fresh. The tests set their own. */
 const BEER_MS = Number(process.env.BEER_MS ?? BEER_TIME);
+/** How many beers a hero drains before they are tipsy (and again at each so many after that), and for how long. */
+const TIPSY_BEERS = 5;
+const TIPSY_MS = Number(process.env.TIPSY_MS ?? 30_000);
 /** The least time between two ghosts. */
 const GHOST_REST = 90_000;
 /** How long the party stands still round the fire before it sings, and how long before it can sing or dance again. */
@@ -105,6 +108,8 @@ interface RoomData {
   /** The sword in the stone, once found, and the hero who pulled it out ('' until someone has). */
   sword: { i: number; out: boolean } | null;
   crown: string;
+  /** Beers each hero has drained to the last sip, and until when they are tipsy (0 if they aren't). Clients are only told who is. */
+  tipsy: Record<string, { drained: number; until: number }>;
   /** The bar is decked out until the stage ends. */
   bunting: boolean;
   /** The Game Master's timer: when it runs out by this server's clock, and whether everyone has been told that it has. */
@@ -184,7 +189,7 @@ function newRoom(code: string): Room {
   return {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0, pastTopics: [],
-    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', bunting: false, timer: null, ready: [], finale: null, finaleSeen: false,
+    lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', tipsy: byName(), bunting: false, timer: null, ready: [], finale: null, finaleSeen: false,
     conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, topicSince: 0, duel: null, challenges: new Map(),
     duck: null, duckRested: 0, regrowAt: 0, lastGhost: 0,
     song: false, songRested: 0, file: null, conga: [], congaAt: 0, congaRested: 0, lostAt: 0,
@@ -228,6 +233,8 @@ function parseRoom(code: string, json: string): Room {
   const { sword } = room;
   room.sword = sword && choppable(sword.i) === 'rock' ? { i: sword.i, out: !!sword.out } : null;
   if (typeof room.crown !== 'string') room.crown = '';
+  // Realms saved before anyone could be tipsy have no count.
+  room.tipsy = byName(Object.fromEntries(Object.entries(room.tipsy ?? {}).filter(([, d]) => Number.isInteger(d?.drained) && Number.isFinite(d.until))));
   room.bunting = room.bunting === true;
   // Realms saved before the timer have neither. One that ran out while the realm was closed is over, but rings for nobody.
   const until = room.timer?.until;
@@ -387,7 +394,7 @@ function view(room: Room, conn: Conn): RoomView {
     phase: room.phase,
     gm: room.gm,
     gmOnline: online.some((c) => c.name === room.gm),
-    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name), crown: room.crown === c.name, chicken: !!c.chickenUntil, greyHat: c.famous === 'gandalf', ready: room.ready.includes(c.name) })),
+    players: online.map((c) => ({ id: c.id, name: c.name, cls: c.cls, xp: room.xp[c.name] ?? 0, level: levelOf(room.xp[c.name] ?? 0), beer: sipsLeft(c), cultist: room.cultists.includes(c.name), crown: room.crown === c.name, chicken: !!c.chickenUntil, tipsy: isTipsy(room, c.name), greyHat: c.famous === 'gandalf', ready: room.ready.includes(c.name) })),
     cards: room.cards.map((card) => {
       const mine = card.author === conn.name;
       return {
@@ -459,6 +466,7 @@ function forget(room: Room, name: string, heir: string) {
   room.ready = room.ready.filter((n) => n !== name);
   delete room.xp[name];
   delete room.stats[name];
+  delete room.tipsy[name];
   for (const card of room.cards) delete card.votes[name];
   for (const bonus of ['wrote', 'card', 'tribute'] as const) room.bonuses[bonus] = room.bonuses[bonus].filter((n) => n !== name);
   for (const c of room.conns.values()) c.snubs.delete(name);
@@ -728,7 +736,7 @@ function startDuel(room: Room, a: Conn, b: Conn) {
   place(b, RING_START[1]);
   a.lastDuelHit = b.lastDuelHit = 0;
   // The ring is for heroes.
-  for (const c of [a, b]) if (c.chickenUntil) unchicken(c);
+  for (const c of [a, b]) { if (c.chickenUntil) unchicken(c); sober(room, c.name); }
   fxAll(room, { k: 'duelStart', a: a.id, b: b.id, names: [a.name, b.name] });
 }
 
@@ -816,6 +824,17 @@ function duelHit(room: Room, conn: Conn) {
 function unchicken(conn: Conn) {
   conn.chickenUntil = 0;
   conn.chickenRested = Date.now() + CHICKEN_MS;
+}
+
+/** Nobody is during the finale, which is the dragon's. */
+const isTipsy = (room: Room, name: string) => !room.finale && (room.tipsy[name]?.until ?? 0) > Date.now();
+function sober(room: Room, name: string) {
+  if (room.tipsy[name]) room.tipsy[name].until = 0;
+}
+/** A hero has taken the last sip of a beer. One too many makes them tipsy, but never in a duel. */
+function drained(room: Room, conn: Conn) {
+  const d = (room.tipsy[conn.name] ??= { drained: 0, until: 0 });
+  if (++d.drained % TIPSY_BEERS === 0 && !inDuel(room, conn)) d.until = Date.now() + TIPSY_MS;
 }
 
 function duckHome(room: Room) {
@@ -1297,7 +1316,7 @@ function handle(conn: Conn, msg: ClientMsg) {
           conn.beer!.sips -= 1;
           bump(room, conn.name, 'sips');
           const left = conn.beer!.sips;
-          if (!left) conn.beer = null;
+          if (!left) { conn.beer = null; drained(room, conn); }
           // Hiccups set in towards the bottom of the tankard.
           fxAll(room, { k: 'poke', by: conn.id, what: 'sip', i: left, v: left <= 2 && Math.random() < 0.5 ? 1 : 0 });
           return sync(room);
@@ -1462,7 +1481,7 @@ setInterval(() => {
   }
 }, 3000);
 
-// The finale goes on, the timer runs out, songs and dances begin and end, chickens are heroes again, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
+// The finale goes on, the timer runs out, songs and dances begin and end, chickens are heroes again, the tipsy sober up, the duck goes home, the forest grows back, challenges run out unanswered, and a bout that runs out of time goes to whoever has more hit points left.
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
@@ -1474,6 +1493,7 @@ setInterval(() => {
     // It only says so: moving on is up to the Game Master.
     if (room.timer && !room.timer.rung && room.timer.until <= now) { room.timer.rung = true; fxAll(room, { k: 'timeUp' }); changed = true; }
     for (const c of room.conns.values()) if (c.chickenUntil && c.chickenUntil <= now) { unchicken(c); changed = true; }
+    for (const d of Object.values(room.tipsy)) if (d.until && d.until <= now) { d.until = 0; changed = true; }
     if (room.duck && room.duck.until <= now) { duckHome(room); changed = true; }
     if (room.regrowAt && room.regrowAt <= now) { regrow(room); fxAll(room, { k: 'regrow' }); changed = true; }
     for (const [from, c] of room.challenges) {
