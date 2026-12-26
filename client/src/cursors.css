@@ -9,7 +9,7 @@ html, label {
   cursor: image-set('./cursors/arrow-1x.png' 1x, './cursors/arrow-1.5x.png' 1.5x, './cursors/arrow-2x.png' 2x, './cursors/arrow-3x.png' 3x) 2 2, default;
 }
 /* Whatever takes a click. */
-button, summary, select, input[type=checkbox], #game[data-over=cheer] {
+button, summary, select, input[type=checkbox], input[type=range], .kinds label, #game[data-over=cheer] {
   cursor: url('./cursors/point-1x.png') 10 2, pointer;
   cursor: image-set('./cursors/point-1x.png' 1x, './cursors/point-1.5x.png' 1.5x, './cursors/point-2x.png' 2x, './cursors/point-3x.png' 3x) 10 2, pointer;
 }

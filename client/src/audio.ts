@@ -2,11 +2,26 @@
 
 import { local } from './store';
 
+type Channel = 'sfx' | 'music';
 let ctx: AudioContext | null = null;
+/** Whether each is on. How loud it is, is kept apart from that. */
 export const settings = {
   sfx: local.get('rq.sfx') !== '0',
   music: local.get('rq.music') === '1',
 };
+/** How loud each is, from 0 to 100: at 100 the sounds are as they were made. */
+function savedVolume(which: Channel) {
+  const v = parseInt(local.get(`rq.${which}.volume`) ?? '', 10);
+  return v >= 0 && v <= 100 ? v : 100;
+}
+export const volume = { sfx: savedVolume('sfx'), music: savedVolume('music') };
+
+/** Every sound goes out through one of these two, so what is already sounding follows the sliders as well. */
+let out: Record<Channel, GainNode> | null = null;
+function applyVolume() {
+  // Squared, as ears hear it: half way along sounds about half as loud.
+  if (out) for (const which of ['sfx', 'music'] as const) out[which].gain.value = settings[which] ? (volume[which] / 100) ** 2 : 0;
+}
 
 /** Whether another window has taken over, so that this one makes no sound at all. */
 let hushed = false;
@@ -15,12 +30,16 @@ function audio() {
   if (hushed) return null;
   if (!ctx) {
     try { ctx = new AudioContext(); } catch { return null; }
+    out = { sfx: ctx.createGain(), music: ctx.createGain() };
+    out.sfx.connect(ctx.destination);
+    out.music.connect(ctx.destination);
+    applyVolume();
   }
   if (ctx.state === 'suspended') void ctx.resume();
   return ctx;
 }
 
-function tone(freq: number, at: number, dur: number, type: OscillatorType = 'square', vol = 0.05, slideTo?: number) {
+function tone(freq: number, at: number, dur: number, type: OscillatorType = 'square', vol = 0.05, slideTo?: number, by: Channel = 'sfx') {
   const a = audio();
   if (!a) return;
   const o = a.createOscillator(), g = a.createGain();
@@ -30,7 +49,7 @@ function tone(freq: number, at: number, dur: number, type: OscillatorType = 'squ
   if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
   g.gain.setValueAtTime(vol, t0);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(a.destination);
+  o.connect(g).connect(out![by]);
   o.start(t0);
   o.stop(t0 + dur + 0.02);
 }
@@ -67,7 +86,7 @@ export function footstep() {
   f.frequency.value = 700 + Math.random() * 500;
   g.gain.setValueAtTime(vol, t0);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
-  src.connect(f).connect(g).connect(a.destination);
+  src.connect(f).connect(g).connect(out!.sfx);
   src.start(t0);
   src.stop(t0 + 0.08);
   tone(95 + Math.random() * 25, 0, 0.05, 'triangle', 0.025, 70);
@@ -90,7 +109,7 @@ function hiss(at: number, dur: number, vol: number, freq: number, type: BiquadFi
   f.frequency.value = freq;
   g.gain.setValueAtTime(vol, t0);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  src.connect(f).connect(g).connect(a.destination);
+  src.connect(f).connect(g).connect(out!.sfx);
   src.start(t0, Math.random() * 0.4);
   src.stop(t0 + dur + 0.02);
 }
@@ -174,8 +193,8 @@ let timer: number | undefined;
 function tick() {
   const { melody, bass } = TUNES[tune];
   const m = melody[step % melody.length], b = bass[step % bass.length];
-  if (m) tone(m, 0, 0.22, 'triangle', 0.03);
-  if (b) tone(b, 0, 0.5, 'triangle', 0.045);
+  if (m) tone(m, 0, 0.22, 'triangle', 0.03, undefined, 'music');
+  if (b) tone(b, 0, 0.5, 'triangle', 0.045, undefined, 'music');
   step++;
 }
 
@@ -194,12 +213,31 @@ export function applyMusic() {
 /** Silences this window at once, whatever is still sounding, or lets it be heard again as the settings say. */
 export function hush(on: boolean) {
   hushed = on;
-  if (on) { void ctx?.close(); ctx = null; }
+  if (on) { void ctx?.close(); ctx = out = null; }
   applyMusic();
 }
 
-export function toggle(which: 'sfx' | 'music') {
-  settings[which] = !settings[which];
-  local.set(`rq.${which}`, settings[which] ? '1' : '0');
+function turn(which: Channel, on: boolean) {
+  if (settings[which] === on) return;
+  settings[which] = on;
+  local.set(`rq.${which}`, on ? '1' : '0');
   if (which === 'music') applyMusic();
+}
+function setLevel(which: Channel, v: number) {
+  volume[which] = Math.max(0, Math.min(100, Math.round(v)));
+  local.set(`rq.${which}.volume`, String(volume[which]));
+}
+
+export function toggle(which: Channel) {
+  // Turned on with the slider all the way down, it would still make no sound.
+  if (!settings[which] && !volume[which]) setLevel(which, 50);
+  turn(which, !settings[which]);
+  applyVolume();
+}
+
+/** Moves a slider. All the way down is off, and moving it up from there, or while it is off, turns it on. */
+export function setVolume(which: Channel, v: number) {
+  setLevel(which, v);
+  turn(which, volume[which] > 0);
+  applyVolume();
 }
