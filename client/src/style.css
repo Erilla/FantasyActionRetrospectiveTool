@@ -115,6 +115,10 @@ button.x { padding: 4px 7px; }
 #hint .row { margin-bottom: 4px; }
 #hint button { flex: none; }
 #hud.fighting #hint, #hud:has(#panel:not([hidden]) .quick) #hint { display: none; }
+/* the finale has the screen to itself */
+#hud.finale #hint { display: none; }
+#hud.finale #banner { border-color: var(--gold); }
+#hud.finale #banner b { font-size: 13px; line-height: 1.5; }
 #challenge { border-color: var(--gold); }
 #timer { padding: 9px 12px; }
 #timer .pix { font-size: 8px; font-weight: normal; }

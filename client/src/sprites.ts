@@ -479,14 +479,15 @@ export function drawMonster(g: Ctx, id: string, x: number, y: number, size = 1.5
 
 /** Where the top of each kind of monster's head is, in its 16-unit box. */
 const CROWNS = [4.6, 6, 2.6, 3.9, 2.9, 2.4, 2.6, 2.6];
+export const headTop = (id: string) => CROWNS[monsterKind(id)];
 /** A tiny hard hat, on a monster drawn by `drawMonster` at (x, y). */
-export function drawHardHat(g: Ctx, id: string, x: number, y: number, size: number, crown = CROWNS[monsterKind(id)]) {
+export function drawHardHat(g: Ctx, id: string, x: number, y: number, size: number) {
   const img = sprite(`hardhat|${size}`, Math.round(8 * size), Math.round(3.6 * size), (c) => {
     const { R, D } = unit(c, size);
     D(4, 2.8, 3, 2.7, '#ffc62a'); R(0.3, 2.6, 7.4, 1, '#ffc62a'); R(0.3, 3.2, 7.4, 0.4, '#d08a10');
     R(3.5, 0.1, 1, 2.6, '#ffe58a'); R(1.9, 1.2, 0.5, 1.3, '#d08a10'); R(5.6, 1.2, 0.5, 1.3, '#d08a10');
   });
-  blit(g, img, x, y - Math.round((16 - crown) * size));
+  blit(g, img, x, y - Math.round((16 - headTop(id)) * size));
 }
 
 export function drawChest(g: Ctx, x: number, y: number, open: boolean, size = 1) {

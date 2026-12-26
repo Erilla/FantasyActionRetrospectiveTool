@@ -66,9 +66,8 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
      in its own way: Sword Wave (knight), Fireball (mage), Arrow Shot (ranger),
      Dagger Throw (rogue) and Holy Smite (cleric). There are eight kinds, and a
      card is always the same one, for everyone.
-   - The monster topic with the most points is the **champion**: a crowned
-     dragon that rises out of the arena floor, and leaves its crown on its grave.
-     It is fought like any other. If several have as many points, it is the one the
+   - The monster topic with the most points is the **champion**. It wears a small
+     crown, and leaves it on its grave, but is fought like any other. If several have as many points, it is the one the
      party meets first; if no monster got a point, there is none.
    - A *treasure* is celebrated: cheer with SPACE.
    - A *proposed quest* can be accepted into the quest log with an owner.
@@ -81,6 +80,14 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
      log so it can be ticked off.
    - A half-written quest waits with its topic, in that browser tab only, for
      when the party comes back to it.
+   - **The finale.** When the Game Master moves on to the Chronicle, a dragon
+     made of everything that went badly rises in the arena first, and everyone's
+     view goes there while their hero stays where they are. The quests the party has pledged
+     strike it one after another, and then every hero has one blow: SPACE, or a
+     click or tap. It falls when everyone here has struck, or after five seconds, and
+     the Chronicle opens by itself. It takes 10 to 15 seconds in all (less with
+     no quests), the Game Master can skip it at any point, and it comes once in
+     a retro. It earns nothing and counts towards no award. If no monster cards were added there is none.
 5. **Chronicle.** A summary of the retro, with each group's cards listed
    beneath it. It opens for everyone on arrival; until then only the Game
    Master can peek at it with **Chronicle**.
