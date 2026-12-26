@@ -171,6 +171,8 @@ export interface PlayerView {
   crown: boolean;
   /** Looks like a chicken for a while. Nothing else about them changes. */
   chicken: boolean;
+  /** Has had one beer too many: walks with a sway and hiccups for a while. Nothing else about them changes. */
+  tipsy: boolean;
   /** Is called Gandalf. */
   greyHat: boolean;
   /** Has said they are ready for the next stage. It is only what they said: nothing they did sets or clears it. */

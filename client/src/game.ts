@@ -9,7 +9,7 @@ import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHe
 import { drawNameTag, levelBadgeWidth } from './tags';
 import { DRAGON_SIZE, FLINCH_TIME, RISE_TIME, championOf, drawChampionGrave, drawCrown, drawDragon, drawFall, drawRise } from './champion';
 import { clear, drawQuest, flights, health, lanes } from './finale';
-import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
+import { HIC_REST, gaze, hardHat, konami, nextHic, pondDuck, stagger, stepDuck } from './secrets';
 import { allBoxes, cardBeside, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom, type Rect } from './hud';
 import { atBar } from './tavern';
 import { answer, landing, trail, type Answer } from './walk';
@@ -474,6 +474,31 @@ function feathers(room: RoomView | null) {
     if (p.chicken && Math.hypot(h.x - me.x, h.y - me.y) < 280) sfx.cluck();
   }
 }
+
+/** Who is tipsy: how far into their sway they are (it comes and goes as they walk and stop), and when they next hiccup. */
+const tipsy = new Map<number, { lean: number; hic: number }>();
+let hicHeard = -9;
+function hiccups(room: RoomView | null, dt: number) {
+  for (const id of tipsy.keys()) if (!room?.players.some((p) => p.id === id && p.tipsy)) tipsy.delete(id);
+  for (const p of room?.players ?? []) {
+    if (!p.tipsy) continue;
+    let t = tipsy.get(p.id);
+    if (!t) tipsy.set(p.id, t = { lean: 0, hic: clock + 1.2 + Math.random() * 2 });
+    const h = heroPos(p.id);
+    t.lean = Math.max(0, Math.min(1, t.lean + (h?.moving ? dt : -dt) * 4));
+    if (clock < t.hic) continue;
+    t.hic = clock + nextHic(Math.random(), still.matches);
+    // The party is talking in the Adventure: they only sway there.
+    if (!h || room!.phase === 'adventure') continue;
+    // Beside the head, away from the tankard, and gone before it is as high as a name.
+    const side = h.dir === 1 ? 1 : -1;
+    floaters.push({ x: h.x + side * 17, y: h.y - 14, text: 'hic!', colour: '#ffd0e0', life: 0.8 });
+    if (!still.matches) for (let k = Math.random() < 0.5 ? 1 : 2; k > 0; k--) particles.push({ x: h.x + side * (5 + k * 2), y: h.y - 17, vx: side * (3 + k * 3), vy: -9 - k * 3, colour: '#dff4ff', life: 0.7, float: true });
+    if (clock - hicHeard > HIC_REST && Math.hypot(h.x - me.x, h.y - me.y) < 130) { hicHeard = clock; sfx.hiccup(); }
+  }
+}
+/** How far a hero is drawn to the side of where they are. Their name, the camera and all else keep to where they are. */
+const sway = (id: number) => (still.matches ? 0 : Math.round(stagger(clock + id) * (tipsy.get(id)?.lean ?? 0)));
 
 function burst(x: number, y: number, colours: string[], n: number, power = 60) {
   for (let i = 0; i < n; i++) {
@@ -1009,6 +1034,7 @@ function revels(dt: number) {
   const room = G.room;
   setTune(room?.song ? 'fire' : 'village');
   feathers(room);
+  hiccups(room, dt);
   if (room?.song && !still.matches && clock - noteAt > 0.45) {
     noteAt = clock;
     const singers = [me, ...remotes.values()].filter((h) => atFire(h.x, h.y));
@@ -1864,8 +1890,9 @@ function render() {
       const x = pos.x + dx;
       const hop = dy + (swing > 0 && topic?.kind === 'treasure' ? Math.round(Math.sin((swing / 0.3) * Math.PI) * 5) : 0);
       const seed = hash(p.name);
-      const beer = p.beer;
+      const beer = p.beer, middle = x;
       sprites.push({ y, draw: () => {
+        const x = middle + sway(p.id);
         const [mx, my] = mugAt({ x, y: y - hop, dir });
         if (beer && dir === 3) drawMug(mx, my, beer);
         if (p.chicken) drawChicken(g, x, y - hop, dir, moving, clock + p.id, swing > 0 || arms, p.crown);

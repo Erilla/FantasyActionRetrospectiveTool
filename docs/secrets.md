@@ -21,6 +21,9 @@ Everyone in the realm sees each of these happen, except the scarecrow's.
   line breaks. Going straight somewhere never counts, however neatly: the way must be half as long again as it need be.
 - **The full round.** When everyone in the realm (at least three) holds a beer and all of them toast within five
   seconds, the barkeep joins in, and the bar is hung with bunting until the stage ends.
+- **One beer too many.** Whoever drains a fifth beer to the last sip (and a tenth, and so on) sways as they walk and hiccups
+  for thirty seconds. Beers that went flat or were cleared away don't count. It is only a look: they go exactly where
+  they are steered. A reload is no cure, but a duel is.
 - **The old code.** Press up, up, down, down, left, right, left, right, B, A and your hero is a chicken for thirty
   seconds, and can't be one again for thirty more. It is only a look. It can't be done in a duel, and a duel ends it.
 - **Famous names.** Gandalf wears a grey hat (unless he has won the crown), and Arthur brings out the sword at the first
@@ -41,6 +44,8 @@ Everyone in the realm sees each of these happen, except the scarecrow's.
 Nobody sings or dances in the Adventure, where the party is talking, and there are fifteen seconds between songs, and
 between congas. Someone who has just arrived is not counted until they take a step or order a beer, or for twenty seconds.
 A song or a conga waits six seconds for someone whose connection dropped.
+The tipsy only sway in the Adventure, without a hiccup, and do neither while the dragon is there. With reduced motion
+they don't sway, and hiccup less often.
 A dancer whose steps arrive late keeps their place in the line for a second or so.
 
 ## For whoever looks after the code
@@ -49,4 +54,5 @@ The server decides all of it but the scarecrow and the hard hat, which every pag
 `client/src/secrets.ts`, with the old code and the words that earn a hard hat. Who sings and dances is worked out in
 `server/revels.ts`, famous names in `server/heroes.ts`, the awards in `client/src/ui.ts`, and the pictures are in
 `client/src/sprites.ts`. The tests start the server with `LUCK` (a fixed roll from 0, the luckiest, up to 1), `DUCK_MS`
-(how long the duck stays ashore, and rests), `CHICKEN_MS` (the same for a chicken) and `BEER_MS` (how long a beer stays fresh); leave them unset otherwise.
+(how long the duck stays ashore, and rests), `CHICKEN_MS` (the same for a chicken), `TIPSY_MS` (how long a
+hero is tipsy) and `BEER_MS` (how long a beer stays fresh); leave them unset otherwise.
