@@ -29,6 +29,48 @@ test('the bar is shut in the gather and open from the muster', { timeout: 30_000
   await gm.sees('a full tankard', () => beerOf('Aldric') === BEER_SIPS);
 });
 
+test('a hero with a beer is quietly refused another until it is drunk', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t);
+  const gm = await found(t, server, 'ONEBEER', 'Aldric');
+  const brynn = await join(t, server, 'ONEBEER', 'Brynn');
+  await moveTo('muster', gm, brynn);
+  const beer = () => gm.view.players.find((p) => p.name === 'Brynn')?.beer;
+  const poured = () => gm.fx.filter((f) => f.k === 'poke' && f.what === 'beer').length;
+  // A hero has to pause between pokes.
+  const poke = async (what: 'beer' | 'sip') => { await new Promise((r) => setTimeout(r, 300)); brynn.send({ t: 'poke', what }); await brynn.settle(gm); };
+
+  await poke('beer');
+  await gm.sees('a full tankard', () => beer() === BEER_SIPS);
+  await poke('sip');
+  await gm.sees('a sip gone', () => beer() === BEER_SIPS - 1);
+  const xp = () => gm.view.players.find((p) => p.name === 'Brynn')?.xp;
+  const before = xp(), errors = brynn.errors.length;
+  await poke('beer');
+  // The next sip brings fresh news of the realm: had the order gone through, it would show.
+  await poke('sip');
+  await gm.sees('another sip gone', () => beer() === BEER_SIPS - 2);
+  assert.equal(poured(), 1);
+  assert.equal(gm.view.stats.Brynn.beers, 1);
+  assert.equal(xp(), before);
+  assert.equal(brynn.errors.length, errors, 'nothing is said about it');
+
+  for (let left = BEER_SIPS - 3; left >= 0; left--) { await poke('sip'); await gm.sees(`${left} sips left`, () => beer() === left); }
+  await poke('beer');
+  await gm.sees('a fresh tankard', () => beer() === BEER_SIPS);
+  assert.equal(gm.view.stats.Brynn.beers, 2);
+});
+
+test('a beer gone flat makes way for a new one', { timeout: 30_000 }, async (t) => {
+  const server = await startServer(t, undefined, { BEER_MS: '600' });
+  const gm = await found(t, server, 'FLAT', 'Aldric');
+  await moveTo('muster', gm);
+  gm.send({ t: 'poke', what: 'beer' });
+  await gm.sees('a beer', (v) => v.players[0].beer === BEER_SIPS);
+  await new Promise((r) => setTimeout(r, 700));
+  gm.send({ t: 'poke', what: 'beer' });
+  await gm.sees('a second beer', (v) => v.stats.Aldric.beers === 2 && v.players[0].beer === BEER_SIPS);
+});
+
 test('duels are shut in the gather, open from the muster, and one at a time', { timeout: 30_000 }, async (t) => {
   const server = await startServer(t);
   const gm = await found(t, server, 'RING', 'Aldric');

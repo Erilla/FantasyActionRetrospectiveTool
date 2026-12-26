@@ -31,6 +31,8 @@ const DUCK_STONES = 10;
 const DUCK_MS = Number(process.env.DUCK_MS ?? 60_000);
 /** How long a hero is a chicken, and must then wait before being one again. */
 const CHICKEN_MS = Number(process.env.CHICKEN_MS ?? 30_000);
+/** How long a beer stays fresh. The tests set their own. */
+const BEER_MS = Number(process.env.BEER_MS ?? BEER_TIME);
 /** The least time between two ghosts. */
 const GHOST_REST = 90_000;
 /** How long the party stands still round the fire before it sings, and how long before it can sing or dance again. */
@@ -1170,13 +1172,20 @@ function handle(conn: Conn, msg: ClientMsg) {
         }
         case 'beer':
           if (closedIn(room.phase)) return tell(conn, CLOSED.bar);
+          // One at a time. The page sips instead of asking, so there is nothing to say.
+          if (sipsLeft(conn)) return;
           // A fresh tankard from the bar: a few sips, and it goes flat after a minute.
-          conn.beer = { sips: BEER_SIPS, until: now + BEER_TIME };
+          conn.beer = { sips: BEER_SIPS, until: now + BEER_MS };
           bump(room, conn.name, 'beers');
           fxAll(room, { k: 'poke', by: conn.id, what: 'beer' });
           return sync(room);
         case 'sip': {
-          if (!sipsLeft(conn)) return;
+          if (!sipsLeft(conn)) {
+            // It has just gone flat, and the page doesn't know yet.
+            if (!conn.beer) return;
+            conn.beer = null;
+            return sync(room);
+          }
           conn.beer!.sips -= 1;
           bump(room, conn.name, 'sips');
           const left = conn.beer!.sips;
