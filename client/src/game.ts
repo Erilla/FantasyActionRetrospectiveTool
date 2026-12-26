@@ -7,7 +7,7 @@ import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
 import { INK, blit, disc, drawChest, drawChicken, drawGrave, drawHardHat, drawHero, drawMonster, drawPartyHat, drawScroll, ghostSprite, hash, lampSprite, scarecrowSprite, spiritSprite, swordSprite } from './sprites';
 import { gaze, hardHat, konami, pondDuck, stepDuck } from './secrets';
-import { allBoxes, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom } from './hud';
+import { allBoxes, cardSpot, layout, lowerBoxes, rectOf, upperBoxes, wordsRoom, type Rect } from './hud';
 import { answer, landing, trail, type Answer } from './walk';
 import { ARENA, FELL_HITS, MW as MAP_W, RING, RING_EXIT, TREES, atFire, choppable, felled, freeSpot, inRing } from '../../shared/map';
 import {
@@ -2000,6 +2000,15 @@ function placeTopicCard(topic: CardView | undefined) {
   cardAbove = spot.above;
   topicEl.style.left = `${Math.round(left) / ui}px`;
   topicEl.style.top = `${Math.round(top) / ui}px`;
+  const list = topicEl.querySelector<HTMLElement>('.topics');
+  if (list && !list.hidden) {
+    // The list of topics hangs below the card's first line, or stands on it where there is more room above.
+    const [line] = rectOf(topicEl.firstElementChild!), inWay = (b: Rect) => b.left < card.right && b.right > card.left;
+    const below = Math.min(innerHeight - 8, ...lowerBoxes().filter(inWay).map((b) => b.top - 8)) - line.bottom;
+    const over = line.top - Math.max(8, ...upperBoxes().filter(inWay).map((b) => b.bottom + 8));
+    list.classList.toggle('up', over > below);
+    list.style.setProperty('--room', `${Math.floor(Math.max(over, below) / ui) - 6}px`);
+  }
   topicEl.classList.toggle('adrift', Math.abs(left - x) > 4 || Math.abs(top - y) > 4);
 }
 

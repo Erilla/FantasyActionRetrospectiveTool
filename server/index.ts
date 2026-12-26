@@ -1026,6 +1026,14 @@ function handle(conn: Conn, msg: ClientMsg) {
       room.topicIndex = Math.max(0, Math.min(room.topicOrder.length - 1, room.topicIndex + (msg.d === 1 ? 1 : -1)));
       prepareTopic(room);
       break;
+    case 'goTopic': {
+      if (!isGm || room.phase !== 'adventure') return;
+      const to = room.topicOrder.indexOf(msg.id);
+      if (to < 0 || to === room.topicIndex) return;
+      room.topicIndex = to;
+      prepareTopic(room);
+      break;
+    }
     case 'slay': {
       const card = topicCard(room);
       if (!isGm || room.phase !== 'adventure' || card?.id !== msg.id || card.kind !== 'monster' || card.slain) return;

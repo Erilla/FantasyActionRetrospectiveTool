@@ -49,6 +49,11 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
    A group comes as one topic. A monster pack is a single, bigger boss with
    more HP for every monster in it. If the Game Master steps back and a living
    monster joins a slain one, the whole pack is up to be fought again.
+   - Everyone can open a list of all the topics from **Topic 3/14** on the topic
+     card. It shows them in order with their votes, which one the party is at, and
+     which are slain, cheered or accepted. The Game Master can pick any of them to
+     take the whole party straight there; Back and Next then go on from it. A
+     monster left half-fought keeps its wounds. The same button or Esc shuts it.
    - A *monster* becomes a boss. Strike it down with SPACE. Each class attacks
      in its own way: Sword Wave (knight), Fireball (mage), Arrow Shot (ranger),
      Dagger Throw (rogue) and Holy Smite (cleric).

@@ -235,7 +235,31 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #topic::after { content: ''; position: absolute; left: 50%; bottom: -13px; margin-left: -10px; border: 10px solid transparent; border-bottom: 0; border-top: 12px solid var(--ink); }
 #topic.adrift::after { display: none; }
 #topic .kind { font: 8px/1.6 var(--pixel); color: var(--dim); white-space: nowrap; }
-#topic > .row:first-child { flex-wrap: wrap; }
+#topic > .row:first-child { flex-wrap: wrap; position: relative; }
+#topic .opener { position: relative; }
+#topic .opener::before { content: ''; position: absolute; inset: -9px -6px; }
+#topic .opener::after { content: ''; display: inline-block; margin-left: 6px; vertical-align: 1px; border: 4px solid transparent; border-bottom: 0; border-top: 5px solid var(--ink); }
+#topic .opener[aria-expanded=true]::after { transform: scaleY(-1); }
+/* every topic, over the rest of the card and the arena while it is open; game.ts sets --room and `up` */
+.topics { position: absolute; z-index: 1; left: -16px; right: -16px; top: calc(100% + 6px); margin: 0; padding: 0; list-style: none; max-height: min(420px, var(--room, 300px)); overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 3px solid var(--ink); }
+.topics.up { top: auto; bottom: calc(100% + 6px); }
+.topics li + li { border-top: 1px solid #d9b877; }
+#topic .topic-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 3px 8px; align-items: center; width: 100%; padding: 6px 10px 6px 7px; font: 12px/1.4 var(--body); text-align: left; color: var(--text); background: #fff6dc; border: 0; border-left: 5px solid var(--line); box-shadow: none; }
+#topic .monster .topic-row { border-left-color: var(--bad); }
+#topic .treasure .topic-row { border-left-color: #e8a820; }
+#topic .quest .topic-row { border-left-color: #3f7fc0; }
+#topic button.topic-row:is(:hover, :focus-visible) { background: #ffe9b0; }
+#topic button.topic-row:active { transform: none; }
+#topic button.topic-row:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+#topic .topic-row.here.here { background: #ffdf8a; }
+.topic-row .no { font-size: 8px; text-align: right; }
+.topic-row .what { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+.topic-row .score { justify-self: end; }
+.topic-row .about { grid-column: 2; font-size: 11px; }
+.topic-row .about .tag { margin-left: 6px; }
+.topic-row .coins { justify-self: end; font-size: 11px; white-space: nowrap; }
+.topic-row .coins > span { margin-left: 6px; }
+.topic-row .coin { width: 11px; height: 11px; margin-left: 2px; vertical-align: -2px; border-width: 1px; }
 #topic .kind + span { flex: 1; min-width: 130px; text-align: right; }
 #topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: max(4.5em, calc(var(--h) * .24)); overflow-y: auto; }
 #topic .text.long { font-size: 13px; }
