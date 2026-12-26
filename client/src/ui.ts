@@ -937,21 +937,45 @@ function readyButton(room: RoomView) {
 
 /** A button that turns the sound effects or the music on and off, and a slider for how loud they are. */
 function soundRow(which: 'sfx' | 'music', label: string) {
-  const says = () => `${label} ${settings[which] ? 'on' : 'off'}`;
-  const button = h('button', { class: 'mini', 'data-key': which, onclick: () => { toggle(which); renderParty(G.room!); } }, says());
+  const says = () => { button.textContent = `${label} ${settings[which] ? 'on' : 'off'}`; slider.value = String(volume[which]); slider.className = settings[which] ? '' : 'off'; };
+  const button = h('button', { class: 'mini', onclick: () => { toggle(which); says(); } });
   const slider = h('input', {
-    type: 'range', min: 0, max: 100, step: 5, 'data-key': `${which} volume`, 'aria-label': `${label} volume`, title: `${label} volume`, class: settings[which] ? '' : 'off',
-    // The slider in hand must not be replaced by a new one.
-    oninput: () => { setVolume(which, Number(slider.value)); button.textContent = says(); slider.className = settings[which] ? '' : 'off'; },
+    type: 'range', min: 0, max: 100, step: 5, 'aria-label': `${label} volume`, title: `${label} volume`,
+    oninput: () => { setVolume(which, Number(slider.value)); says(); },
     // Let go of the mouse, it lets the keys go back to the game. Something to hear says how loud it is now.
     onchange: () => { if (which === 'sfx') sfx.coin(); if (!G.tabbing) slider.blur(); },
     onpointerup: () => { if (!G.tabbing) slider.blur(); },
   });
-  slider.value = String(volume[which]);
+  says();
   return h('div', { class: 'row sound' }, button, slider);
 }
 
-const renderParty = (room: RoomView) => keepingFocus(() => drawParty(room));
+const settingsOpener = () => [...$('party-top').querySelectorAll('button')].find((b) => b.dataset.key === 'settings');
+/** The settings are drawn when they open and never again, so whatever others do, a slider stays in hand and the keyboard where it is. */
+function toggleSettings() {
+  const box = $('settings');
+  if (closeSettings()) return;
+  const sound = soundRow('sfx', 'Sound');
+  box.replaceChildren(
+    h('div', { class: 'row between' }, h('h2', { id: 'settings-title' }, 'Settings'), h('button', { class: 'x', onclick: closeSettings, 'aria-label': 'Close' }, 'X')),
+    sound, soundRow('music', 'Music'));
+  box.hidden = false;
+  settingsOpener()?.setAttribute('aria-expanded', 'true');
+  // Someone using the mouse goes on walking with the keys.
+  if (G.tabbing) sound.querySelector('button')!.focus();
+}
+/** Shuts the settings; says whether they were open. */
+function closeSettings(): boolean {
+  const box = $('settings');
+  if (box.hidden) return false;
+  const back = box.contains(document.activeElement);
+  box.hidden = true;
+  settingsOpener()?.setAttribute('aria-expanded', 'false');
+  if (back) settingsOpener()?.focus();
+  return true;
+}
+
+export const renderParty = (room: RoomView) => keepingFocus(() => drawParty(room));
 function drawParty(room: RoomView) {
   const scrolled = [...document.querySelectorAll('.party')].map((el) => [el.className, el.scrollTop] as const);
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
@@ -961,13 +985,16 @@ function drawParty(room: RoomView) {
   const small = layout().size !== 'full', key = small ? 'rq.party.small' : 'rq.party';
   const folded = small ? local.get(key) !== '1' : local.get(key) === '0';
   const isGm = room.gm === room.you.name;
-  $('hud-tr').replaceChildren(
+  $('party-top').replaceChildren(
     h('div', { class: 'row between party-head' },
       h('span', { class: 'pix' }, `Party: ${room.players.length}${room.away.length ? `, ${room.away.length} away` : ''}`),
-      h('button', { class: 'mini tiny', 'aria-expanded': String(!folded), title: folded ? 'Show the party list' : 'Fold the party list away', onclick: () => { local.set(key, folded ? '1' : '0'); renderParty(G.room!); } }, folded ? 'Show' : 'Hide')),
-    readyIn(room.phase) ? readyButton(room) : '',
-    // The buttons beside a hero show while the mouse is over them, or a key has reached them.
-    h('div', { class: 'roll', hidden: small && folded }, folded ? '' : h('ul', { class: 'party' }, ...room.players.map((p) =>
+      h('div', { class: 'row' },
+        h('button', { class: 'mini tiny', 'aria-expanded': String(!folded), title: folded ? 'Show the party list' : 'Fold the party list away', onclick: () => { local.set(key, folded ? '1' : '0'); renderParty(G.room!); } }, folded ? 'Show' : 'Hide'),
+        h('button', { class: 'mini tiny', 'data-key': 'settings', 'aria-haspopup': 'dialog', 'aria-controls': 'settings', 'aria-expanded': String(!$('settings').hidden), onclick: toggleSettings }, 'Settings'))),
+    readyIn(room.phase) ? readyButton(room) : '');
+  $('party').hidden = folded;
+  // The buttons beside a hero show while the mouse is over them, or a key has reached them.
+  $('party').replaceChildren(...(folded ? [] : [h('ul', { class: 'party' }, ...room.players.map((p) =>
       h('li', { class: `${p.id === room.you.id ? 'me' : ''} ${asking === `gm ${p.id}` ? 'asking' : ''}` },
         h('span', {}, h('b', { class: `lvl t${p.level >= 10 ? 2 : p.level >= 5 ? 1 : 0}`, title: `Level ${p.level}` }, String(p.level)), p.cultist ? h('span', { class: 'whispered' }, p.name) : p.name),
         p.name === room.gm && h('b', { class: 'gm-tag', title: 'Game Master' }, 'GM'),
@@ -975,9 +1002,7 @@ function drawParty(room: RoomView) {
         classBadge(p.cultist ? 'cultist' : p.cls),
         p.id !== room.you.id && h('span', { class: 'acts' },
           isGm && askButton(`gm ${p.id}`, 'Make GM', `Hand the Game Master's staff to ${p.name}`, () => G.send({ t: 'giveGm', to: p.id })),
-          h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))),
-    ...(folded ? [] : awayList(room)),
-    soundRow('sfx', 'Sound'), soundRow('music', 'Music')));
+          h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, 'Duel'))))), ...awayList(room)]));
   for (const [was, top] of scrolled) for (const el of document.querySelectorAll('.party')) if (el.className === was) el.scrollTop = top;
 }
 
@@ -1520,7 +1545,7 @@ function makeWay(room: RoomView) {
   if ($('hud').classList.contains('finale') === on) return;
   $('hud').classList.toggle('finale', on);
   $('panel').hidden = on || !open;
-  if (on) { closeTopics(); (document.activeElement as HTMLElement | null)?.blur(); }
+  if (on) { closeTopics(); closeSettings(); (document.activeElement as HTMLElement | null)?.blur(); }
 }
 
 export function update(room: RoomView) {
@@ -1550,7 +1575,8 @@ export function init() {
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || G.stopped) return;
     if (leaving) { leaving = false; if (G.room) renderChallenge(G.room); }
-    // An open board covers the list, so it goes first.
+    // The settings lie over everything else, and an open board covers the list.
+    else if (closeSettings()) return;
     else if (open || !closeTopics()) closePanel();
   });
   addEventListener('pointerdown', applyMusic, { once: true });

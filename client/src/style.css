@@ -132,7 +132,7 @@ button.x { padding: 4px 7px; }
 #duel-far[hidden] { display: none; }
 #duel-far b.pix { font-size: 8px; font-weight: normal; white-space: nowrap; overflow-wrap: normal; }
 /* the ring is at the right of the world, where the party list would hide the hero you fight */
-#hud.fighting :is(.roll, .ready-btn, .party-head button) { display: none; }
+#hud.fighting :is(.roll, .ready-btn, .party-head button:not([data-key=settings])) { display: none; }
 #hud.fighting .party-head { margin-bottom: 0; }
 #duel-far .dim { font-size: 11px; }
 #ask { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(380px, calc(var(--w) - 24px)); z-index: 6; border-color: var(--gold); display: grid; gap: 8px; text-align: center; box-shadow: 0 0 0 100vmax rgba(20, 12, 4, 0.35), 0 8px 0 rgba(0, 0, 0, 0.3); }
@@ -143,7 +143,7 @@ button.x { padding: 4px 7px; }
 .party li { align-items: center; }
 .party li > span { white-space: nowrap; }
 .party li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.party-head { margin-bottom: 6px; font-size: 8px; line-height: 1.6; color: var(--dim); }
+.party-head { flex-wrap: wrap; gap: 6px 8px; margin-bottom: 6px; font-size: 8px; line-height: 1.6; color: var(--dim); }
 button.tiny { padding: 3px 5px; }
 .party li { position: relative; }
 .party .badge { width: 20px; height: 20px; flex: none; image-rendering: pixelated; }
@@ -157,12 +157,19 @@ button.tiny { padding: 3px 5px; }
   .party li > span:first-child { flex: 1 0 60%; }
 }
 /* a big party scrolls, clear of the Game Master's buttons */
-.party { flex: 0 1 auto; min-height: 66px; overflow-y: auto; scrollbar-width: thin; }
+.party { flex: 0 1 auto; min-height: 22px; overflow-y: auto; scrollbar-width: thin; }
+.party:has(li:nth-child(3)) { min-height: 66px; }
 .party.away { flex: none; max-height: 72px; }
-.roll > .row { flex: none; }
-.roll .row button { flex: 1; white-space: nowrap; padding-inline: 4px; }
-.roll .sound + .sound { margin-top: 8px; }
-.roll .sound button { flex: 0 0 84px; }
+.roll > :last-child { margin-bottom: 0; }
+#hud-tr:has(.roll[hidden]) #party-top > :last-child { margin-bottom: 0; }
+/* the settings hang below the top of the party box, over whatever is there, even an open board */
+#party-top, .hang { flex: none; }
+.hang { position: relative; }
+#settings { position: absolute; z-index: 2; top: 0; right: -10px; width: 246px; }
+#hud:has(#settings:not([hidden])) #hud-upper { z-index: 6; }
+#settings h2 { margin: 0; }
+#settings .sound { margin-top: 10px; }
+#settings .sound button { flex: 0 0 84px; white-space: nowrap; padding-inline: 4px; }
 /* the slider: dimmed while what it is for is off */
 input[type=range] { appearance: none; flex: 1; min-width: 0; height: 22px; margin: 0; padding: 0; background: none; border: 0; }
 input[type=range]:focus { background: none; }
@@ -356,7 +363,15 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #hud:not([data-size=full]) .hero-more { display: none; position: absolute; z-index: 1; left: -3px; bottom: calc(100% + 4px); width: 240px; padding: 4px 12px 12px; background: var(--panel); border: 3px solid var(--ink); }
 #hud:not([data-size=full]) .hero-more.open { display: block; }
 #hud:not([data-size=full]) #panel { left: 10px; right: 10px; width: min(760px, calc(var(--w) - 20px)); }
-#hud:not([data-size=full]):has(#panel:not([hidden])) :is(#hud-tl, #hud-tr, #banner:not(.trouble)) { display: none; }
+#hud:not([data-size=full]):has(#panel:not([hidden])) :is(#hud-tl, #hud-tr:not(:has(#settings:not([hidden]))), #banner:not(.trouble)) { display: none; }
+#hud:not([data-size=full]) #settings { top: 18px; right: -18px; }
+/* an open board hides the box at the left, and the party box must not slide over there */
+#hud:not([data-size=full]) #hud-right { grid-column-end: -1; }
+/* too low for them to hang clear of the Game Master's buttons: they go beside the party box */
+@media (min-width: 600px) and (max-height: 479px) {
+  #hud #hud-upper #settings { position: fixed; top: 10px; right: 282px; }
+  #hud[data-size=compact] #hud-upper #settings { right: 190px; }
+}
 [data-size=phone] #hud-dock { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 [data-size=phone] #hud-dock > * { grid-column: 1; width: 100%; max-width: none; justify-self: stretch; }
 [data-size=phone] #gm { justify-content: stretch; }
@@ -428,7 +443,6 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
   #hud:has(.gm-more) #hud-upper { grid-template-columns: minmax(184px, 1fr) fit-content(164px); }
   #hud:has(.gm-more) :is(#hud-tl, #hud-tr) { padding-inline: 9px; }
   #hud:has(.gm-more) #hud-tl .row { gap: 6px; }
-  #hud:has(.gm-more) .party-head { flex-wrap: wrap; }
   #hud:has(.gm-more) .steps { display: none; }
 }
 @media (max-width: 359px) {

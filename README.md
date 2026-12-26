@@ -112,8 +112,8 @@ Someone playing for the first time in a browser gets three short hints, one at a
 board and how to add a card. Each goes once they have done it, **Skip hints** ends them all, and the browser
 remembers. Whoever arrives after the Gather gets only those that still apply, and touch screens have their own wording.
 
-Sound effects and music each have an on/off button and a volume slider below the party list, and the browser remembers
-both. Music starts off. A slider all the way down is the same as off, and moving one turns its sound on.
+**Settings**, at the top of the party box, opens a small box with an on/off button and a volume slider for the sound
+effects and for the music, and the browser remembers both. The button, the X or Escape closes it. Music starts off. A slider all the way down is the same as off, and moving one turns its sound on.
 
 The Chronicle can be copied or downloaded as Markdown. It is written as a plain
 retrospective, without the game's wording: what went well, what went badly and

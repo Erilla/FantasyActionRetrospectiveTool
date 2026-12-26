@@ -102,7 +102,7 @@ function settle() {
     w, h,
     'gm-h': gm,
     // Boards lie under the boxes along the top, and above whatever of the bottom row they are wide enough to meet.
-    'panel-t': (full ? (w < 1240 ? Math.max(middle, top(el('hud-tl'))) : middle) : top(...el('hud-upper').querySelectorAll('.box'))) + 10,
+    'panel-t': (full ? (w < 1240 ? Math.max(middle, top(el('hud-tl'))) : middle) : top(...el('hud-upper').querySelectorAll('.box:not(#settings)'))) + 10,
     'panel-b': full ? Math.max(68, prompt + 24, w < 1420 && gm ? gm + 22 : 0) : dock + 20,
     'toast-l': full ? 256 : 10,
     'toast-r': size === 'phone' || !gm ? (full ? 256 : 10) : width('gm') + 20,
