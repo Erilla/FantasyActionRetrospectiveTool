@@ -73,7 +73,7 @@ button > .icon:first-child { margin-left: -2px; }
 button.tool { position: relative; display: inline-grid; place-items: center; flex: none; min-width: 28px; min-height: 28px; margin-block: -4px; padding: 1px; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 button.tool > .icon { margin: 0; }
 #hud :is(#hud-tl, .party-head) .row:has(> .tool) { gap: 4px; }
-#settings .sound .tool { flex: none; padding: 1px; }
+#settings .sound .tool { flex: none; padding: 1px; margin-block: 0; }
 @media (pointer: coarse) {
   button.tool { min-width: 40px; min-height: 40px; margin-block: 0; }
   #party .tool { min-width: 34px; min-height: 34px; }
