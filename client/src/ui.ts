@@ -989,7 +989,7 @@ function toggleSettings() {
   if (closeSettings()) return;
   const sound = soundRow('sfx', 'Sound');
   box.replaceChildren(
-    h('div', { class: 'row between' }, h('h2', { id: 'settings-title' }, icon('settings'), 'Settings'), h('button', { class: 'x', onclick: closeSettings, title: 'Close', 'aria-label': 'Close' }, icon('close'))),
+    h('div', { class: 'row between' }, h('h2', { id: 'settings-title' }, icon('settings', true), 'Settings'), h('button', { class: 'x', onclick: closeSettings, title: 'Close', 'aria-label': 'Close' }, icon('close'))),
     sound, soundRow('music', 'Music'));
   box.hidden = false;
   settingsOpener()?.setAttribute('aria-expanded', 'true');
