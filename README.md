@@ -106,7 +106,7 @@ party on or stops anyone doing anything:
 
 The boxes on the screen grow with the window. In a small one the party list folds away behind **Show** and the
 classes behind **Hero**, and an open board has the screen to itself. The stage's box says what to do now; **More**
-gives the rest.
+gives the rest. **Settings** is only its gear there; elsewhere an icon stands beside the words.
 
 Someone playing for the first time in a browser gets three short hints, one at a time: how to move, how to open a
 board and how to add a card. Each goes once they have done it, **Skip hints** ends them all, and the browser
@@ -239,7 +239,8 @@ answers `/healthz` and stops cleanly.
 
 - `client/`: the HTML5 game. TypeScript on a plain 2D canvas, bundled by Vite.
   All pixel art is drawn in code and all sound is synthesised with Web Audio,
-  so there are no image or audio assets.
+  so there are no image or audio assets. `client/src/icons.ts` has the icons of
+  the boxes: one for each thing, and the same one wherever that thing is named.
 - `server/index.ts`: a small Node server that serves the built client and
   relays the game over one WebSocket (`/ws`), compressed. In a fight the updates
   are joined into about ten a second; see `syncSoon` for what may wait.

@@ -967,8 +967,9 @@ function readyButton(room: RoomView) {
 }
 
 /** A button that turns the sound effects or the music on and off, and a slider for how loud they are. */
+const SOUND_PIC = { sfx: ['sound', 'soundOff'], music: ['music', 'musicOff'] } as const;
 function soundRow(which: 'sfx' | 'music', label: string) {
-  const says = () => { button.textContent = `${label} ${settings[which] ? 'on' : 'off'}`; slider.value = String(volume[which]); slider.className = settings[which] ? '' : 'off'; };
+  const says = () => { say(button, `${label} ${settings[which] ? 'on' : 'off'}`, SOUND_PIC[which][settings[which] ? 0 : 1]); slider.value = String(volume[which]); slider.className = settings[which] ? '' : 'off'; };
   const button = h('button', { class: 'mini', onclick: () => { toggle(which); says(); } });
   const slider = h('input', {
     type: 'range', min: 0, max: 100, step: 5, 'aria-label': `${label} volume`, title: `${label} volume`,
@@ -988,7 +989,7 @@ function toggleSettings() {
   if (closeSettings()) return;
   const sound = soundRow('sfx', 'Sound');
   box.replaceChildren(
-    h('div', { class: 'row between' }, h('h2', { id: 'settings-title' }, 'Settings'), h('button', { class: 'x', onclick: closeSettings, 'aria-label': 'Close' }, 'X')),
+    h('div', { class: 'row between' }, h('h2', { id: 'settings-title' }, icon('settings'), 'Settings'), h('button', { class: 'x', onclick: closeSettings, title: 'Close', 'aria-label': 'Close' }, icon('close'))),
     sound, soundRow('music', 'Music'));
   box.hidden = false;
   settingsOpener()?.setAttribute('aria-expanded', 'true');
