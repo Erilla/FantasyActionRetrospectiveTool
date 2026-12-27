@@ -34,6 +34,8 @@ export class El {
   blur() { doc.activeElement = null; }
   setSelectionRange() {}
   setPointerCapture() {}
+  /** Nor is anything painted: a picture's brush does as it is told and leaves no mark. */
+  getContext() { return brush; }
   /** Nothing is laid out here, so nothing takes up any room. */
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   /** Events bubble, as they do in a browser, until something stops them. */
@@ -43,6 +45,7 @@ export class El {
     for (let el: El | null = this; el && !stopped; el = el.parent) for (const fn of el.heard[name] ?? []) fn(e);
   }
 }
+const brush: object = new Proxy({}, { get: () => () => brush, set: () => true });
 export const page: Record<string, El> = Object.fromEntries(['topic', 'toasts', 'panel', 'prompt', 'hud', 'hud-tl', 'hud-top', 'hud-right', 'party-top', 'settings', 'party', 'hud-dock', 'hud-bl', 'gm'].map((id) => [id, new El('div')]));
 const doc = { activeElement: null as El | null, createElement: (tag: string) => new El(tag), getElementById: (id: string) => page[id], querySelectorAll: () => [] };
 /** What the tab's storage holds. */
