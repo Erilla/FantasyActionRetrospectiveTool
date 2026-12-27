@@ -385,7 +385,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 [data-size=compact] :is(.pick .badge, #gm [data-key^=stage] .icon, #gm .label .icon) { display: none; }
 [data-size=phone] #topic > .row { gap: 4px; }
 [data-size=phone] .about .icon { margin-inline: -2px 2px; }
-[data-size=phone] #topic .kind .icon { margin-inline: -7px 2px; }
+#hud:not([data-size=full]) #topic .kind .icon { display: none; }
 #hud[data-size=compact] #gm .label { min-width: 42px; }
 [data-size=compact] #gm button { padding-inline: 8px; }
 [data-size=compact] #prompt { padding-inline: 9px; }
