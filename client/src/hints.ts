@@ -32,9 +32,15 @@ const KEY = 'rq.hints';
 const load = () => { const was = (local.get(KEY) ?? '').split(' '); return new Set(HINTS.filter((x) => was.includes(x))); };
 
 const LOOK = 200;
+let restart: (() => boolean) | null = null;
+/** Brings the hints back from the first one on, whatever was done or skipped before. Says whether there is one to show now. */
+export const hintsAgain = () => !!restart?.();
 /** Shows the hints in `box`, for as long as there are any left. `walking` says whether the hero is on the move. */
 export function startHints(box: HTMLElement, walking: () => boolean) {
   let known: Set<Hint> = load(), steps = 0, shown = '';
+  // What was already so when the hints came back is not done yet: a board that is open, and the cards there are.
+  let opened: CardKind | null = null, had = 0;
+  const cards = () => G.room!.cards.filter((c) => c.mine).length;
   // The primary pointer decides: a laptop that also has a touch screen still gets the words for its mouse.
   const touch = matchMedia('(pointer: coarse)');
   const learn = (now: Set<Hint>) => {
@@ -55,12 +61,28 @@ export function startHints(box: HTMLElement, walking: () => boolean) {
         h('button', { class: 'mini tiny', type: 'button', onclick: () => { learn(new Set(HINTS)); show(); } }, all.length > 1 ? 'Skip hints' : 'Got it')),
       h('div', {}, touch.matches ? tap : mouse));
   };
-  const timer = setInterval(() => {
+  const look = () => {
     if (!G.room || G.stopped) return;
     // A nudge is not a walk yet.
     if (walking()) steps++;
-    learn(learnt(known, { walked: steps >= 3, board: boardOpen(), added: G.room.cards.some((c) => c.mine) }));
+    const board = boardOpen();
+    if (board !== opened) opened = null;
+    had = Math.min(had, cards());
+    learn(learnt(known, { walked: steps >= 3, board: opened ? null : board, added: cards() > had }));
     show();
     if (known.size === HINTS.length) clearInterval(timer);
-  }, LOOK);
+  };
+  let timer = setInterval(look, LOOK);
+  restart = () => {
+    if (!G.room) return false;
+    clearInterval(timer);
+    known = new Set();
+    local.remove(KEY);
+    steps = 0; shown = '';
+    opened = boardOpen();
+    had = cards();
+    timer = setInterval(look, LOOK);
+    show();
+    return !box.hidden;
+  };
 }
