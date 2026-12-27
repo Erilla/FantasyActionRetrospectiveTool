@@ -1466,10 +1466,11 @@ const server = http.createServer(webServer(DIST));
 /**
  * How messages are compressed (`send` says which). Each connection remembers what it was sent last: two updates of the
  * realm are nearly the same, so the next one goes as a few hundred bytes. ws keeps a connection's streams for as long as
- * it is open either way, so remembering costs no more memory: some 250 KB for each hero at most.
- * How long a compressed update is hints at how much of it repeats, and it holds the hero's own coins beside cards that
- * others wrote. To learn from that takes someone in the retro who can also watch another hero's encrypted traffic, and
- * the uncompressed lengths say as much. What must stay secret, a browser's token, is never sent by the server.
+ * it is open either way, so remembering costs no more memory: zlib takes some 240 KB for each hero.
+ * The length of a compressed update hints at how much in it repeats, and it holds a hero's own coins and which cards are
+ * theirs beside text that others chose. To learn from that takes someone in the retro who also watches that hero's
+ * encrypted traffic, and they need no such trick: they see something leave just before the card is there. What would
+ * be worth more, a browser's token, is never sent by the server.
  */
 const PACKING = { concurrencyLimit: 10, zlibDeflateOptions: { memLevel: 7 } };
 

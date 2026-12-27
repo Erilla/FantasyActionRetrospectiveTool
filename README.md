@@ -241,7 +241,8 @@ answers `/healthz` and stops cleanly.
   All pixel art is drawn in code and all sound is synthesised with Web Audio,
   so there are no image or audio assets.
 - `server/index.ts`: a small Node server that serves the built client and
-  relays the game over one WebSocket (`/ws`).
+  relays the game over one WebSocket (`/ws`), compressed. In a fight the updates
+  are joined into about ten a second; see `syncSoon` for what may wait.
 - `server/limits.ts`: how much one connection or address may do. `server/web.ts`:
   serves the built client.
 - `shared/types.ts`: the message protocol and game constants (coin limits and values).
