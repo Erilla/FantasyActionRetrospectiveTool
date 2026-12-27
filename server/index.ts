@@ -38,6 +38,10 @@ const BEER_MS = Number(process.env.BEER_MS ?? BEER_TIME);
 /** How many beers a hero drains before they are tipsy (and again at each so many after that), and for how long. */
 const TIPSY_BEERS = 5;
 const TIPSY_MS = Number(process.env.TIPSY_MS ?? 30_000);
+/** The least time between two updates for a party in full swing (see `syncSoon`). The tests set their own. */
+const SYNC_MS = Number(process.env.SYNC_MS ?? 100);
+/** Messages shorter than this are sent as they are: positions, above all, which would hardly shrink. */
+const WORTH_PACKING = 1024;
 /** The least time between two ghosts. */
 const GHOST_REST = 90_000;
 /** How long the party stands still round the fire before it sings, and how long before it can sing or dance again. */
@@ -128,6 +132,8 @@ interface Room extends RoomData {
   leftAt: number;
   /** Whether there are changes not yet on disk, and tallies not yet sent to everyone. Saving doesn't send them. */
   dirty: boolean; untold: boolean;
+  /** When everyone was last sent the realm, by a clock that is never set back, and the update that waits for its turn. */
+  toldAt: number; waiting?: NodeJS.Timeout;
   /** When the topic in front came up (0 if that was before the realm was read from disk). */
   topicSince: number;
   duel: Duel | null;
@@ -190,7 +196,7 @@ function newRoom(code: string): Room {
     code, phase: 'gather', gm: '', cards: [], actions: [], xp: byName(), bonuses: { wrote: [], card: [], tribute: [] }, heroes: [],
     topicOrder: [], topicIndex: 0, pastTopics: [],
     lamps: Array.from({ length: LAMP_COUNT }, () => false), mood: byName(), felled: {}, stats: byName(), cultists: [], sword: null, crown: '', tipsy: byName(), bunting: false, timer: null, ready: [], finale: null, finaleSeen: false,
-    conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, topicSince: 0, duel: null, challenges: new Map(),
+    conns: new Map(), leftAt: Date.now(), lastGong: 0, dirty: false, untold: false, toldAt: -Infinity, topicSince: 0, duel: null, challenges: new Map(),
     duck: null, duckRested: 0, regrowAt: 0, lastGhost: 0,
     song: false, songRested: 0, file: null, conga: [], congaAt: 0, congaRested: 0, lostAt: 0,
   };
@@ -284,7 +290,7 @@ function replaceFile(from: string, to: string) {
 function writeRoom(room: Room) {
   clearTimeout(room.saveTimer);
   room.saveTimer = undefined;
-  const { conns: _c, saveTimer: _s, lastGong: _g, leftAt: _l, dirty: _d, untold: _t, duel: _u, challenges: _h, duck: _k, duckRested: _r, regrowAt: _a, lastGhost: _o,
+  const { conns: _c, saveTimer: _s, lastGong: _g, leftAt: _l, dirty: _d, untold: _t, toldAt: _8, waiting: _9, duel: _u, challenges: _h, duck: _k, duckRested: _r, regrowAt: _a, lastGhost: _o,
     song: _1, songRested: _2, file: _3, conga: _4, congaAt: _5, congaRested: _6, lostAt: _7, ...data } = room;
   room.dirty = false;
   try {
@@ -490,12 +496,36 @@ function outgoing(room: Room, conn: Conn): RoomView['challenging'] {
 }
 
 const send = (conn: Conn, msg: ServerMsg) => {
-  if (conn.ws.readyState === conn.ws.OPEN) conn.ws.send(JSON.stringify(msg));
+  if (conn.ws.readyState !== conn.ws.OPEN) return;
+  const text = JSON.stringify(msg);
+  conn.ws.send(text, { compress: text.length >= WORTH_PACKING });
 };
-function sync(room: Room) {
+/** Sends everyone the realm as it is now, each their own view of it. Whatever waited goes along. */
+function tellAll(room: Room) {
+  clearTimeout(room.waiting);
+  room.waiting = undefined;
+  room.toldAt = performance.now();
   room.untold = false;
   for (const c of room.conns.values()) send(c, { t: 'state', s: view(room, c) });
+}
+/** Something has changed: everyone is told at once, and it is saved. */
+function sync(room: Room) {
+  tellAll(room);
   saveRoom(room);
+}
+/**
+ * The same for what a whole party does over and over at the same time: blows, cheers, sips and lamps. Each update is the
+ * whole realm for everyone, so those that come close together share one. The first after a quiet spell goes out at once,
+ * and the last is always sent.
+ * Only for a change that nothing sent before the next update relies on: its own `fx` is all that players see and hear of
+ * it until then. Everything else goes through `sync`, so that whatever a player does on purpose is never put off, and no
+ * great event (a monster slain, the end of a duel, the next step of the finale) is ahead of the realm it changed.
+ */
+function syncSoon(room: Room) {
+  saveRoom(room);
+  if (room.waiting) return;
+  const left = room.toldAt + SYNC_MS - performance.now();
+  if (left <= 0) tellAll(room); else room.waiting = setTimeout(() => tellAll(room), left);
 }
 const fxAll = (room: Room, fx: Fx) => { for (const c of room.conns.values()) send(c, { t: 'fx', fx }); };
 
@@ -1124,7 +1154,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       if (f?.step !== 'blows' || f.struck.includes(conn.name)) return;
       f.struck.push(conn.name);
       fxAll(room, { k: 'blow', by: conn.id });
-      if (allStruck(room)) nextStep(room);
+      if (!allStruck(room)) return syncSoon(room);
+      nextStep(room);
       break;
     }
     case 'timer': {
@@ -1187,9 +1218,9 @@ function handle(conn: Conn, msg: ClientMsg) {
         bump(room, conn.name, 'monsterDmg', before - card.hp);
         best(room, conn.name, 'bigHit', before - card.hp);
         fxAll(room, { k: 'hit', by: conn.id, dmg: before - card.hp });
-        if (card.hp <= 0) { bump(room, conn.name, 'kills'); slay(room, card); }
+        if (card.hp <= 0) { bump(room, conn.name, 'kills'); slay(room, card); break; }
       } else return;
-      break;
+      return syncSoon(room);
     }
     case 'addAction': {
       const text = clean(msg.text, MAX_TEXT);
@@ -1319,7 +1350,7 @@ function handle(conn: Conn, msg: ClientMsg) {
           if (!left) { conn.beer = null; drained(room, conn); }
           // Hiccups set in towards the bottom of the tankard.
           fxAll(room, { k: 'poke', by: conn.id, what: 'sip', i: left, v: left <= 2 && Math.random() < 0.5 ? 1 : 0 });
-          return sync(room);
+          return syncSoon(room);
         }
         case 'cheers': {
           if (!sipsLeft(conn) || now - conn.lastToast < 1200) return;
@@ -1371,6 +1402,7 @@ function handle(conn: Conn, msg: ClientMsg) {
         room.regrowAt = now + SPIRIT_TIME;
         fxAll(room, { k: 'spirit', i });
       }
+      if (!done) return syncSoon(room);
       break;
     }
     case 'pull': if (!pull(room, conn)) return; break;
@@ -1380,7 +1412,11 @@ function handle(conn: Conn, msg: ClientMsg) {
       break;
     case 'challenge': challenge(room, conn, Number(msg.to)); break;
     case 'answer': answer(room, conn, !!msg.yes); break;
-    case 'duelHit': if (!duelHit(room, conn)) return; break;
+    case 'duelHit':
+      if (!duelHit(room, conn)) return;
+      // Unless that was the end of it.
+      if (room.duel) return syncSoon(room);
+      break;
     case 'forfeit': {
       const d = room.duel;
       if (!d || (d.a !== conn && d.b !== conn)) return;
@@ -1394,7 +1430,8 @@ function handle(conn: Conn, msg: ClientMsg) {
       conn.lastPoke = now;
       room.lamps[i] = !room.lamps[i];
       if (room.lamps[i]) bump(room, conn.name, 'lamps');
-      if (room.lamps.every(Boolean)) fxAll(room, { k: 'aglow' });
+      if (!room.lamps.every(Boolean)) return syncSoon(room);
+      fxAll(room, { k: 'aglow' });
       break;
     }
     case 'mood': {
@@ -1426,10 +1463,22 @@ function leave(conn: Conn) {
 
 const server = http.createServer(webServer(DIST));
 
+/**
+ * How messages are compressed (`send` says which). Each connection remembers what it was sent last: two updates of the
+ * realm are nearly the same, so the next one goes as a few hundred bytes. ws keeps a connection's streams for as long as
+ * it is open either way, so remembering costs no more memory: zlib takes some 240 KB for each hero.
+ * The length of a compressed update hints at how much in it repeats, and it holds a hero's own coins and which cards are
+ * theirs beside text that others chose. To learn from that takes someone in the retro who also watches that hero's
+ * encrypted traffic, and they need no such trick: they see something leave just before the card is there. What would
+ * be worth more, a browser's token, is never sent by the server.
+ */
+const PACKING = { concurrencyLimit: 10, zlibDeflateOptions: { memLevel: 7 } };
+
 /** Every connection there is, in a realm or not. */
 const open = new Set<Conn>();
 const wss = new WebSocketServer({
-  server, path: '/ws', maxPayload: 16 * 1024,
+  // The limit is for a message as it is once unpacked, too.
+  server, path: '/ws', maxPayload: 16 * 1024, perMessageDeflate: PACKING,
   verifyClient: ({ req }, answer) => { if (addressOf(req).conns < MAX_CONNS_PER_ADDRESS) answer(true); else answer(false, 429); },
 });
 wss.on('connection', (ws, req) => {
@@ -1539,6 +1588,7 @@ function shutdown(signal: NodeJS.Signals) {
   setTimeout(() => process.exit(0), 5000).unref();
   for (const room of rooms.values()) {
     if (room.saveTimer || room.dirty) writeRoom(room);
+    if (room.waiting) tellAll(room);
     for (const c of room.conns.values()) tell(c, 'The realm is restarting. Back in a moment…');
   }
   stopping = true;
