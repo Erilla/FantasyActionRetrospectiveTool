@@ -60,6 +60,8 @@ test('each hero strikes once, only when it is time, and the dragon falls after t
   for (let i = 0; i < 5; i++) brynn.send({ t: 'strike' });
   await brynn.settle(gm);
   const id = brynn.view.you.id;
+  // Blows are heard at once, and shown with the next update, a moment later.
+  await gm.sees('the blow', (v) => !!v.finale?.struck.length);
   assert.deepEqual([blows(gm), gm.view.finale!.struck], [[id], [id]]);
 
   // Leaving and coming back does not earn another.

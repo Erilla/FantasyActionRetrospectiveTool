@@ -975,9 +975,10 @@ function closeSettings(): boolean {
   return true;
 }
 
+/** What is drawn in the party list. */
+let partyKey = '';
 export const renderParty = (room: RoomView) => keepingFocus(() => drawParty(room));
 function drawParty(room: RoomView) {
-  const scrolled = [...document.querySelectorAll('.party')].map((el) => [el.className, el.scrollTop] as const);
   // A duel button by every other hero; greyed out while the ring is busy or your own challenge waits.
   const busy = !!room.duel || !!room.challenging || closedIn(room.phase);
   const why = closedIn(room.phase) ? CLOSED.ring : room.duel ? `The ring is taken: ${room.duel.names[0]} vs ${room.duel.names[1]}` : room.challenging ? `Waiting for ${room.challenging.name} to answer` : '';
@@ -985,6 +986,18 @@ function drawParty(room: RoomView) {
   const small = layout().size !== 'full', key = small ? 'rq.party.small' : 'rq.party';
   const folded = small ? local.get(key) !== '1' : local.get(key) === '0';
   const isGm = room.gm === room.you.name;
+  // It is left alone unless something in it changed, for in a fight there is news several times a second. Whatever is
+  // read below has to be in here, and so has what its buttons do.
+  const drawn = JSON.stringify([room.phase, room.you.id, room.you.name, room.gm, busy, why, key, folded, asking, room.away, $('settings').hidden,
+    room.players.map((p) => [p.id, p.name, p.level, p.cls, p.cultist, p.ready])]);
+  if (drawn === partyKey) {
+    // A new list would have let go of a button that was clicked with the mouse (see `keepingFocus`), so this does too.
+    const had = document.activeElement as HTMLElement | null;
+    if (had && !G.tabbing && ($('party').contains(had) || $('party-top').contains(had))) had.blur();
+    return;
+  }
+  partyKey = drawn;
+  const scrolled = [...document.querySelectorAll('.party')].map((el) => [el.className, el.scrollTop] as const);
   $('party-top').replaceChildren(
     h('div', { class: 'row between party-head' },
       h('span', { class: 'pix' }, `Party: ${room.players.length}${room.away.length ? `, ${room.away.length} away` : ''}`),

@@ -26,6 +26,8 @@ async function sip(h: Hero, times: number) {
     await h.sees('a sip gone', () => beer(h) === left);
   }
 }
+/** What a sip changes may wait a moment to be shown. A mood stone never does, and brings it along before the emote. */
+const fresh = (h: Hero, ...others: Hero[]) => { h.send({ t: 'mood', v: 3 }); return h.settle(...others); };
 const drain = async (h: Hero) => { await order(h); await sip(h, 5); };
 
 describe('one beer too many', { concurrency: 4 }, () => {
@@ -61,7 +63,7 @@ test('beers that go flat or are cleared away do not count, and nor do sips from 
   for (let i = 0; i < 6; i++) { await wait(270); brynn.send({ t: 'poke', what: 'sip' }); }
   brynn.sendRaw(JSON.stringify({ t: 'tipsy' }));
   brynn.sendRaw(JSON.stringify({ t: 'poke', what: 'tipsy' }));
-  await brynn.settle(gm);
+  await fresh(brynn, gm);
   assert.equal(tipsy(gm), '');
   await order(brynn);
   await sip(brynn, 4);
@@ -69,7 +71,7 @@ test('beers that go flat or are cleared away do not count, and nor do sips from 
   await brynn.sees('it cleared away', () => beer(brynn) === 0);
   await wait(270);
   brynn.send({ t: 'poke', what: 'sip' });
-  await brynn.settle(gm);
+  await fresh(brynn, gm);
   assert.equal(tipsy(gm), '');
   await moveTo('muster', gm, brynn);
   await drain(brynn);
@@ -87,7 +89,7 @@ test('toasts neither count as a beer nor get in the way of one', { timeout: 60_0
   await wait(270);
   brynn.send({ t: 'poke', what: 'cheers' });
   await gm.until('the toast', () => gm.fx.some((f) => f.k === 'poke' && f.what === 'cheers'));
-  await brynn.settle(gm);
+  await fresh(brynn, gm);
   assert.deepEqual([beer(gm), beer(brynn), tipsy(gm)], [1, 1, '']);
   await sip(brynn, 1);
   await gm.sees('Brynn tipsy', () => tipsy(gm) === 'Brynn');
@@ -132,7 +134,7 @@ test('a duel ends it, and it does not begin in one', { timeout: 60_000 }, async 
   await brynn.sees('the duel', (v) => !!v.duel);
   assert.equal(tipsy(brynn), '');
   await sip(brynn, 5);
-  await brynn.settle(gm);
+  await fresh(brynn, gm);
   assert.equal(tipsy(gm), '');
   brynn.send({ t: 'forfeit' });
   await gm.sees('the end', (v) => !v.duel);
