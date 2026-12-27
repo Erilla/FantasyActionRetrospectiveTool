@@ -255,8 +255,8 @@ game.hooks.onNearRing = ui.setNearRing;
 ui.uiHooks.challenge = (to) => game.challenge(to);
 ui.uiHooks.photo = groupPhoto;
 $('prompt').addEventListener('click', () => game.interact());
-ui.init();
 startTips($('tip'));
+ui.init();
 arrange(() => ui.update(G.room!));
 Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, heading: game.heading, pos: game.myPos, room: () => G.room, arena: game.arenaStage, tune: tuneNow } });
 
