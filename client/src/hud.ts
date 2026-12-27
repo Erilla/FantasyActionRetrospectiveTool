@@ -1,3 +1,4 @@
+import { TEXT, onPrefs, prefs } from './prefs';
 import { G } from './state';
 
 /**
@@ -6,15 +7,29 @@ import { G } from './state';
  * the classes fold away, or `phone` where the boxes stand above each other.
  * `beside` is a phone on its side: too low for the topic card to stand over the arena, so it stands next to it.
  */
-export interface Layout { ui: number; size: 'full' | 'compact' | 'phone'; w: number; h: number; beside: boolean }
+export interface Layout {
+  ui: number; size: 'full' | 'compact' | 'phone'; w: number; h: number; beside: boolean;
+  /** Whether the player asked for bigger words than there is room for. */
+  tight: boolean;
+}
 /** At each step the boxes must still have this much room, in their own pixels. */
 const STEPS = [3, 2.5, 2, 1.5, 1.25], ROOM = { w: 1150, h: 640 };
-export function layoutFor(width: number, height: number, canScale = true): Layout {
-  const ui = canScale ? STEPS.find((s) => width / s >= ROOM.w && height / s >= ROOM.h) ?? 1 : 1;
+/**
+ * Whether the boxes have room to do their work, whichever arrangement it comes to. Bigger words leave less room, and may
+ * ask for the next arrangement, but never for less than this: then they are as big as fits.
+ */
+const fits = (w: number, h: number) => w >= 1000 ? h >= 520 : w >= 760 ? h >= 390 : w >= 640 ? h >= 480 : w >= 330 && w < 600 && h >= 560;
+/** `text` is how much bigger than usual the player wants everything. */
+export function layoutFor(width: number, height: number, canScale = true, text = 1): Layout {
+  const usual = canScale ? STEPS.find((s) => width / s >= ROOM.w && height / s >= ROOM.h) ?? 1 : 1;
+  let hundredths = canScale ? Math.round(text * 100) : 100;
+  while (hundredths > 100 && !fits(width / (usual * hundredths) * 100, height / (usual * hundredths) * 100)) hundredths--;
+  const more = hundredths / 100;
+  const ui = usual * more;
   const w = width / ui, h = height / ui;
   const size = w < 600 ? 'phone' : w < 1000 ? 'compact' : 'full';
   // the style sheet folds the Game Master's box at the same height
-  return { ui, size, w, h, beside: size === 'compact' && h < 480 };
+  return { ui, size, w, h, beside: size === 'compact' && h < 480, tight: more < text };
 }
 
 export interface Rect { left: number; top: number; right: number; bottom: number }
@@ -63,7 +78,7 @@ export function cardBeside(width: number, need: number, view: { w: number }, box
 export const wordsRoom = (card: { h: number; words: number }, between: { top: number; bottom: number }, need: number) =>
   Math.max(60, between.bottom - between.top - need - (card.h - card.words));
 
-let now: Layout = { ui: 1, size: 'full', w: 1280, h: 720, beside: false };
+let now: Layout = { ui: 1, size: 'full', w: 1280, h: 720, beside: false, tight: false };
 export const layout = () => now;
 
 const el = (id: string) => document.getElementById(id)!;
@@ -94,13 +109,16 @@ function settle() {
   const height = (id: string) => Math.max(0, ...rectOf(el(id)).map((r) => (r.bottom - r.top) / ui));
   const width = (id: string) => Math.max(0, ...rectOf(el(id)).map((r) => (r.right - r.left) / ui));
   const gm = height('gm'), prompt = height('prompt'), dock = height('hud-dock'), middle = top(...el('hud-top').children);
-  const [under] = rectOf(el('hud-bl')), [over] = rectOf(el('prompt'));
+  const [below] = rectOf(el('hud-bl')), [over] = rectOf(el('prompt'));
   // Where the row is too narrow for three, the prompt stands on top of the hero's box.
-  const stacked = !!under && !!over && over.bottom <= under.top;
+  const stacked = !!below && !!over && over.bottom <= below.top;
   const full = size === 'full';
+  const [box] = rectOf(el('settings')), [master] = rectOf(el('gm'));
   const vars: Record<string, number> = {
     w, h,
     'gm-h': gm,
+    // The settings end above the Game Master's buttons, and scroll.
+    'settings-h': box ? (master ? master.top / ui - 8 : h - 10) - box.top / ui : h,
     // Boards lie under the boxes along the top, and above whatever of the bottom row they are wide enough to meet.
     'panel-t': (full ? (w < 1240 ? Math.max(middle, top(el('hud-tl'))) : middle) : top(...el('hud-upper').querySelectorAll('.box:not(#settings)'))) + 10,
     'panel-b': full ? Math.max(68, prompt + 24, w < 1420 && gm ? gm + 22 : 0) : dock + 20,
@@ -111,19 +129,30 @@ function settle() {
   for (const [name, v] of Object.entries(vars)) el('hud').style.setProperty(`--${name}`, `${Math.round(v * 10) / 10}px`);
 }
 
-/** Keeps the arrangement right from here on; `changed` is told when it becomes another one. */
-export function arrange(changed: () => void) {
+/** The widths and heights the style sheet asks about, in the HUD's own pixels: @media knows only the window's. */
+const UNDER = [360, 600, 660, 760, 800, 1000], LOW = [480, 560, 700];
+/** Which of them the window is under, as the style sheet reads it. */
+export const under = ({ w, h }: Pick<Layout, 'w' | 'h'>) => ({ under: UNDER.filter((x) => w < x).join(' '), low: LOW.filter((x) => h < x).join(' ') });
+
+/** Keeps the arrangement right from here on; `changed` is told when it becomes another one, and `fitted` whenever it was worked out. */
+export function arrange(changed: () => void, fitted = () => {}) {
+  const root = document.documentElement;
   const fit = () => {
     const was = now.size;
-    now = layoutFor(innerWidth, innerHeight, CSS.supports('zoom', '1.25'));
-    document.documentElement.style.setProperty('--ui', String(now.ui));
+    now = layoutFor(innerWidth, innerHeight, CSS.supports('zoom', '1.25'), TEXT[prefs.text]);
+    root.style.setProperty('--ui', String(now.ui));
+    root.style.setProperty('--w', `${now.w}px`);
+    Object.assign(root.dataset, under(now));
+    root.toggleAttribute('data-calm', prefs.calm);
     el('hud').dataset.size = now.size;
     el('hud').toggleAttribute('data-beside', now.beside);
     if (was !== now.size && G.room) changed();
     settle();
+    fitted();
   };
   fit();
   addEventListener('resize', fit);
+  onPrefs(fit);
   const watch = new ResizeObserver(settle);
-  for (const box of document.querySelectorAll('#hud-upper, #hud-upper > *, #hud-dock, #hud-dock > *, #hud-top > *')) watch.observe(box);
+  for (const box of document.querySelectorAll('#hud-upper, #hud-upper > *, #settings, #hud-dock, #hud-dock > *, #hud-top > *')) watch.observe(box);
 }

@@ -5,7 +5,7 @@ import { El, focused, page, saved } from './page.ts';
 
 saved.set('rq.sfx', '0'); saved.set('rq.music', '0');
 Object.assign(globalThis, { window: globalThis, addEventListener: () => {}, innerWidth: 1280, innerHeight: 720, ResizeObserver: class { observe() {} }, CSS: { supports: () => true } });
-Object.assign(globalThis.document, { documentElement: { style: { setProperty() {} } } });
+Object.assign(globalThis.document, { documentElement: { style: { setProperty() {} }, dataset: {}, toggleAttribute() {} } });
 // Badges are pictures, which nothing here can paint.
 const painter: object = new Proxy({}, { get: () => () => painter, set: () => true });
 Object.assign(El.prototype, { getContext: () => painter, toggleAttribute() {} });

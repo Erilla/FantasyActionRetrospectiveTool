@@ -112,8 +112,16 @@ Someone playing for the first time in a browser gets three short hints, one at a
 board and how to add a card. Each goes once they have done it, **Skip hints** ends them all, and the browser
 remembers. Whoever arrives after the Gather gets only those that still apply, and touch screens have their own wording.
 
-**Settings**, at the top of the party box, opens a small box with an on/off button and a volume slider for the sound
-effects and for the music, and the browser remembers both. The button, the X or Escape closes it. Music starts off. A slider all the way down is the same as off, and moving one turns its sound on.
+**Settings**, at the top of the party box, opens a small box with choices of your own. The browser remembers them, they
+hold at once in every tab it has open, and they change nothing for anyone else. The button, the X or Escape closes it.
+
+- **Sound** and **Music**: an on/off button and a volume slider for each. Music starts off. A slider all the way down is
+  the same as off, and moving one turns its sound on.
+- **Calm mode**: no shaking, swaying or big flashes. Until you choose, it follows your system's setting for reduced motion.
+- **Text size**: Normal, Large or Extra large, for the boxes, boards, buttons and notices, and for names and signs in the
+  world. The boxes grow only as far as the window has room for them, and Settings says so when they can't grow further.
+- **Save battery**: draws at most 30 pictures a second. Everyone moves as fast as before.
+- **Show hints again**: brings the first-time hints back from the start.
 
 The Chronicle can be copied or downloaded as Markdown. It is written as a plain
 retrospective, without the game's wording: what went well, what went badly and

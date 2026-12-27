@@ -2,6 +2,7 @@ import { ATTACK_NAME, BEER_SIPS, CHALLENGE_REACH, CLOSED, PULL_TIME, SPIRIT_TIME
 import { characters } from '../../shared/text';
 import { firstToChoose, lettered, overlap, spread, type LabelBox, type Shift } from './labels';
 import { G } from './state';
+import { TEXT, due, prefs } from './prefs';
 import { groupsOf, slideTopics, toStrike, unrevealed } from './ui';
 import { cricket, footstep, setTune, sfx } from './audio';
 import { advance as advanceLight, drawLighting, night, type Light } from './lighting';
@@ -77,9 +78,8 @@ const marks: Mark[] = [];
 const smoke: Puff[] = [];
 /** Heroes about to go up in smoke, and when. One who has only just joined needs a moment to appear. */
 const turning = new Map<number, number>();
-/** Whether the player asked their system for less movement. */
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-const keys = new Set<string>();
+/** The keys that are down, and those pressed since the last step: a quick tap between two pictures counts too. */
+const keys = new Set<string>(), tapped = new Set<string>();
 let canvas: HTMLCanvasElement;
 let g: CanvasRenderingContext2D;
 let map: HTMLCanvasElement;
@@ -150,7 +150,9 @@ const IMPACT: Record<HeroClass, { colours: string[]; n: number; power: number }>
 
 const typing = () => {
   const el = document.activeElement;
-  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || !!el.closest('.quick'));
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || !!el.closest('.quick')
+    // going through the settings with the keyboard, the arrows are for them
+    || (G.tabbing && !!el.closest('#settings')));
 };
 
 /** A button reached with the Tab key is pressed with Enter or Space. One clicked with the mouse leaves both to the game. */
@@ -174,6 +176,9 @@ function showCursor() {
   if (canvas.dataset.over !== over) canvas.dataset.over = over;
 }
 
+const held = (k: string) => keys.has(k) || tapped.has(k);
+function dropKeys() { keys.clear(); tapped.clear(); }
+
 export function start(el: HTMLCanvasElement) {
   canvas = el;
   g = canvas.getContext('2d')!;
@@ -182,7 +187,7 @@ export function start(el: HTMLCanvasElement) {
   topicEl = document.getElementById('topic');
   resize();
   // Resizing wipes the picture, which nothing else would draw again while this window is stopped.
-  addEventListener('resize', () => { resize(); if (G.stopped) render(); });
+  addEventListener('resize', () => { resize(); wiped = true; if (G.stopped) render(); });
 
   addEventListener('keydown', (e) => {
     if (G.stopped) return;
@@ -191,6 +196,7 @@ export function start(el: HTMLCanvasElement) {
     const k = e.key.toLowerCase();
     if ((k === ' ' || k === 'enter') && onButton()) return;
     keys.add(k);
+    if (!e.repeat) tapped.add(k);
     if (/^(arrow.*|[wasd])$/.test(k)) G.tabbing = false;
     // The key opens a board and focuses its text box; stop it from also typing into that box.
     if (k === 'e' || k === 'enter') { e.preventDefault(); interact(e.repeat); }
@@ -201,7 +207,7 @@ export function start(el: HTMLCanvasElement) {
     if (k.startsWith('arrow')) e.preventDefault();
   });
   addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  addEventListener('blur', () => keys.clear());
+  addEventListener('blur', dropKeys);
 
   canvas.addEventListener('pointermove', (e) => { mouse = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; });
   canvas.addEventListener('pointerleave', () => { mouse = null; });
@@ -225,23 +231,38 @@ export function start(el: HTMLCanvasElement) {
   resume();
 }
 
-let last = 0, nextFrame = 0;
+let last = 0, nextFrame = 0, wiped = false;
+/**
+ * How long this step or picture takes, in sixtieths of a second. What moves a part of the way each time, or happens by
+ * chance, goes by it, so that the realm looks the same however often it is drawn.
+ */
+let beat = 1;
+/** Whether something happens now that has this chance in each sixtieth of a second. */
+const luck = (chance: number) => Math.random() < 1 - (1 - chance) ** beat;
+/** How much of the way to go now, for something that goes this much of it in each sixtieth of a second. */
+const part = (k: number) => 1 - (1 - k) ** beat;
 function frame(now: number) {
-  const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
+  nextFrame = requestAnimationFrame(frame);
+  if (!wiped && !due(now - last)) return;
+  wiped = false;
+  // A slow page loses time rather than leap ahead. Pictures that are far apart on purpose lose none.
+  const dt = Math.min(prefs.battery ? 0.1 : 0.05, Math.max(0, now - last) / 1000);
   last = now;
-  clock += dt;
-  update(dt);
+  // Steps of the usual length, so that a hero walks and everything flies just as it does when it is drawn more often.
+  const steps = Math.max(1, Math.round(dt * 60));
+  beat = (dt * 60) / steps;
+  for (let i = 0; i < steps; i++) { clock += dt / steps; update(dt / steps); }
+  beat = dt * 60;
   advanceLight(G.room?.phase, dt);
   if (night() > 0.8 && Math.random() < dt * 0.2) cricket();
   render();
   showCursor();
-  nextFrame = requestAnimationFrame(frame);
 }
 
 /** Another window has taken over: the realm stands still, and the hero lets go of every key and forgets where it was going. */
 export function halt() {
   cancelAnimationFrame(nextFrame);
-  keys.clear();
+  dropKeys();
   mouse = null;
   me.path = [];
   me.moving = false;
@@ -470,7 +491,7 @@ function feathers(room: RoomView | null) {
     if (p.chicken) chickens.add(p.id); else chickens.delete(p.id);
     const h = heroPos(p.id);
     if (!h) continue;
-    if (!still.matches) burst(h.x, h.y - 10, ['#ffffff', '#fbf6ea', '#d8cdb8'], 14, 45);
+    if (!prefs.calm) burst(h.x, h.y - 10, ['#ffffff', '#fbf6ea', '#d8cdb8'], 14, 45);
     if (p.chicken && Math.hypot(h.x - me.x, h.y - me.y) < 280) sfx.cluck();
   }
 }
@@ -487,18 +508,18 @@ function hiccups(room: RoomView | null, dt: number) {
     const h = heroPos(p.id);
     t.lean = Math.max(0, Math.min(1, t.lean + (h?.moving ? dt : -dt) * 4));
     if (clock < t.hic) continue;
-    t.hic = clock + nextHic(Math.random(), still.matches);
+    t.hic = clock + nextHic(Math.random(), prefs.calm);
     // The party is talking in the Adventure: they only sway there.
     if (!h || room!.phase === 'adventure') continue;
     // Beside the head, away from the tankard, and gone before it is as high as a name.
     const side = h.dir === 1 ? 1 : -1;
     floaters.push({ x: h.x + side * 17, y: h.y - 14, text: 'hic!', colour: '#ffd0e0', life: 0.8, behind: true });
-    if (!still.matches) for (let k = Math.random() < 0.5 ? 1 : 2; k > 0; k--) particles.push({ x: h.x + side * (5 + k * 2), y: h.y - 17, vx: side * (3 + k * 3), vy: -9 - k * 3, colour: '#dff4ff', life: 0.7, float: true });
+    if (!prefs.calm) for (let k = Math.random() < 0.5 ? 1 : 2; k > 0; k--) particles.push({ x: h.x + side * (5 + k * 2), y: h.y - 17, vx: side * (3 + k * 3), vy: -9 - k * 3, colour: '#dff4ff', life: 0.7, float: true });
     if (clock - hicHeard > HIC_REST && Math.hypot(h.x - me.x, h.y - me.y) < 130) { hicHeard = clock; sfx.hiccup(); }
   }
 }
 /** How far a hero is drawn to the side of where they are. Their name, the camera and all else keep to where they are. */
-const sway = (id: number) => (still.matches ? 0 : Math.round(stagger(clock + id) * (tipsy.get(id)?.lean ?? 0)));
+const sway = (id: number) => (prefs.calm ? 0 : Math.round(stagger(clock + id) * (tipsy.get(id)?.lean ?? 0)));
 
 function burst(x: number, y: number, colours: string[], n: number, power = 60) {
   for (let i = 0; i < n; i++) {
@@ -530,7 +551,7 @@ export function onFx(fx: Fx) {
     case 'slain':
       burst(TARGET.x, TARGET.y, ['#ffec70', '#ff8a8a', '#ffffff', '#a45ee0'], 70, 120);
       floaters.push({ x: BOSS.x, y: BOSS.y - 40, text: 'SLAIN!', colour: '#ffec70', life: 2 });
-      if (!still.matches) shake = 0.5;
+      shake = 0.5;
       sfx.slain();
       break;
     case 'cheer': {
@@ -584,7 +605,7 @@ export function onFx(fx: Fx) {
       break;
     case 'round':
       roundAt = clock;
-      if (!still.matches) {
+      if (!prefs.calm) {
         burst(KEEP.x, KEEP.y - 24, ['#ffffff', '#fff6dc', '#ffd54a'], 24, 80);
         for (const p of G.room?.players ?? []) { const h = heroPos(p.id); if (h && p.beer) burst(h.x, h.y - 16, ['#ffffff', '#ffd54a'], 5, 50); }
       }
@@ -599,7 +620,7 @@ export function onFx(fx: Fx) {
     case 'spirit': {
       const [x, y] = tileFoot(fx.i);
       spirit = { x, y, at: clock };
-      if (!still.matches) { burst(x, y - 10, ['#a6ec8a', '#62b872', '#5b7a4a'], 40, 80); shake = Math.max(shake, 0.3); }
+      if (!prefs.calm) { burst(x, y - 10, ['#a6ec8a', '#62b872', '#5b7a4a'], 40, 80); shake = Math.max(shake, 0.3); }
       sfx.spirit();
       hooks.toast('An angry spirit rises from the last stump!');
       break;
@@ -607,7 +628,7 @@ export function onFx(fx: Fx) {
     case 'regrow':
       for (const i of TREES) {
         struck.delete(i); falling.delete(i);
-        if (still.matches) continue;
+        if (prefs.calm) continue;
         growing.set(i, clock + Math.random() * 0.6);
         const [x, y] = tileFoot(i);
         if (Math.hypot(x - me.x, y - me.y) < 400) burst(x, y - 8, ['#7acb4c', '#4aa63f', '#d8f8c0'], 6, 50);
@@ -617,7 +638,7 @@ export function onFx(fx: Fx) {
       break;
     case 'sword': {
       const [x, y] = tileFoot(fx.i);
-      if (!still.matches) burst(x, y - 14, ['#ffffff', '#ffe14a', '#cfe6ff'], 24, 70);
+      if (!prefs.calm) burst(x, y - 14, ['#ffffff', '#ffe14a', '#cfe6ff'], 24, 70);
       sfx.unsheathe();
       hooks.toast('There is a sword in the stone!');
       break;
@@ -781,7 +802,7 @@ function land(a: Attack) {
     // The monster jolts and the screen holds still: with a whole party striking, it would never stop shaking.
     jolt = Math.max(jolt, a.cls === 'mage' ? 0.22 : 0.12);
     flash = 0.08;
-    if (a.big) { struckAt = clock; if (!still.matches) shake = Math.max(shake, 0.12); }
+    if (a.big) { struckAt = clock; shake = Math.max(shake, 0.12); }
   }
   sfx.hit();
 }
@@ -806,11 +827,12 @@ export const isNearRing = () => nearRing;
 function update(dt: number) {
   let dx = 0, dy = 0;
   if (!typing() && !G.room?.finale) {
-    if (keys.has('arrowleft') || keys.has('a')) dx -= 1;
-    if (keys.has('arrowright') || keys.has('d')) dx += 1;
-    if (keys.has('arrowup') || keys.has('w')) dy -= 1;
-    if (keys.has('arrowdown') || keys.has('s')) dy += 1;
+    if (held('arrowleft') || held('a')) dx -= 1;
+    if (held('arrowright') || held('d')) dx += 1;
+    if (held('arrowup') || held('w')) dy -= 1;
+    if (held('arrowdown') || held('s')) dy += 1;
   }
+  tapped.clear();
   if (dx || dy) me.path = [];
   const step = SPEED * dt;
   if (dx || dy) { const len = Math.hypot(dx, dy); dx *= step / len; dy *= step / len; }
@@ -876,7 +898,7 @@ function update(dt: number) {
   for (let i = fireworks.length - 1; i >= 0; i--) {
     const f = fireworks[i];
     if (clock < f.at) continue;
-    burst(f.x, f.y, [['#ff6b8b', '#ffd54a'], ['#6fe0ff', '#ffffff'], ['#7dff9a', '#ffe14a'], ['#c58cff', '#ff9ec0']][i % 4], 30, 110);
+    if (!prefs.calm) burst(f.x, f.y, [['#ff6b8b', '#ffd54a'], ['#6fe0ff', '#ffffff'], ['#7dff9a', '#ffe14a'], ['#c58cff', '#ff9ec0']][i % 4], 30, 110);
     fireworks.splice(i, 1);
   }
   for (const [i, until] of picked) if (clock > until) picked.delete(i);
@@ -918,10 +940,10 @@ function update(dt: number) {
 /** Keeps up with the finale: moves the camera, and sets off whatever is due. */
 function runFinale(room: RoomView | null, dt: number) {
   const f = room?.finale;
-  looking = still.matches ? (f ? 1 : 0) : Math.max(0, Math.min(1, looking + (f ? dt : -dt) / 0.6));
+  looking = prefs.calm ? (f ? 1 : 0) : Math.max(0, Math.min(1, looking + (f ? dt : -dt) / 0.6));
   if (!f) { act = null; return; }
   if (act?.step !== f.step) act = { step: f.step, began: performance.now() - (f.of - f.ms), done: new Set() };
-  const { done } = act, t = sinceAct(), calm = still.matches;
+  const { done } = act, t = sinceAct(), calm = prefs.calm;
   /** Does something once, when it is due. Whoever arrives later has missed it. */
   const cue = (what: string, at: number, fn: () => void) => {
     if (t < at || done.has(what)) return;
@@ -931,7 +953,7 @@ function runFinale(room: RoomView | null, dt: number) {
   let landed = 0;
   if (f.step === 'rise') {
     const up = t - RISE_FROM;
-    if (!calm && up > 0 && up < 0.9 && Math.random() < 0.5) particles.push({ x: BOSS.x + Math.random() * 80 - 40, y: BOSS.y + Math.random() * 10 - 5, vx: 0, vy: -30 - Math.random() * 40, colour: Math.random() < 0.5 ? '#ff9a3c' : '#ffd24a', life: 0.7, float: true });
+    if (!calm && up > 0 && up < 0.9 && luck(0.5)) particles.push({ x: BOSS.x + Math.random() * 80 - 40, y: BOSS.y + Math.random() * 10 - 5, vx: 0, vy: -30 - Math.random() * 40, colour: Math.random() < 0.5 ? '#ff9a3c' : '#ffd24a', life: 0.7, float: true });
     cue('roar', RISE_FROM + 0.95, () => {
       sfx.roar();
       if (calm) return;
@@ -965,7 +987,7 @@ function runFinale(room: RoomView | null, dt: number) {
 /** Where the camera looks to hold the dragon in the middle of what the boxes leave free. */
 function dragonView(vh: number) {
   const { top, bottom } = freeScreen(), want = (top + bottom) / 2 / scale;
-  eyeAt = eyeAt && looking > 0.05 ? ease(eyeAt, want) : want;
+  eyeAt = eyeAt && looking > 0.05 && !prefs.calm ? ease(eyeAt, want) : want;
   return DRAGON.y - eyeAt + vh / 2;
 }
 /** What the boxes leave free in the middle of the screen, from top to bottom. */
@@ -979,7 +1001,7 @@ function freeScreen() {
 
 /** The dragon at whatever it is doing, and at first the monsters it is made of. */
 function finaleSprites(sprites: Sprite[], room: RoomView, f: FinaleView) {
-  const { x, y } = BOSS, t = sinceAct(), calm = still.matches;
+  const { x, y } = BOSS, t = sinceAct(), calm = prefs.calm;
   // Everything that went badly is drawn into the circle it comes up from.
   if (f.step === 'rise' && !calm) room.cards.filter((c) => c.kind === 'monster').slice(0, 16).forEach((c, i, all) => {
     const k = Math.min(1, Math.max(0, (t - 0.1 - (i / all.length) * 0.3) / 0.8)), a = (i / all.length) * Math.PI * 2 + k * 1.5, r = 95 * (1 - k * k);
@@ -1012,7 +1034,7 @@ function drawQuests(room: RoomView, f: FinaleView) {
   all.forEach(({ from, to }, i) => { if (t >= from && t < to) shown.set(i % places.length, i); });
   for (const [at, i] of shown) {
     const quest = room.actions.find((a) => a.id === f.quests[i]);
-    if (quest) drawQuest(g, wrapped(quest.text, places[at].w - 24, few ? 2 : 1), places[at], line, t - all[i].from, all[i].to - t, [x, y], still.matches);
+    if (quest) drawQuest(g, wrapped(quest.text, places[at].w - 24, few ? 2 : 1), places[at], line, t - all[i].from, all[i].to - t, [x, y], prefs.calm);
   }
 }
 
@@ -1035,7 +1057,7 @@ function revels(dt: number) {
   setTune(room?.song ? 'fire' : 'village');
   feathers(room);
   hiccups(room, dt);
-  if (room?.song && !still.matches && clock - noteAt > 0.45) {
+  if (room?.song && !prefs.calm && clock - noteAt > 0.45) {
     noteAt = clock;
     const singers = [me, ...remotes.values()].filter((h) => atFire(h.x, h.y));
     const h = singers[Math.floor(Math.random() * singers.length)];
@@ -1050,7 +1072,7 @@ function revels(dt: number) {
 /** How a hero moves to the music, and which place they have in the conga (-1 for none). */
 function groove(id: number, x: number, y: number, moving: boolean) {
   const line = G.room?.conga.indexOf(id) ?? -1;
-  if (still.matches) return { line, dx: 0, dy: 0, arms: false };
+  if (prefs.calm) return { line, dx: 0, dy: 0, arms: false };
   if (line >= 0) { const beat = clock * 8.3 - line * 0.7; return { line, dx: 0, dy: Math.round(Math.abs(Math.sin(beat)) * 4), arms: Math.sin(beat) > 0.2 }; }
   const swaying = G.room?.song && !moving && atFire(x, y);
   return { line, dx: swaying ? Math.round(Math.sin(clock * 3) * 2) : 0, dy: 0, arms: false };
@@ -1129,7 +1151,7 @@ function duckAshore(dt: number) {
   if ((news === 'ashore' || clock - duck.quacked > 2.2 + Math.sin(clock) * 0.8) && hero) {
     duck.quacked = clock;
     if (Math.hypot(me.x - duck.x, me.y - duck.y) < 150) sfx.quack();
-    if (!still.matches) floaters.push({ x: duck.x, y: duck.y - 12, text: news === 'ashore' ? 'QUACK!!' : 'Quack!', colour: '#ffffff', life: 0.9 });
+    if (!prefs.calm) floaters.push({ x: duck.x, y: duck.y - 12, text: news === 'ashore' ? 'QUACK!!' : 'Quack!', colour: '#ffffff', life: 0.9 });
   }
   return true;
 }
@@ -1190,11 +1212,11 @@ function rustle() {
 function flame(x: number, y: number, big: boolean, boost = 0) {
   const flick = Math.floor(clock * 9 + x) % 3;
   const s = (big ? 1 : 0.6) * (1 + boost * 0.8);
-  if (boost > 0 && Math.random() < 0.4) particles.push({ x: x + Math.random() * 8 - 4, y: y - 10, vx: Math.random() * 20 - 10, vy: -30 - Math.random() * 20, colour: Math.random() < 0.5 ? '#ffe14a' : '#ff7a1a', life: 0.6, float: true });
+  if (boost > 0 && luck(0.4)) particles.push({ x: x + Math.random() * 8 - 4, y: y - 10, vx: Math.random() * 20 - 10, vy: -30 - Math.random() * 20, colour: Math.random() < 0.5 ? '#ffe14a' : '#ff7a1a', life: 0.6, float: true });
   disc(g, x, y - 4 * s - flick, 4.5 * s, 6 * s + flick, '#e8501c');
   disc(g, x, y - 3 * s, 3 * s, 4 * s + flick * 0.5, '#ffb02e');
   disc(g, x, y - 2 * s, 1.5 * s, 2 * s, '#fff2a0');
-  if (Math.random() < 0.08) particles.push({ x: x + Math.random() * 4 - 2, y: y - 8, vx: Math.random() * 6 - 3, vy: -18, colour: '#ffb02e', life: 0.7, float: true });
+  if (luck(0.08)) particles.push({ x: x + Math.random() * 4 - 2, y: y - 8, vx: Math.random() * 6 - 3, vy: -18, colour: '#ffb02e', life: 0.7, float: true });
 }
 
 const rect = (colour: string, x: number, y: number, w: number, h: number) => { g.fillStyle = colour; g.fillRect(Math.round(x), Math.round(y), w, h); };
@@ -1241,7 +1263,7 @@ function drawAttack(a: Attack) {
     case 'mage': {
       const ay = y - Math.sin(p * Math.PI) * 10;
       disc(g, x, ay, 5, 5, '#d0342c'); disc(g, x, ay, 4, 4, '#ff7a1a'); disc(g, x + ux, ay + uy, 2, 2, '#ffe14a');
-      particles.push({ x: x - ux * 4 + Math.random() * 4 - 2, y: ay - uy * 4 + Math.random() * 4 - 2, vx: -ux * 20, vy: -uy * 20 - 10, colour: Math.random() < 0.5 ? '#ff7a1a' : '#ffb02e', life: 0.3, float: true });
+      for (let n = Math.floor(beat + Math.random()); n > 0; n--) particles.push({ x: x - ux * 4 + Math.random() * 4 - 2, y: ay - uy * 4 + Math.random() * 4 - 2, vx: -ux * 20, vy: -uy * 20 - 10, colour: Math.random() < 0.5 ? '#ff7a1a' : '#ffb02e', life: 0.3, float: true });
       break;
     }
     case 'ranger': {
@@ -1266,12 +1288,15 @@ function drawAttack(a: Attack) {
       }
       break;
     case 'cleric': {
+      const orb = () => disc(g, a.x0, a.y0 - 16, 3 + p * 3, 3 + p * 3, 'rgba(255,246,192,.7)');
+      // in calm mode the light only gathers where it strikes, and no pillar flashes up
+      if (prefs.calm) { orb(); disc(g, a.tx, a.ty, 2 + p * 4, 2 + p * 4, 'rgba(255,230,128,.7)'); break; }
       const w = Math.round(4 + 10 * Math.sin(p * Math.PI));
       g.globalAlpha = 0.35; rect('#fff6c0', a.tx - w, a.ty - 150, w * 2, 176);
       g.globalAlpha = 0.75; rect('#ffe680', a.tx - w / 2, a.ty - 150, w, 176);
       g.globalAlpha = 1; rect('#ffffff', a.tx - 1, a.ty - 150, 2, 176);
-      disc(g, a.x0, a.y0 - 16, 3 + p * 3, 3 + p * 3, 'rgba(255,246,192,.7)');
-      if (Math.random() < 0.6) particles.push({ x: a.tx + Math.random() * 30 - 15, y: a.ty - Math.random() * 60, vx: 0, vy: 30, colour: '#ffd54a', life: 0.4, float: true });
+      orb();
+      if (luck(0.6)) particles.push({ x: a.tx + Math.random() * 30 - 15, y: a.ty - Math.random() * 60, vx: 0, vy: 30, colour: '#ffd54a', life: 0.4, float: true });
       break;
     }
   }
@@ -1287,10 +1312,10 @@ function drawMark(m: Mark) {
       if (m.cls === 'rogue') rect(col, m.x + k, m.y - k * 0.8 * m.flip, 2, 2);
     }
   } else if (m.cls === 'mage') {
-    const r = 6 + (0.22 - m.life) * 60;
+    const r = prefs.calm ? 6 : 6 + (0.22 - m.life) * 60;
     disc(g, m.x, m.y, r, r, 'rgba(255,122,26,.55)'); disc(g, m.x, m.y, r * 0.55, r * 0.55, 'rgba(255,225,74,.8)');
   } else if (m.cls === 'cleric') {
-    const r = 4 + (0.22 - m.life) * 70;
+    const r = prefs.calm ? 6 : 4 + (0.22 - m.life) * 70;
     rect('#fff6c0', m.x - r, m.y - 1, r * 2, 2); rect('#fff6c0', m.x - 1, m.y - r, 2, r * 2);
   } else {
     rect('#8a5a2e', m.x - 1, m.y - 6, 1, 7); rect('#d0453a', m.x - 2, m.y - 8, 3, 2);
@@ -1306,7 +1331,7 @@ function drawWalk() {
   for (const d of trail(me.path, me)) { rect(INK, d.x - 2, d.y - 2, 4, 4); rect(WALK, d.x - 1, d.y - 1, 2, 2); }
   const since = clicked?.ok && clicked.x === to.x && clicked.y === to.y ? clock - clicked.at : 9;
   // the corners close in on the spot, then breathe
-  const out = still.matches ? 0 : since < 0.2 ? Math.ceil((1 - since / 0.2) * 5) : Math.floor(clock * 2.5) % 2;
+  const out = prefs.calm ? 0 : since < 0.2 ? Math.ceil((1 - since / 0.2) * 5) : Math.floor(clock * 2.5) % 2;
   const x = Math.round(to.x), y = Math.round(to.y), w = 7 + out, h = 4 + out;
   const shape = (colour: string, grow: number) => {
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
@@ -1319,7 +1344,7 @@ function drawWalk() {
   };
   shape(INK, 1);
   shape(WALK, 0);
-  if (since < 0.4 && !still.matches) {
+  if (since < 0.4 && !prefs.calm) {
     const r = 5 + since * 35;
     g.globalAlpha = 1 - since / 0.4;
     for (let k = 0; k < 16; k++) rect('#ffffff', x + Math.cos((k * Math.PI) / 8) * r, y + Math.sin((k * Math.PI) / 8) * r * 0.55, 1, 1);
@@ -1332,7 +1357,7 @@ function drawRefusal() {
   if (!clicked || clicked.ok) return;
   const since = clock - clicked.at;
   if (since > 0.6) return;
-  const x = Math.round(clicked.x) + (still.matches || since > 0.24 ? 0 : [1, -1][Math.floor(since * 16) % 2]), y = Math.round(clicked.y);
+  const x = Math.round(clicked.x) + (prefs.calm || since > 0.24 ? 0 : [1, -1][Math.floor(since * 16) % 2]), y = Math.round(clicked.y);
   g.globalAlpha = Math.min(1, (0.6 - since) * 5);
   for (const [colour, grow] of [[INK, 1], ['#ff6a5a', 0]] as const) {
     for (let k = -3; k <= 3; k++) for (const s of [-1, 1]) rect(colour, x + k - grow, y + k * s - grow, 2 + grow * 2, 1 + grow * 2);
@@ -1347,7 +1372,7 @@ let signBoxes: LabelBox[] = [];
 function drawSign(sign: { x: number; y: number; title: string; sub: string }) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   const s = scale;
-  const tf = 4 * s, sf = Math.max(11, 3 * s + 3);
+  const big = TEXT[prefs.text], tf = Math.round(4 * s * big), sf = Math.round(Math.max(11, 3 * s + 3) * big);
   const titleFont = `${tf}px "Press Start 2P", monospace`, subFont = `bold ${sf}px ui-monospace, Menlo, Consolas, monospace`;
   g.font = titleFont;
   const tw = g.measureText(sign.title).width;
@@ -1479,7 +1504,7 @@ function worker(x: number, y: number, pose: 'hammer' | 'carry' | 'paint', t: num
     if (up) { rect(INK, X(4, 2), y - 17, 2, 8); rect('#8a5a2e', X(4), y - 16, 1, 6); rect('#8d8794', X(3, 3), y - 18, 3, 2); }
     else {
       rect(INK, X(4, 6), y - 10, 6, 3); rect('#8a5a2e', X(4, 5), y - 9, 5, 1); rect('#8d8794', X(8, 2), y - 10, 2, 3);
-      if (Math.random() < 0.06) particles.push({ x: X(9), y: y - 2, vx: Math.random() * 16 - 8, vy: -10, colour: '#d8c8a0', life: 0.5, float: true });
+      if (luck(0.06)) particles.push({ x: X(9), y: y - 2, vx: Math.random() * 16 - 8, vy: -10, colour: '#d8c8a0', life: 0.5, float: true });
     }
   } else if (pose === 'carry') {
     rect(INK, x - 9, y - 20, 19, 4); rect('#c9965a', x - 8, y - 19, 17, 2);
@@ -1596,7 +1621,7 @@ function arenaSprites(sprites: Sprite[], stage: number) {
 /** A little plank lettered in red, standing with the middle of its bottom edge at (x, y): lettered in screen pixels so it stays sharp. */
 function drawPlaque(x: number, y: number, text: string) {
   g.setTransform(1, 0, 0, 1, 0, 0);
-  const s = scale, fs = 3 * s;
+  const s = scale, fs = Math.round(3 * s * TEXT[prefs.text]);
   g.font = `${fs}px "Press Start 2P", monospace`;
   const w = Math.ceil(g.measureText(text).width) + 6 * s, h = fs + 5 * s;
   const bx = Math.round(x * s + ox), by = Math.round(y * s + oy);
@@ -1648,14 +1673,18 @@ function drawBeyond(top: number) {
 const nudges = new Map<number, { x: number; y: number; to: Shift; a: number }>();
 /** How far the camera is past the top edge of the world, and how far it is lifted for the topic card, or moved sideways. */
 let past = 0, lift = 0, pan = 0;
-const ease = (from: number, to: number) => (Math.abs(to - from) < 0.2 ? to : from + (to - from) * 0.15);
+const ease = (from: number, to: number) => (Math.abs(to - from) < 0.2 ? to : from + (to - from) * part(0.15));
 
 /** A name with its level, ready to be drawn faded: letters and outline fade as one. */
 const tags = lettered<HTMLCanvasElement>(document.fonts);
+/** How big words in the world are, in screen pixels to one of the world's: they grow with the text, and the world does not. */
+const wordScale = () => scale * TEXT[prefs.text];
 function nameTag(name: string, level: number, colour: string) {
-  const font = `${scale * 4}px "Press Start 2P", monospace`;
+  const scale = wordScale(), font = `${scale * 4}px "Press Start 2P", monospace`;
   return tags(`${scale}|${level}|${colour}|${name}`, font, name, () => drawNameTag(font, name, level, colour, scale));
 }
+/** The little bob, `rate` times a second, of whatever only stands there. */
+const nod = (rate: number, seed = 0) => (prefs.calm ? 0 : Math.floor(clock * rate + seed) % 2);
 function render() {
   const room = G.room;
   const vw = canvas.width / scale, vh = canvas.height / scale;
@@ -1699,7 +1728,8 @@ function render() {
   }
   lift = ease(lift, raise);
   camY += lift;
-  const sx = shake > 0 ? (Math.random() - 0.5) * 4 : 0, sy = shake > 0 ? (Math.random() - 0.5) * 4 : 0;
+  // Whatever sets it off, the screen does not shake in calm mode.
+  const shaking = shake > 0 && !prefs.calm, sx = shaking ? (Math.random() - 0.5) * 4 : 0, sy = shaking ? (Math.random() - 0.5) * 4 : 0;
   ox = Math.round((-camX + sx) * scale);
   oy = Math.round((-camY + sy) * scale);
 
@@ -1720,7 +1750,7 @@ function render() {
     const phase = Math.floor(clock * 2 + tx * 3 + ty * 5) % 5;
     if (phase < 4) g.fillRect(tx * T + 2 + phase * 3, ty * T + 5 + ((tx + ty) % 3) * 3, 3, 1);
   }
-  if (Math.random() < 0.05) particles.push({ x: CHIMNEY.x + Math.random() * 6, y: CHIMNEY.y, vx: 3 + Math.random() * 4, vy: -12, colour: Math.random() < 0.5 ? '#f0ece4' : '#d6d0c8', life: 1.6, float: true });
+  if (luck(0.05)) particles.push({ x: CHIMNEY.x + Math.random() * 6, y: CHIMNEY.y, vx: 3 + Math.random() * 4, vy: -12, colour: Math.random() < 0.5 ? '#f0ece4' : '#d6d0c8', life: 1.6, float: true });
 
   drawWalk();
 
@@ -1743,9 +1773,9 @@ function render() {
   const sword = room?.sword;
   if (sword) {
     const [x, y] = tileFoot(sword.i);
-    const since = clock - pullAt, off = !sword.out && since < 0.5 && !still.matches ? Math.round(Math.sin(since * 40)) : 0;
+    const since = clock - pullAt, off = !sword.out && since < 0.5 && !prefs.calm ? Math.round(Math.sin(since * 40)) : 0;
     sprites.push({ y, draw: () => blit(g, swordSprite(sword.out), x + off, y) });
-    if (!sword.out && !still.matches && Math.random() < 0.012) particles.push({ x: x + Math.random() * 8 - 4, y: y - 20, vx: 0, vy: -10, colour: '#ffffff', life: 0.5, float: true });
+    if (!sword.out && !prefs.calm && luck(0.012)) particles.push({ x: x + Math.random() * 8 - 4, y: y - 20, vx: 0, vy: -10, colour: '#ffffff', life: 0.5, float: true });
   }
   for (const p of props) {
     if (p.x < camX - 24 || p.x > camX + vw + 24 || p.y < camY - 4 || p.y > camY + vh + 52) continue;
@@ -1776,7 +1806,7 @@ function render() {
     // things that were brushed, struck or rung wobble for a moment
     const since = clock - (p.sway === 'gong' ? gongAt : p.sway === 'dummy' ? dummyAt : p.sway === 'barkeep' ? barkeepAt : swayAt.get(p) ?? -9);
     const amp = p.sway === 'gong' ? 1.6 : p.sway === 'dummy' ? 2 : p.sway === 'barkeep' ? 1 : 1.4;
-    const off = since < 1 ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
+    const off = since < 1 && !prefs.calm ? Math.round(Math.sin(since * 28) * amp * (1 - since)) : 0;
     // the scarecrow keeps an eye on you, but only when nobody else could see it
     const look = p.sway === 'dummy' ? gaze(me, remotes.values()) : null;
     const img = look === null ? p.img : scarecrowSprite(look, clock % 3.4 < 0.16);
@@ -1784,7 +1814,7 @@ function render() {
   }
   if (room?.bunting) sprites.push({ y: TAVERN.y0 * T - 0.5, draw: () => { bunting(KEEP.x - 62, TAVERN.y0 * T - 36, KEEP.x, TAVERN.y0 * T - 36, 5); bunting(KEEP.x, TAVERN.y0 * T - 36, KEEP.x + 62, TAVERN.y0 * T - 36, 5); } });
   // the barkeep lifts one of their own
-  if (clock - roundAt < 6) sprites.push({ y: KEEP.y + 0.1, draw: () => drawMug(KEEP.x + 9, KEEP.y - 14 - (still.matches ? 0 : Math.round(Math.abs(Math.sin((clock - roundAt) * 4)) * 4)), BEER_SIPS) });
+  if (clock - roundAt < 6) sprites.push({ y: KEEP.y + 0.1, draw: () => drawMug(KEEP.x + 9, KEEP.y - 14 - (prefs.calm ? 0 : Math.round(Math.abs(Math.sin((clock - roundAt) * 4)) * 4)), BEER_SIPS) });
   // the arena's own sign makes way for the dragon and its health
   for (const sign of SIGNS) if (!room?.finale || sign.title !== ARENA_SIGN) sprites.push({ y: sign.y, draw: () => drawSign(stage < 3 && sign.title === ARENA_SIGN ? { ...sign, sub: 'Under construction' } : sign) });
   if (closed) closedSprites(sprites);
@@ -1826,14 +1856,14 @@ function render() {
         const mx = x + (k ? 5 : -5), my = y - 3;
         if (card.kind === 'treasure') sprites.push({ y: my, draw: veiled(veil, 'chest|0.75', mx, my, (x, y) => drawChest(g, x, y, true, 0.75)) });
         else if (card.slain) sprites.push({ y: my, draw: veiled(veil, 'grave|0.75', mx, my, (x, y) => drawGrave(g, x, y, 0.75)) });
-        else sprites.push({ y: my, draw: veiled(veil, `monster|1|${m.id}`, mx, my - (Math.floor(clock * 3 + i + k + 1) % 2), (x, y) => drawMonster(g, m.id, x, y, 1)) });
+        else sprites.push({ y: my, draw: veiled(veil, `monster|1|${m.id}`, mx, my - nod(3, i + k + 1), (x, y) => drawMonster(g, m.id, x, y, 1)) });
       });
       if (card.kind === 'treasure') {
         sprites.push({ y, draw: veiled(veil, 'chest', x, y, (x, y) => drawChest(g, x, y, true), x + 7, y - 14) });
       } else if (card.slain) {
         sprites.push({ y, draw: veiled(veil, 'grave', x, y, (x, y) => (card.id === championIn(room) ? drawChampionGrave(g, x, y, 1) : drawGrave(g, x, y))) });
       } else {
-        const bob = Math.floor(clock * 3 + i) % 2;
+        const bob = nod(3, i);
         sprites.push({ y, draw: veiled(veil, `monster|${card.id}`, x, y - bob, (x, y) => {
           drawMonster(g, card.id, x, y, 1.5);
           if (card.id === championIn(room)) drawCrown(g, card.id, x, y, 1.5);
@@ -1856,7 +1886,7 @@ function render() {
 
     if (topic) {
       const card = topic;
-      const bob = Math.floor(clock * 2.5) % 2;
+      const bob = nod(2.5);
       sprites.push({
         y: BOSS.y,
         draw: () => {
@@ -1864,15 +1894,15 @@ function render() {
             const crowned = card.id === championIn(room);
             if (card.slain) (crowned ? drawChampionGrave : drawGrave)(g, BOSS.x, BOSS.y, 3);
             else {
-              const x = BOSS.x + (jolt > 0 ? Math.round((Math.random() - 0.5) * 4) : 0), y = BOSS.y - bob * 2, size = bossSize(topicMembers);
-              drawMonster(g, card.id, x, y, size, flash > 0 ? 'flash' : 'normal');
+              const x = BOSS.x + (jolt > 0 && !prefs.calm ? Math.round((Math.random() - 0.5) * 4) : 0), y = BOSS.y - bob * 2, size = bossSize(topicMembers);
+              drawMonster(g, card.id, x, y, size, flash > 0 && !prefs.calm ? 'flash' : 'normal');
               if (hatOn(room)) drawHardHat(g, card.id, x, y, size);
               // on top of the hard hat, if it wears both
               if (crowned) drawCrown(g, card.id, x, y, size, hatOn(room) ? 2.6 : 0);
             }
           } else if (card.kind === 'treasure') {
             drawChest(g, BOSS.x, BOSS.y, true, 3);
-            if (Math.random() < 0.15) particles.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 26, vx: 0, vy: -40, colour: '#fff2a0', life: 0.6, float: true });
+            if (luck(0.15)) particles.push({ x: BOSS.x + (Math.random() * 30 - 15), y: BOSS.y - 26, vx: 0, vy: -40, colour: '#fff2a0', life: 0.6, float: true });
           } else {
             drawScroll(g, BOSS.x, BOSS.y - bob, 3);
           }
@@ -1902,11 +1932,11 @@ function render() {
       } });
       if (room.duel && (room.duel.a === p.id || room.duel.b === p.id)) {
         const hp = room.duel.hp[room.duel.a === p.id ? 0 : 1];
-        bars.push({ x, y: y - 40, hp, mine: p.id === room.you.id });
+        bars.push({ x, y: y - 30 - 10 * TEXT[prefs.text], hp, mine: p.id === room.you.id });
       }
       labels.push({ x, y: y - 31, text: p.name, level: p.level, colour: p.id === room.you.id ? '#ffec70' : p.name === room.gm ? '#9ad8ff' : '#ffffff', cultist: p.cultist, id: p.id });
       const em = emotes.get(p.id);
-      if (em) labels.push({ x, y: y - 41, text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
+      if (em) labels.push({ x, y: y - 31 - 10 * TEXT[prefs.text], text: EMOTES[em.e] ?? '❓', colour: '#ffffff' });
     }
   }
 
@@ -1919,7 +1949,8 @@ function render() {
     rect(b.colour, bx - w, by, w, 2); rect(b.colour, bx + 1, by, w, 2); rect(INK, bx, by, 1, 2);
   });
   for (const r of rings) {
-    if (r.t < 0) continue;
+    // in calm mode only the small ones, on water
+    if (r.t < 0 || (prefs.calm && r.max > 20)) continue;
     const rad = 2 + (r.t / 0.9) * r.max;
     g.globalAlpha = Math.max(0, 1 - r.t / 0.9);
     g.strokeStyle = r.colour;
@@ -1984,7 +2015,7 @@ function render() {
 
   // text is drawn in screen space so it stays crisp
   g.setTransform(1, 0, 0, 1, 0, 0);
-  const fontPx = scale * 4;
+  const big = TEXT[prefs.text], fontPx = wordScale() * 4;
   g.font = `${fontPx}px "Press Start 2P", monospace`;
   g.textAlign = 'center';
   g.textBaseline = 'bottom';
@@ -1999,7 +2030,7 @@ function render() {
   const names = labels.filter((l) => l.id !== undefined);
   const rank = (l: typeof names[number]) => (l.id === room?.you.id ? 0 : l.text === room?.gm ? 1 : 2);
   names.sort((a, b) => firstToChoose({ rank: rank(a), y: a.y, id: a.id! }, { rank: rank(b), y: b.y, id: b.id! }));
-  const spaces: LabelBox[] = names.map((l) => ({ x: l.x, y: l.y, w: levelBadgeWidth(l.level!) + 4 + g.measureText(l.text).width / scale, h: 10 }));
+  const spaces: LabelBox[] = names.map((l) => ({ x: l.x, y: l.y, w: (levelBadgeWidth(l.level!) + 4) * big + g.measureText(l.text).width / scale, h: 10 * big }));
   const bodies: LabelBox[] = names.map((l) => ({ x: l.x, y: l.y + 31, w: 14, h: 27 }));
   const last = names.map((l) => nudges.get(l.id!)?.to);
   const moved = (i: number, [dx, dy]: Shift) => ({ ...spaces[i], x: spaces[i].x + dx, y: spaces[i].y + dy });
@@ -2023,8 +2054,8 @@ function render() {
   names.forEach((l, i) => {
     const n = nudges.get(l.id!) ?? { x: 0, y: 0, to: shifts[i], a: plain[i] };
     n.to = shifts[i];
-    n.x += (n.to[0] - n.x) * 0.2; n.y += (n.to[1] - n.y) * 0.2;
-    n.a = Math.abs(plain[i] - n.a) < 0.02 ? plain[i] : n.a + (plain[i] - n.a) * 0.15;
+    n.x += (n.to[0] - n.x) * part(0.2); n.y += (n.to[1] - n.y) * part(0.2);
+    n.a = Math.abs(plain[i] - n.a) < 0.02 ? plain[i] : n.a + (plain[i] - n.a) * part(0.15);
     nudges.set(l.id!, n);
     l.x += n.x; l.y += n.y;
   });
@@ -2041,10 +2072,10 @@ function render() {
     const draw = (colour: string, dx: number, alpha: number) => {
       const tag = nameTag(l.text, l.level!, colour);
       g.globalAlpha = alpha * a;
-      g.drawImage(tag, Math.round((l.x + dx) * scale + ox - tag.width / 2), Math.round(l.y * scale + oy) + 3 * scale - tag.height);
+      g.drawImage(tag, Math.round((l.x + dx) * scale + ox - tag.width / 2), Math.round(l.y * scale + oy) + Math.round(3 * wordScale()) - tag.height);
     };
     // a cultist's name wavers: now and then it dims and slips aside, leaving a purple echo
-    const slip = l.cultist && !still.matches && Math.sin(clock * 2.3 + l.x * 0.01) + Math.sin(clock * 17) > 1.35;
+    const slip = l.cultist && !prefs.calm && Math.sin(clock * 2.3 + l.x * 0.01) + Math.sin(clock * 17) > 1.35;
     if (slip) draw('#a45ee0', 0.7, 0.6);
     draw(l.colour, slip ? -0.4 : 0, slip ? 0.8 : 1);
     g.globalAlpha = 1;
@@ -2069,7 +2100,7 @@ const STARS = WATER.filter(([tx, ty]) => hash(`${tx},${ty}`) % 4 === 0).map(([tx
 function lightsFor(room: typeof G.room, closed: boolean): Light[] {
   if (night() < 0.01) return [];
   const out: Light[] = [];
-  const flicker = (k: number) => 1 + Math.sin(clock * 9 + k * 2.3) * 0.03 + Math.sin(clock * 23 + k) * 0.02;
+  const flicker = (k: number) => prefs.calm ? 1 : 1 + Math.sin(clock * 9 + k * 2.3) * 0.03 + Math.sin(clock * 23 + k) * 0.02;
   FLAMES.forEach((f, k) => out.push({ x: f.x, y: f.y - 2, r: (f.big ? 78 : 40) * flicker(k), a: 1, kind: 'warm' }));
   for (const p of props) if (p.sway === 'lamp') {
     const lit = !!room?.lamps[p.i ?? 0];
@@ -2104,7 +2135,7 @@ function drawStruck(p: Prop) {
   const i = p.tile!;
   const tree = choppable(i) === 'tree';
   const since = clock - (struck.get(i) ?? -9);
-  const off = since < 0.4 ? Math.round(Math.sin(since * 40) * 1.5 * (1 - since / 0.4)) : 0;
+  const off = since < 0.4 && !prefs.calm ? Math.round(Math.sin(since * 40) * 1.5 * (1 - since / 0.4)) : 0;
   if (!felled.has(i)) { blit(g, p.img, p.x + off, p.y); return; }
   const fall = clock - (falling.get(i) ?? -9);
   if (tree) {
@@ -2113,10 +2144,10 @@ function drawStruck(p: Prop) {
     rect(INK, x - 5, y - 6, 10, 7); rect('#8a5a2e', x - 4, y - 5, 8, 5); rect('#d9b877', x - 4, y - 6, 8, 2); rect('#b98a4a', x - 2, y - 6, 3, 1);
     for (const [lx, ly] of [[-11, -1], [7, 0], [-3, 4]]) { rect(INK, x + lx - 1, y + ly - 3, 9, 4); rect('#8a5a2e', x + lx, y + ly - 2, 7, 2); rect('#d9b877', x + lx + 6, y + ly - 2, 1, 2); }
     if (fall < 0.8) {
-      // the tree topples away from the stump
-      const a = Math.min(1, fall / 0.6) ** 2 * (Math.PI / 2) * (i % 2 ? 1 : -1);
+      // the tree topples away from the stump, or in calm mode only fades
+      const a = prefs.calm ? 0 : Math.min(1, fall / 0.6) ** 2 * (Math.PI / 2) * (i % 2 ? 1 : -1);
       g.save();
-      g.globalAlpha = Math.max(0, 1 - Math.max(0, fall - 0.6) * 5);
+      g.globalAlpha = Math.max(0, prefs.calm ? 1 - fall / 0.6 : 1 - Math.max(0, fall - 0.6) * 5);
       g.translate(p.x, p.y - 4);
       g.rotate(a);
       g.drawImage(p.img, -Math.round(p.img.width / 2), -p.img.height + 5);
@@ -2135,7 +2166,7 @@ const blockedByWater = (x: number, y: number) => WATER.some(([tx, ty]) => tx ===
 function drawGhost() {
   const t = clock - ghostAt;
   if (t < 0 || t > GHOST_TIME) return;
-  const k = t / GHOST_TIME, calm = still.matches;
+  const k = t / GHOST_TIME, calm = prefs.calm;
   g.globalAlpha = 0.72 * Math.min(1, t, GHOST_TIME - t);
   blit(g, ghostSprite(calm ? 0 : Math.floor(clock * 4) % 2), 18 * T + (calm ? 0.45 : k) * 12 * T, 23 * T + (calm ? 0 : Math.sin(t * 1.7) * 7));
   g.globalAlpha = 1;
@@ -2146,9 +2177,9 @@ function drawSpirit() {
   if (!spirit) return;
   const t = clock - spirit.at, end = SPIRIT_TIME / 1000;
   if (t > end + 0.6) { spirit = null; return; }
-  const up = still.matches ? 1 : Math.min(1, t / 0.8), shout = t > 0.9 && t < end && (still.matches || Math.floor(t * 6) % 2 === 0);
+  const up = prefs.calm ? 1 : Math.min(1, t / 0.8), shout = t > 0.9 && t < end && (prefs.calm || Math.floor(t * 6) % 2 === 0);
   g.globalAlpha = 0.9 * Math.max(0, Math.min(1, t / 0.8, (end + 0.6 - t) / 0.6));
-  blit(g, spiritSprite(shout), spirit.x + (shout && !still.matches ? Math.round(Math.random()) : 0), spirit.y - 4 + (1 - up) * 22 + (still.matches ? 0 : Math.sin(clock * 2.4) * 2));
+  blit(g, spiritSprite(shout), spirit.x + (shout && !prefs.calm ? Math.round(Math.random()) : 0), spirit.y - 4 + (1 - up) * 22 + (prefs.calm ? 0 : Math.sin(clock * 2.4) * 2));
   g.globalAlpha = 1;
 }
 
@@ -2208,10 +2239,10 @@ function placeTopicCard(topic: CardView | undefined) {
     const width = card.right - card.left, spot = cardBeside(width, 2 * bossHalf() * scale + 8, { w: innerWidth }, upperBoxes());
     const [words] = rectOf(topicEl.querySelector('.words')!);
     const bottom = Math.min(innerHeight, ...lowerBoxes().map((b) => b.top));
-    topicEl.style.setProperty('--words', `${Math.floor(wordsRoom({ h: cardHeight, words: words.bottom - words.top }, { top: spot.top, bottom }, 8))}px`);
+    topicEl.style.setProperty('--words', `${Math.floor(wordsRoom({ h: cardHeight, words: words.bottom - words.top }, { top: spot.top, bottom }, 8) / ui)}px`);
     cardFrom = spot.from;
-    topicEl.style.left = `${Math.round(spot.x)}px`;
-    topicEl.style.top = `${Math.round(Math.min(innerHeight - 8, spot.top + cardHeight))}px`;
+    topicEl.style.left = `${Math.round(spot.x) / ui}px`;
+    topicEl.style.top = `${Math.round(Math.min(innerHeight - 8, spot.top + cardHeight)) / ui}px`;
     topicEl.classList.add('adrift');
     placeTopicList(card);
     return;
@@ -2221,7 +2252,7 @@ function placeTopicCard(topic: CardView | undefined) {
     const [words] = rectOf(topicEl.querySelector('.words')!);
     const top = Math.max(0, ...upperBoxes().map((b) => b.bottom)), bottom = Math.min(innerHeight, ...lowerBoxes().map((b) => b.top));
     const room = wordsRoom({ h: cardHeight, words: words.bottom - words.top }, { top, bottom }, (topicHeight(topic.kind) + 56) * scale + 32);
-    topicEl.style.setProperty('--words', `${Math.floor(room)}px`);
+    topicEl.style.setProperty('--words', `${Math.floor(room / ui)}px`);
   }
   // Placed by the camera alone, so that it can be read while the screen shakes, and a little off whatever it points at.
   const x = (BOSS.x - camX) * scale, y = (BOSS.y - topicHeight(topic.kind) - camY) * scale - 12 * ui;
@@ -2261,9 +2292,10 @@ function wrapped(text: string, maxW: number, max: number) {
 }
 
 function drawTip(tip: { x: number; y: number; text: string }) {
-  g.font = `${12 + scale}px ui-monospace, Menlo, Consolas, monospace`;
-  const maxW = 280, lines = wrapped(tip.text, maxW, 6);
-  const lh = 16 + scale;
+  const big = TEXT[prefs.text];
+  g.font = `${Math.round((12 + scale) * big)}px ui-monospace, Menlo, Consolas, monospace`;
+  const maxW = Math.min(280 * big, canvas.width - 40), lines = wrapped(tip.text, maxW, 6);
+  const lh = Math.round((16 + scale) * big);
   const w = Math.min(maxW, Math.max(...lines.map((l) => g.measureText(l).width))) + 20;
   const h = lines.length * lh + 14;
   const x = Math.max(8, Math.min(canvas.width - w - 8, Math.round(tip.x * scale + ox - w / 2)));

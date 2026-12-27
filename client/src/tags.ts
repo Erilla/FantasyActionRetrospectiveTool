@@ -37,7 +37,11 @@ export const levelBadgeWidth = (level: number) => String(level).length * 4 + 3;
 export function drawLevelBadge(g: CanvasRenderingContext2D, level: number, sx: number, cy: number, s: number) {
   const w = levelBadgeWidth(level), hgt = 9, y0 = cy - Math.round((hgt * s) / 2);
   const [fill, hi, sh] = BADGE_TIERS[levelTier(level)];
-  const px = (c: string, x: number, y: number, pw: number, ph: number) => { g.fillStyle = c; g.fillRect(sx + x * s, y0 + y * s, pw * s, ph * s); };
+  const px = (c: string, x: number, y: number, pw: number, ph: number) => {
+    // whole pixels, also at a size between two
+    const left = Math.round(x * s), top = Math.round(y * s);
+    g.fillStyle = c; g.fillRect(sx + left, y0 + top, Math.round((x + pw) * s) - left, Math.round((y + ph) * s) - top);
+  };
   // outline with clipped corners, then the face
   px(INK, 1, 0, w - 2, hgt); px(INK, 0, 1, w, hgt - 2);
   px(fill, 1, 1, w - 2, hgt - 2);

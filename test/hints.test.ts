@@ -3,7 +3,7 @@ import { mock, test } from 'node:test';
 import type { Phase, RoomView } from '../shared/types.ts';
 import { El, page, saved } from './page.ts';
 
-const { hintsIn, learnt, startHints } = await import('../client/src/hints.ts');
+const { hintsAgain, hintsIn, learnt, startHints } = await import('../client/src/hints.ts');
 const { G } = await import('../client/src/state.ts');
 
 test('each stage has only the hints that still apply', () => {
@@ -69,4 +69,33 @@ test('a touch screen is told to tap, and nothing about keys', () => {
   p.now();
   assert.match(p.box.textContent, /Tap where/);
   assert.doesNotMatch(p.box.textContent, /WASD|click/i);
+});
+
+test('asked for again, they start from the first one, after they were skipped or all done', () => {
+  saved.clear();
+  const p = play('gather');
+  p.now(); p.skip(); p.now();
+  assert.equal(hintsAgain(), true);
+  assert.equal(p.box.hidden, false, 'at once');
+  assert.equal(p.now(), 'Hint 1 of 3: Move');
+  assert.equal(saved.has('rq.hints'), false);
+  walking = true;
+  assert.equal(p.now(), 'Hint 2 of 3: Open a board');
+  G.room!.cards = [{ mine: true }] as RoomView['cards'];
+  assert.equal(p.now(), '');
+  walking = false;
+  assert.equal(hintsAgain(), true);
+  assert.equal(p.now(), 'Hint 1 of 3: Move', 'the card that is there already does not count');
+  G.room!.cards = [{ mine: true }, { mine: true }] as RoomView['cards'];
+  assert.equal(p.now(), '', 'a new one does');
+});
+
+test('asked for again in a later stage, only what applies there comes back', () => {
+  saved.clear(); saved.set('rq.hints', 'move board card');
+  const p = play('adventure');
+  assert.equal(p.now(), '');
+  assert.equal(hintsAgain(), true);
+  assert.equal(p.now(), 'Hint: Move');
+  G.room = null;
+  assert.equal(hintsAgain(), false);
 });

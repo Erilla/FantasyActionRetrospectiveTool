@@ -30,7 +30,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #2f6f3a; col
 }
 h1, h2, h3, .label, button, .pix { font-family: var(--pixel); font-weight: normal; }
 h1 { font-size: 22px; margin: 4px 0 8px; color: #e8892b; text-shadow: 3px 3px 0 var(--ink); text-align: center; }
-#title h1 { font-size: min(22px, 5.8vw); }
+/* nothing shows until the sizes are known: see hud.ts */
+:root:not([data-under]) #title { visibility: hidden; }
+#title h1 { font-size: min(22px, calc(var(--w, 100vw) * .058)); }
 h2 { font-size: 12px; margin: 0 0 4px; color: var(--head); }
 h3 { font-size: 9px; margin: 14px 0 6px; color: var(--dim); text-transform: uppercase; }
 .sub { text-align: center; color: var(--dim); margin: 0 0 14px; }
@@ -165,10 +167,34 @@ button.tiny { padding: 3px 5px; }
 /* the settings hang below the top of the party box, over whatever is there, even an open board */
 #party-top, .hang { flex: none; }
 .hang { position: relative; }
-#settings { position: absolute; z-index: 2; top: 0; right: -10px; width: 246px; }
+#settings { position: absolute; z-index: 2; top: 0; right: -10px; width: 262px; max-height: max(150px, var(--settings-h, 100vh)); display: flex; flex-direction: column; }
 #hud:has(#settings:not([hidden])) #hud-upper { z-index: 6; }
 #settings h2 { margin: 0; }
-#settings .sound { margin-top: 10px; }
+#settings > .row { flex: none; }
+/* the X stays while the rest scrolls */
+#settings .scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin: 8px -9px -7px; padding: 0 9px 7px;
+  /* a shadow at the edge says there is more that way */
+  background:
+    linear-gradient(var(--panel) 30%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(to top, var(--panel) 30%, transparent) bottom / 100% 28px no-repeat local,
+    linear-gradient(rgba(58, 31, 16, .4), transparent) top / 100% 11px no-repeat scroll,
+    linear-gradient(to top, rgba(58, 31, 16, .4), transparent) bottom / 100% 11px no-repeat scroll; }
+#settings h3 { margin: 12px 0 6px; padding-top: 10px; border-top: 2px dashed #d9b877; }
+#settings [role=group]:first-child h3 { margin-top: 0; padding-top: 0; border: 0; }
+#settings .sound + .sound { margin-top: 10px; }
+#settings .choice + .choice { margin-top: 12px; }
+#settings .about { margin-top: 5px; font-size: 11px; line-height: 1.4; color: var(--dim); }
+#settings .about:empty { display: none; }
+#settings .name { font: 8px/1.4 var(--pixel); margin-bottom: 5px; }
+#settings .switch, #settings .again { width: 100%; padding: 7px 8px; }
+#settings .switch { display: flex; justify-content: space-between; align-items: center; }
+#settings .switch .state { min-width: 34px; padding: 3px 4px; text-align: center; background: #5b3a1e; color: #fff2cc; }
+#settings .switch[aria-checked=true] .state { background: var(--good); color: #fff; }
+#settings .sizes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+#settings .sizes label { position: relative; margin: 0; min-height: 34px; padding: 5px 3px; display: grid; place-items: center; text-align: center; line-height: 1.5; text-transform: none; color: var(--ink); background: #fff6dc; border: 2px solid var(--line); }
+#settings .sizes input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; }
+#settings .sizes label:has(:checked) { background: var(--ink); border-color: var(--ink); color: #fff2cc; }
+#settings .sizes label:has(:focus-visible), #settings button:focus-visible { outline: 3px solid var(--head); outline-offset: 1px; }
 #settings .sound button { flex: 0 0 84px; white-space: nowrap; padding-inline: 4px; }
 /* the slider: dimmed while what it is for is off */
 input[type=range] { appearance: none; flex: 1; min-width: 0; height: 22px; margin: 0; padding: 0; background: none; border: 0; }
@@ -368,9 +394,20 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 /* an open board hides the box at the left, and the party box must not slide over there */
 #hud:not([data-size=full]) #hud-right { grid-column-end: -1; }
 /* too low for them to hang clear of the Game Master's buttons: they go beside the party box */
-@media (min-width: 600px) and (max-height: 479px) {
+:where(:root:not([data-under~="600"])[data-low~="560"]) {
   #hud #hud-upper #settings { position: fixed; top: 10px; right: 282px; }
   #hud[data-size=compact] #hud-upper #settings { right: 190px; }
+}
+/* here a board needs all its height for the cards and the form: it must not run over onto the Game Master's buttons */
+:where(:root[data-low~="480"]) {
+  #panel { overflow-y: auto; }
+  #panel > .row:first-child .dim, #panel > form .dim { display: none; }
+  #panel > form textarea { min-height: 38px; height: 38px; }
+  #panel > form .row { margin-top: 6px; justify-content: flex-end; }
+  #panel > .scroll { min-height: 44px; }
+}
+:where(:root:not([data-under~="760"])[data-low~="480"]) {
+  #hud[data-size=compact]:has(#panel:not([hidden])) #gm:has(.row) { width: 316px; }
 }
 [data-size=phone] #hud-dock { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 [data-size=phone] #hud-dock > * { grid-column: 1; width: 100%; max-width: none; justify-self: stretch; }
@@ -387,7 +424,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
  * A phone, upright or on its side, or a window not much wider than one. In the Adventure the Game Master keeps the buttons for the topics, and the rest folds
  * away behind one of them, so that the arena can be seen.
  */
-@media (max-width: 759px), (max-width: 999px) and (max-height: 479px) {
+:where(:root[data-under~="760"], :root[data-under~="1000"][data-low~="480"]) {
   .gm-fold { display: block; margin-left: auto; }
   #hud:not([data-size=full]) #gm:has(.gm-more) { position: relative; width: auto; }
   #hud:not([data-size=full]) #gm:has(.gm-more) .row { flex-wrap: nowrap; }
@@ -399,18 +436,18 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
   #hud:has(.gm-more) :is(#topic .todo, #timer .dim) { display: none; }
 }
 /* too narrow for the hero's box, the prompt and the Game Master's box in one row: the prompt goes above the hero's box */
-@media (min-width: 600px) and (max-width: 759px) {
+:where(:root:not([data-under~="600"])[data-under~="760"]) {
   #hud #hud-dock:has(#gm .row) { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; row-gap: 6px; }
   #hud #hud-dock:has(#gm .row) > #prompt { grid-area: 1 / 1; justify-self: start; align-self: end; margin: 0; }
   #hud #hud-dock:has(#gm .row) > #hud-bl { grid-area: 2 / 1; }
   #hud #hud-dock:has(#gm .row) > #gm { grid-area: 1 / 2 / 3 / 3; }
 }
 /* the level is by the hero's name as well; its place goes to the Game Master's box, or to the notice that they are away */
-@media (min-width: 600px) and (max-width: 659px), (min-width: 760px) and (max-width: 799px) {
+:where(:root:not([data-under~="600"])[data-under~="660"], :root:not([data-under~="760"])[data-under~="800"]) {
   #hud #hud-dock:has(#gm:not([hidden])) > #hud-bl > .row { display: none; }
 }
 /* in the Adventure they do fit in one row: the box is folded, the coins are spent, and the level is by the hero's name */
-@media (min-width: 600px) and (max-width: 759px) {
+:where(:root:not([data-under~="600"])[data-under~="760"]) {
   #hud #hud-dock:has(#gm .gm-more) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; }
   #hud #hud-dock:has(#gm .gm-more) > #hud-bl { grid-area: 1 / 1; }
   #hud #hud-dock:has(#gm .gm-more) > #hud-bl > :is(.row, .purse) { display: none; }
@@ -419,7 +456,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 }
 /* a phone on its side: the timer makes way for the arena, below the box at the left or, where the topic card lies there, beside it */
 #hud[data-beside]:has(#topic:not([hidden])):not(:has(#panel:not([hidden]))) #timer { position: absolute; left: 0; top: calc(100% + 6px); width: 208px; }
-@media (min-width: 600px) and (max-width: 759px) and (max-height: 479px) {
+:where(:root:not([data-under~="600"])[data-under~="760"][data-low~="480"]) {
   #hud[data-beside]:has(#topic:not([hidden])):not(:has(#panel:not([hidden]))) #timer { left: 218px; top: 0; width: auto; max-width: 116px; }
   #hud:has(#topic:not([hidden])) #timer :is(.dim, .row > .pix:not(b)) { display: none; }
   /* the topic card lies below the box at the left, and has the place of that and the timer while the form is open */
@@ -429,7 +466,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
   #hud:has(#topic:not([hidden]) form:not([hidden])) :is(#hud-tl, #timer) { display: none; }
 }
 /* upright, the hero's button and the prompt share a line; the coins are spent, and the level is by the hero's name */
-@media (max-width: 599px) {
+:where(:root[data-under~="600"]) {
   #hud #hud-dock:has(.gm-more) { grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
   #hud #hud-dock:has(.gm-more) > #hud-bl { grid-column: 1; width: auto; padding: 4px 6px; }
   #hud #hud-dock:has(.gm-more) > #hud-bl > :is(.row, .purse) { display: none; }
@@ -439,14 +476,18 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
   #hud:has(.gm-more) #topic .kind + span { flex: 1 1 auto; min-width: 0; }
 }
 /* a short one has no line to spare for the stage, which the topic card shows as well */
-@media (max-width: 599px) and (max-height: 699px) {
+:where(:root[data-under~="600"][data-low~="700"]) {
   #hud:has(.gm-more) #hud-upper { grid-template-columns: minmax(184px, 1fr) fit-content(164px); }
   #hud:has(.gm-more) :is(#hud-tl, #hud-tr) { padding-inline: 9px; }
   #hud:has(.gm-more) #hud-tl .row { gap: 6px; }
   #hud:has(.gm-more) .steps { display: none; }
 }
-@media (max-width: 359px) {
+:where(:root[data-under~="360"]) {
   #gm:has(.gm-more) button { padding-inline: 7px; }
+  :is(#hud-tl, #party-top) button.mini { padding-inline: 4px; }
+  #hud:has(.gm-more) #hud-upper { grid-template-columns: minmax(0, 1fr) min-content; }
+  #classes { gap: 3px; }
+  #classes button { font-size: 7px; }
 }
 
 #join .row input { margin-top: 0; }
@@ -508,7 +549,10 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .cultist canvas { width: 33px; height: 45px; image-rendering: pixelated; flex: none; }
 .whispered { animation: whispers 5s steps(1) infinite; }
 @keyframes whispers { 0%, 61%, 66%, 100% { opacity: 1; text-shadow: none; } 60%, 64%, 82% { opacity: .65; text-shadow: 1px 0 0 #a45ee0; } 84% { opacity: 1; text-shadow: none; } }
-@media (prefers-reduced-motion: reduce) { .whispered { animation: none; } }
+/* calm mode, or a system that asks for less movement: see prefs.ts */
+:root[data-calm] .whispered { animation: none; }
+:root[data-calm] .toast { animation-name: show; }
+@keyframes show { 0% { opacity: 0; } 8%, 85% { opacity: 1; } 100% { opacity: 0; } }
 
 .takeaway { margin-bottom: 10px; flex-wrap: wrap; }
 .takeaway button { white-space: nowrap; }

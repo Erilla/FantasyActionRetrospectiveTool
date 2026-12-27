@@ -13,7 +13,10 @@ page.elsewhere = new El('div');
 mock.timers.enable({ apis: ['setInterval'] });
 
 const { G } = await import('../client/src/state.ts');
-const { init, openPanel, renderParty } = await import('../client/src/ui.ts');
+const { init, openPanel, refreshSettings, renderParty } = await import('../client/src/ui.ts');
+const { onPrefs, prefs, setText } = await import('../client/src/prefs.ts');
+const { hintsAgain } = await import('../client/src/hints.ts');
+onPrefs(refreshSettings);
 init();
 
 const room = (more: object = {}) => G.room = {
@@ -22,7 +25,7 @@ const room = (more: object = {}) => G.room = {
 } as unknown as RoomView;
 const button = (text: string, from: El) => from.querySelectorAll('button').find((b) => b.textContent === text)!;
 const opener = () => button('Settings', page['party-top']);
-const sliders = () => page.settings.querySelectorAll('input');
+const sliders = () => page.settings.querySelectorAll('input').filter((i) => i.attrs.type === 'range');
 const escape = () => { for (const fn of heard) fn({ key: 'Escape' }); };
 
 page.settings.hidden = true;
@@ -110,4 +113,40 @@ test('Escape closes the settings first, and the board under them only after that
   assert.deepEqual([page.settings.hidden, page.panel.hidden], [true, false]);
   escape();
   assert.equal(page.panel.hidden, true);
+});
+
+const toggle = (name: string) => page.settings.querySelectorAll('button').find((b) => b.attrs['aria-label'] === name)!;
+const says = (b: El) => [b.attrs.role, b.attrs['aria-checked'], b.querySelectorAll('span')[1].textContent];
+test('calm mode and saving the battery are switches that say how they stand', () => {
+  opener().fire('click');
+  for (const [name, key] of [['Calm mode', 'rq.calm'], ['Save battery', 'rq.battery']]) {
+    assert.deepEqual(says(toggle(name)), ['switch', 'false', 'Off']);
+    toggle(name).fire('click');
+    assert.deepEqual([...says(toggle(name)), saved.get(key)], ['switch', 'true', 'On', '1']);
+    toggle(name).fire('click');
+    assert.deepEqual([...says(toggle(name)), saved.get(key)], ['switch', 'false', 'Off', '0']);
+  }
+});
+
+const sizes = () => page.settings.querySelectorAll('input').filter((i) => i.attrs.type === 'radio') as (El & { checked: boolean })[];
+test('the text size is one of three, and the open box keeps up with a change from elsewhere', () => {
+  opener().fire('click');
+  assert.deepEqual(sizes().map((s) => s.checked), [true, false, false]);
+  const [, large] = sizes();
+  large.focus(); large.fire('change');
+  assert.deepEqual([prefs.text, saved.get('rq.text')], ['large', 'large']);
+  assert.equal(focused(), null, 'chosen with the mouse, the keys go back to the game');
+  G.tabbing = true; large.focus(); large.fire('change');
+  assert.equal(focused(), large);
+  setText('huge');
+  assert.deepEqual(sizes().map((s) => s.checked), [false, false, true]);
+  assert.equal(sizes()[1], large, 'nothing is drawn anew');
+  setText('normal');
+});
+
+test('the button for the hints always says what came of it', () => {
+  opener().fire('click');
+  assert.equal(hintsAgain(), false);
+  button('Show hints again', page.settings).fire('click');
+  assert.match(page.settings.textContent, /There are no hints for this stage\./);
 });
