@@ -68,15 +68,13 @@ button.mini { padding: 4px 6px; }
 h2 .icon.big { margin-right: 8px; }
 :is(.dim, .about, .xp) > .icon { --cap: .7em; }
 button > .icon:first-child { margin-left: -2px; }
-/* a button that is an icon alone, with its name for screen readers only; under a finger it is bigger */
+/* a button that is an icon alone, with its name for screen readers only; under a finger it is bigger. A line of words is no taller for it. */
 .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-button.tool { position: relative; display: inline-grid; place-items: center; flex: none; min-width: 28px; min-height: 28px; padding: 1px; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button.tool { position: relative; display: inline-grid; place-items: center; flex: none; min-width: 28px; min-height: 28px; margin-block: -4px; padding: 1px; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 button.tool > .icon { margin: 0; }
 #settings .sound .tool { flex: none; padding: 1px; }
-/* a line of words is no taller for them */
-:is(#hud-tl, .party-head) .tool { margin-block: -3px; }
 @media (pointer: coarse) {
-  button.tool { min-width: 40px; min-height: 40px; }
+  button.tool { min-width: 40px; min-height: 40px; margin-block: 0; }
   #party .tool { min-width: 34px; min-height: 34px; }
 }
 #hud > #tip { z-index: 10; width: max-content; max-width: min(260px, calc(var(--w) - 12px)); padding: 6px 8px; font: 8px/1.5 var(--pixel); text-align: center; color: #ffe9a8; background: var(--ink); border: 2px solid var(--gold); pointer-events: none; overflow-wrap: anywhere; }
@@ -181,7 +179,8 @@ button.tiny { padding: 3px 5px; }
 .party .acts { position: absolute; right: 0; top: -3px; bottom: -3px; display: flex; align-items: center; gap: 4px; padding-left: 6px; background: var(--panel); opacity: 0; }
 .party li:hover .acts, .party li.asking .acts, .party .acts:focus-within { opacity: 1; }
 /* a button may stand a little out of its row, which must not make the list scroll */
-#party .party:not(.away) { padding-block: 4px; margin-block: -4px 4px; }
+#party .party:not(.away) { padding-block: 4px; margin-block: -4px; }
+#party .party:not(.away):not(:last-child) { margin-bottom: 4px; }
 .party .tool { min-width: 24px; min-height: 24px; padding: 0; }
 /* with no mouse to hover with, they always show */
 @media (hover: none) {
@@ -404,7 +403,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #hud:not([data-size=full]) #hud-tr { position: relative; }
 #hud:not([data-size=full]) .party-head, #hud:not([data-size=full]) .ready-btn { margin-bottom: 0; }
 #hud:not([data-size=full]) .ready-btn { margin-top: 8px; }
-#hud:not([data-size=full]) .party-head { flex-wrap: nowrap; }
+#hud:not([data-size=full]):not([data-size=phone][data-few-icons]) .party-head { flex-wrap: nowrap; }
 #hud:not([data-size=full]) .roll { position: absolute; z-index: 1; top: calc(100% + 4px); right: -3px; width: 262px; max-height: min(420px, calc(var(--h) * .55)); padding: 12px; background: var(--panel); border: 3px solid var(--ink); }
 #hud:not([data-size=full]) #hud-bl { position: relative; width: auto; display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
 #hud:not([data-size=full]) :is(#hud-bl .bar, #hud-bl .xp) { display: none; }
