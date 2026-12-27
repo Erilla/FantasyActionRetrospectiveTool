@@ -8,6 +8,8 @@ import { draftKey, drafts } from './drafts';
 import { local, session } from './store';
 import { layout } from './hud';
 import { G } from './state';
+import { hintsAgain } from './hints';
+import { prefs, setBattery, setCalm, setText, type TextSize } from './prefs';
 import type { Photo } from './photo';
 import { applyMusic, setVolume, settings, sfx, toggle, volume } from './audio';
 import type { Spot, Zone } from './world';
@@ -999,15 +1001,68 @@ function soundRow(which: 'sfx' | 'music', label: string) {
 }
 
 const settingsOpener = () => [...$('party-top').querySelectorAll('button')].find((b) => b.dataset.key === 'settings');
+
+/** What the controls in the open settings say, brought up to date: another tab, the system or the window may have changed it. */
+let settingsSay: (() => void)[] = [];
+export function refreshSettings() { if (!$('settings').hidden) for (const say of settingsSay) say(); }
+
+/** A switch with its state in words, and what it does below it. */
+function switchRow(id: string, label: string, about: string, on: () => boolean, set: (on: boolean) => void) {
+  const state = h('span', { class: 'state', 'aria-hidden': 'true' });
+  const button = h('button', { type: 'button', role: 'switch', class: 'mini switch', 'aria-label': label, 'aria-describedby': `about-${id}`, onclick: () => set(!on()) }, h('span', {}, label), state);
+  settingsSay.push(() => { button.setAttribute('aria-checked', String(on())); state.textContent = on() ? 'On' : 'Off'; });
+  return h('div', { class: 'choice' }, button, h('div', { class: 'about', id: `about-${id}` }, about));
+}
+
+const SIZES: [TextSize, string][] = [['normal', 'Normal'], ['large', 'Large'], ['huge', 'Extra large']];
+function textRow() {
+  const boxes = SIZES.map(([size, label]) => {
+    const input = h('input', { type: 'radio', name: 'text-size', value: size, onchange: () => { setText(size); if (!G.tabbing) input.blur(); } });
+    settingsSay.push(() => { input.checked = prefs.text === size; });
+    return h('label', {}, input, label);
+  });
+  const note = h('div', { class: 'about', role: 'status' });
+  settingsSay.push(() => {
+    const says = layout().tight ? 'This window has no room for more, so boxes and buttons are as big as fits.' : '';
+    if (note.textContent !== says) note.textContent = says;
+  });
+  return h('div', { class: 'choice' },
+    h('div', { class: 'name', id: 'text-size' }, 'Text size'),
+    h('div', { class: 'sizes', role: 'radiogroup', 'aria-labelledby': 'text-size' }, ...boxes), note);
+}
+
+/** Brings the first-time hints back, and says where they are or why there are none to see. */
+function hintsRow() {
+  const note = h('div', { class: 'about', role: 'status' });
+  const says = () => {
+    const there = hintsAgain(), hud = $('hud').classList;
+    return !there ? 'There are no hints for this stage.' : hud.contains('fighting') ? 'They are back, after your duel.'
+      : open === 'quick' ? 'They are back, once you close "Add card".' : 'They are back, at the top of the screen.';
+  };
+  return h('div', { class: 'choice' }, h('button', { class: 'mini again', type: 'button', onclick: () => { note.textContent = says(); } }, 'Show hints again'), note);
+}
+
+/** A few settings that belong together, under a heading. */
+const settingsGroup = (id: string, title: string, ...rows: HTMLElement[]) =>
+  h('div', { role: 'group', 'aria-labelledby': `set-${id}` }, h('h3', { id: `set-${id}` }, title), ...rows);
+
 /** The settings are drawn when they open and never again, so whatever others do, a slider stays in hand and the keyboard where it is. */
 function toggleSettings() {
   const box = $('settings');
   if (closeSettings()) return;
+  settingsSay = [];
   const sound = soundRow('sfx', 'Sound');
   box.replaceChildren(
     h('div', { class: 'row between' }, h('h2', { id: 'settings-title' }, icon('settings', true), 'Settings'), tool('close', 'Close', closeSettings)),
-    sound, soundRow('music', 'Music'));
+    h('div', { class: 'scroll' },
+      settingsGroup('sound', 'Sound', sound, soundRow('music', 'Music')),
+      settingsGroup('screen', 'Screen',
+        switchRow('calm', 'Calm mode', 'No shaking, swaying or big flashes.', () => prefs.calm, setCalm),
+        textRow(),
+        switchRow('battery', 'Save battery', 'Drawn less often, plays the same.', () => prefs.battery, setBattery)),
+      settingsGroup('help', 'Help', hintsRow())));
   box.hidden = false;
+  refreshSettings();
   settingsOpener()?.setAttribute('aria-expanded', 'true');
   // Someone using the mouse goes on walking with the keys.
   if (G.tabbing) sound.querySelector('button')!.focus();

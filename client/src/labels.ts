@@ -27,11 +27,13 @@ export const overlap = (a: LabelBox, b: LabelBox) =>
 export function spread(boxes: LabelBox[], last: (Shift | undefined)[] = [], solid: LabelBox[] = []): Shift[] {
   const placed: LabelBox[] = [];
   return boxes.map((box, i) => {
+    // a taller label hangs lower under the feet
+    const under = ([dx, dy]: Shift): Shift => (dy > 0 ? [dx, dy + box.h - 10] : [dx, dy]);
     const at = ([dx, dy]: Shift) => ({ ...box, x: box.x + dx, y: box.y + dy });
     const covers = (s: Shift) => { const b = at(s); return placed.reduce((sum, p) => sum + overlap(b, p), solid.reduce((sum, p) => sum + overlap(b, p) * 8, 0)); };
     let best = SPOTS[0], least = Infinity;
-    for (const s of SPOTS) {
-      const c = covers(s);
+    for (const spot of SPOTS) {
+      const s = under(spot), c = covers(s);
       if (c < least) { best = s; least = c; }
       if (!c) break;
     }

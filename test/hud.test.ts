@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import { page } from './page.ts';
 
-const { cardBeside, cardSpot, layoutFor, wordsRoom } = await import('../client/src/hud.ts');
+const { cardBeside, cardSpot, layoutFor, under, wordsRoom } = await import('../client/src/hud.ts');
 const { toast } = await import('../client/src/ui.ts');
 
 test('the boxes grow in steps with the window, and always keep enough room', () => {
@@ -20,6 +20,26 @@ test('the boxes grow in steps with the window, and always keep enough room', () 
     if (l.ui > 1) assert.ok(l.w >= 1150 && l.h >= 640, `${w}x${h}`);
   }
   assert.equal(layoutFor(2560, 1440, false).ui, 1, 'a browser that cannot scale them leaves them as they are');
+});
+
+test('bigger words make the boxes bigger, as far as the window has room for it', () => {
+  const at = (w: number, h: number, text: number) => { const l = layoutFor(w, h, true, text); return [Math.round(l.ui * 1000) / 1000, l.size, l.tight]; };
+  assert.deepEqual([1.25, 1.5].map((t) => at(1850, 830, t)), [[1.563, 'full', false], [1.875, 'compact', false]]);
+  assert.deepEqual([1.25, 1.5].map((t) => at(1280, 720, t)), [[1.25, 'full', false], [1.5, 'compact', false]]);
+  assert.deepEqual([1.25, 1.5].map((t) => at(780, 390, t)), [[1, 'compact', true], [1, 'compact', true]], 'no room at all');
+  for (let w = 320; w < 4000; w += 43) for (let h = 320; h < 2200; h += 37) {
+    const [one, two, three] = [1, 1.25, 1.5].map((t) => layoutFor(w, h, true, t));
+    assert.deepEqual(one, { ...layoutFor(w, h), tight: false });
+    assert.ok(one.ui <= two.ui && two.ui <= three.ui, `${w}x${h}`);
+    for (const l of [two, three]) if (l.ui > one.ui) assert.ok(l.w >= 330 && l.h >= 390, `${w}x${h}`);
+    assert.equal(three.tight, three.ui < one.ui * 1.5 - 1e-9);
+  }
+  assert.deepEqual([layoutFor(1850, 830, false, 1.5).ui, layoutFor(1850, 830, false, 1.5).tight], [1, true]);
+});
+
+test('the style sheet is told which sizes the window is under', () => {
+  assert.deepEqual(under({ w: 1000, h: 700 }), { under: '', low: '' });
+  assert.deepEqual(under({ w: 759.5, h: 479 }), { under: '760 800 1000', low: '480 560 700' });
 });
 
 const view = { w: 1024, h: 768 }, card = { w: 430, h: 300 };

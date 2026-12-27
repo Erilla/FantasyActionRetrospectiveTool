@@ -44,7 +44,7 @@ Everyone in the realm sees each of these happen, except the scarecrow's.
 Nobody sings or dances in the Adventure, where the party is talking, and there are fifteen seconds between songs, and
 between congas. Someone who has just arrived is not counted until they take a step or order a beer, or for twenty seconds.
 A song or a conga waits six seconds for someone whose connection dropped.
-The tipsy only sway in the Adventure, without a hiccup, and do neither while the dragon is there. With reduced motion
+The tipsy only sway in the Adventure, without a hiccup, and do neither while the dragon is there. In calm mode
 they don't sway, and hiccup less often.
 A dancer whose steps arrive late keeps their place in the line for a second or so.
 
