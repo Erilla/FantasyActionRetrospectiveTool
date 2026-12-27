@@ -382,7 +382,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #hud:not([data-size=full]) [data-key=settings] .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* and where a line has room for either, the words stay and the icons go */
 #hud:not([data-size=full]) :is(.ready-btn, #timer .row) .icon, #hud:not([data-size=full]) :is(#hud-tl button, .topic-row .tag) .icon, [data-size=phone] [data-key=more] .icon,
-[data-size=compact] :is(.pick .badge, #gm [data-key^=stage] .icon, #gm .label .icon) { display: none; }
+[data-size=compact] :is(.pick .badge, #gm [data-key^=stage] .icon, #gm .label .icon, #gm .dim + button .icon) { display: none; }
 [data-size=phone] #topic > .row { gap: 4px; }
 [data-size=phone] .about .icon { margin-inline: -2px 2px; }
 #hud:not([data-size=full]) #topic .kind .icon { display: none; }
