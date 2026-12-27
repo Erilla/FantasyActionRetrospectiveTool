@@ -2,9 +2,9 @@
 import { sprite } from './sprites';
 
 /** One letter to a pixel of the drawings below, in the colours of the world. */
-const INKS: Record<string, string> = {
+export const INKS: Record<string, string> = {
   k: '#2e1a12', w: '#ffffff', s: '#aab4c8', S: '#6b7488', y: '#f2bd36', Y: '#fff2a0', o: '#e8892b', r: '#d94a3c', p: '#ff8a7a',
-  t: '#9a5a2a', n: '#c79a4a', c: '#f8e8c0', g: '#5cb84a', G: '#2f8a3a', b: '#3f7fc0', B: '#8fd3f4', v: '#8a55d8',
+  t: '#9a5a2a', h: '#c9772f', n: '#c79a4a', c: '#f8e8c0', g: '#5cb84a', G: '#2f8a3a', b: '#3f7fc0', B: '#8fd3f4', v: '#8a55d8',
 };
 /** How many pixels a drawing is wide and high, before its outline and with it. */
 export const ART = 10, SIDE = ART + 2;
@@ -12,7 +12,7 @@ export const ART = 10, SIDE = ART + 2;
 /** What each one stands for, and its rows. Rows may be left out at the bottom. */
 export const ICONS = {
   // the three kinds of card, as they look in the world
-  treasure: ['a treasure', '.tttttttt. ttyttttytt ttyttttytt ttyttttytt yyyyYYyyyy ttytyytytt ttyttttytt ttyttttytt ttyttttytt'],
+  treasure: ['a treasure', '.hhhhhhhh. hhyhhhhyhh hhyhhhhyhh hhyhhhhyhh yyyyYYyyyy hhyhyyhyhh hhyhhhhyhh hhyhhhhyhh hhyhhhhyhh'],
   monster: ['a monster', 'c........c cc......cc .rrrrrrrr. rrrrrrrrrr rwwrrrrwwr rwkrrrrkwr rrrrrrrrrr rkwkwwkwkr rrrrrrrrrr .rr.rr.rr.'],
   quest: ['a quest', 'tcccccccct tcccccccct .cccccccc. .cttttttc. .cccccccc. .ctttttcc. .ccccccrr. .ctttccrr. tcccccccct tcccccccct'],
   // the stages
@@ -32,7 +32,7 @@ export const ICONS = {
   duel: ['a duel', 'ww......ww wss....ssw .wss..ssw. ..wssssw.. ...wssw... ..sswwss.. y.ss..ss.y .yy....yy. .tyy..yyt. tt......tt'],
   hp: ['hit points', '.rrr..rrr. rpprrrrrrr rprrrrrrrr rrrrrrrrrr rrrrrrrrrr .rrrrrrrr. ..rrrrrr.. ...rrrr... ....rr....'],
   cheer: ['a cheer', '.......yyy .....yyyyy yyyyyyyyyy yyyyyyyyyy .rrr.yyyyy .rrr...yyy .rrr...... .r.r......'],
-  accepted: ['a quest that was accepted', '..rrrrrr.. .rrrccrrr. .rrccccrr. .rrccccrr. .rrrccrrr. .rrrrrrrr. ..rrrrrr.. ..bb..bb.. .bbb..bbb. .bb....bb.'],
+  accepted: ['a quest that was accepted', '..yyyyyy.. .yyyccyyy. .yyccccyy. .yyccccyy. .yyyccyyy. .yyyyyyyy. ..yyyyyy.. ..rr..rr.. .rrr..rrr. .rr....rr.'],
   // the party
   gm: ['the Game Master', '..y....y.. .yy.BB.yy. .y.BwBB.y. .y.BBBb.y. .yy.Bb.yy. ..yyyyyy.. ....tt.... ....tt.... ....tt.... ....tt....'],
   ready: ['a hero who is ready', '........GG cccccccGGG ccccccGGG. cGcccGGGc. cGGcGGGcc. cGGGGGccc. ccGGGcccc. cccGccccc. ccccccccc.'],
