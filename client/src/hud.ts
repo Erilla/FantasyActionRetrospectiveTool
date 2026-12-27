@@ -1,4 +1,4 @@
-import { sizeIcons } from './icons';
+import { few, sizeIcons } from './icons';
 import { G } from './state';
 
 /**
@@ -118,9 +118,10 @@ export function arrange(changed: () => void) {
     const was = now.size;
     now = layoutFor(innerWidth, innerHeight, CSS.supports('zoom', '1.25'));
     document.documentElement.style.setProperty('--ui', String(now.ui));
-    sizeIcons(now.ui, now.w);
+    sizeIcons(now.ui);
     el('hud').dataset.size = now.size;
     el('hud').toggleAttribute('data-beside', now.beside);
+    el('hud').toggleAttribute('data-few-icons', few(now.w));
     if (was !== now.size && G.room) changed();
     settle();
   };

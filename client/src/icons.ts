@@ -90,10 +90,9 @@ export const dots = (scale: number) => ({ small: Math.max(1, Math.round(scale - 
 /** Whether the boxes are so narrow, on a small phone or just before they stand as on one, that more of the words stand alone. */
 export const few = (width: number) => width < 380 || (width >= 600 && width < 700);
 
-/** Sets the size of all icons for boxes that are drawn `ui` times as big, in a window `width` of their own pixels wide. */
-export function sizeIcons(ui: number, width: number) {
+/** Sets the size of all icons for boxes that are drawn `ui` times as big. */
+export function sizeIcons(ui: number) {
   const scale = ui * (globalThis.devicePixelRatio || 1), { small, big } = dots(scale), { style } = document.documentElement;
   style.setProperty('--dot', `${small / scale}px`);
   style.setProperty('--dot-big', `${big / scale}px`);
-  document.documentElement.toggleAttribute('data-few-icons', few(width));
 }
