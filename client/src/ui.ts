@@ -1103,8 +1103,8 @@ function drawParty(room: RoomView) {
     h('div', { class: 'row between party-head' },
       h('span', { class: 'pix' }, `Party: ${room.players.length}${room.away.length ? `, ${room.away.length} away` : ''}`),
       h('div', { class: 'row' },
-        tool(folded ? 'unfold' : 'fold', folded ? 'Show' : 'Hide', () => { local.set(key, folded ? '1' : '0'); renderParty(G.room!); }, { 'data-key': 'fold', 'aria-expanded': String(!folded), tip: folded ? 'Show the party list' : 'Hide the party list' }),
-        tool('settings', 'Settings', toggleSettings, { 'data-key': 'settings', 'aria-haspopup': 'dialog', 'aria-controls': 'settings', 'aria-expanded': String(!$('settings').hidden) }))),
+        tool('settings', 'Settings', toggleSettings, { 'data-key': 'settings', 'aria-haspopup': 'dialog', 'aria-controls': 'settings', 'aria-expanded': String(!$('settings').hidden) }),
+        tool(folded ? 'unfold' : 'fold', folded ? 'Show' : 'Hide', () => { local.set(key, folded ? '1' : '0'); renderParty(G.room!); }, { 'data-key': 'fold', 'aria-expanded': String(!folded), tip: folded ? 'Show the party list' : 'Hide the party list' }))),
     readyIn(room.phase) ? readyButton(room) : '');
   $('party').hidden = folded;
   // The buttons beside a hero show while the mouse is over them, or a key has reached them.
