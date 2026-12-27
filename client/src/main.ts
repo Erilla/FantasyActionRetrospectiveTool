@@ -9,6 +9,7 @@ import * as game from './game';
 import * as ui from './ui';
 import { arrange } from './hud';
 import { startHints } from './hints';
+import { startTips } from './tips';
 import { hush, sfx, tuneNow } from './audio';
 import { groupPhoto } from './photo';
 import { heroSprite } from './sprites';
@@ -255,6 +256,7 @@ ui.uiHooks.challenge = (to) => game.challenge(to);
 ui.uiHooks.photo = groupPhoto;
 $('prompt').addEventListener('click', () => game.interact());
 ui.init();
+startTips($('tip'));
 arrange(() => ui.update(G.room!));
 Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, heading: game.heading, pos: game.myPos, room: () => G.room, arena: game.arenaStage, tune: tuneNow } });
 

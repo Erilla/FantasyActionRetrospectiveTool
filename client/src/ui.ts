@@ -46,6 +46,17 @@ function say(el: HTMLElement, words: string, pic?: Pic) {
   el.dataset.pic = pic ?? '';
   el.replaceChildren(...(pic ? [picture(pic), words] : [words]));
 }
+/** Makes a button show an icon alone, with its name there for screen readers and `tip` as the label beside it (see tips.ts). */
+function face(button: HTMLElement, pic: IconName, name: string, tip = name) {
+  button.classList.add('tool');
+  button.dataset.tip = tip;
+  if (tip !== name) button.setAttribute('aria-description', tip);
+  button.replaceChildren(icon(pic, true), h('span', { class: 'word' }, name));
+  return button;
+}
+/** A button that is an icon alone: for common tools whose picture is plain, never for what a wrong press does to everyone. */
+const tool = (pic: IconName, name: string, onclick: () => void, { tip = name, ...attrs }: { tip?: string } & Record<string, unknown> = {}) =>
+  face(h('button', { type: 'button', onclick, ...attrs }), pic, name, tip);
 const coin = (c: Coin, extra = '') => h('span', { class: `coin ${c} ${extra}`, title: c });
 
 /**
@@ -361,7 +372,7 @@ export function openPanel(id: PanelId, focus = true) {
   panel.replaceChildren(
     h('div', { class: 'row between' },
       h('div', {}, h('h2', {}, icon(head.pic, true), head.title), h('div', { class: 'dim' }, head.q)),
-      h('button', { class: 'x', onclick: closePanel, title: 'Close', 'aria-label': 'Close' }, icon('close'))),
+      tool('close', 'Close', closePanel)),
     listEl,
   );
   cardForm = null;
@@ -504,7 +515,7 @@ const editBox = (e: Editing) =>
       h('button', { class: 'mini primary', onclick: () => e.save() }, 'Save'),
       h('button', { class: 'mini', onclick: () => e.stop() }, 'Cancel')));
 /** The Edit button for one of your own cards (none while it is already being edited). */
-const editButton = (card: CardView): Kid => !isEdited(card.id) && h('button', { class: 'mini', title: 'Reword your card', onclick: () => startEdit(card, false) }, icon('edit'), 'Edit');
+const editButton = (card: CardView): Kid => !isEdited(card.id) && tool('edit', 'Edit', () => startEdit(card, false), { tip: 'Edit your card' });
 
 /** The card being dragged (or picked by a click) to muster it into another. */
 let moving: string | null = null;
@@ -540,7 +551,7 @@ function cardRow(group: Group, room: RoomView): HTMLElement {
   const grouped = group.members.length > 0;
   const naming = grouped && editing.get(draftKey.name(card.id));
   if (room.phase === 'gather') {
-    if (card.mine) side.append(...[editButton(card), h('button', { class: 'mini danger', onclick: steady(() => G.send({ t: 'delCard', id: card.id })) }, icon('delete'), 'Burn')].filter((k): k is HTMLElement => !!k));
+    if (card.mine) side.append(...[editButton(card), tool('delete', 'Burn', steady(() => G.send({ t: 'delCard', id: card.id })), { class: 'danger', tip: 'Burn this card' })].filter((k): k is HTMLElement => !!k));
   } else if (room.phase === 'muster') {
     const edit = !grouped && card.mine && editButton(card);
     if (edit) side.append(edit);
@@ -592,7 +603,7 @@ function actionRow(a: ActionView, room: RoomView): HTMLElement {
     h('span', { class: 't' }, a.text),
     h('div', { class: 'side' },
       ownerTag(a.owner),
-      a.removable && h('button', { class: 'mini danger x', title: 'Remove this quest', 'aria-label': 'Remove this quest', onclick: steady(() => G.send({ t: 'delAction', id: a.id })) }, icon('delete'))));
+      a.removable && tool('delete', 'Remove this quest', steady(() => G.send({ t: 'delAction', id: a.id })), { class: 'danger' })));
 }
 
 /** Every hero's numbers, for the curious. */
@@ -648,9 +659,9 @@ function renderPanel(room: RoomView) {
     };
     listEl.replaceChildren(
       h('div', { class: 'row takeaway' },
-        h('button', { class: 'primary', onclick: () => copy(md, 'Copied as Markdown', 'Could not copy; select the text instead') }, icon('copy'), 'Copy as Markdown'),
-        h('button', { onclick: download }, icon('download'), 'Download .md'),
-        room.phase === 'chronicle' && h('button', { 'data-key': 'photo', disabled: posing, onclick: () => void takePhoto() }, icon('photo'), photo ? 'New group photo' : 'Group photo'),
+        tool('copy', 'Copy as Markdown', () => void copy(md, 'Copied as Markdown', 'Could not copy; select the text instead'), { class: 'primary' }),
+        tool('download', 'Download .md', download),
+        room.phase === 'chronicle' && tool('photo', photo ? 'New group photo' : 'Group photo', () => void takePhoto(), { 'data-key': 'photo', disabled: posing }),
         h('span', { class: 'dim' }, 'A plain retrospective: cards, votes, actions, mood and Tavern Tales.')),
       room.phase === 'chronicle' && photo ? photoBox(room, photo) : '',
       won.length ? h('div', { class: 'awards' }, h('h3', {}, 'Tavern Tales'),
@@ -761,7 +772,7 @@ function photoBox(room: RoomView, { canvas, names }: Photo) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }, 'image/png');
   return h('div', { class: 'photo' }, canvas,
-    h('div', { class: 'row takeaway' }, h('button', { class: 'primary', 'data-key': 'photo save', onclick: save }, icon('download'), 'Download PNG'),
+    h('div', { class: 'row takeaway' }, tool('download', 'Download PNG', save, { class: 'primary', 'data-key': 'photo save' }),
       h('span', { class: 'dim' }, 'Everyone who was here when you took it. No cards or votes are in it.')));
 }
 
@@ -890,8 +901,8 @@ function renderTopLeft(room: RoomView) {
     h('div', { class: 'row between' },
       h('div', {}, h('div', { class: 'pix code' }, room.code)),
       h('div', { class: 'row' },
-        h('button', { class: 'mini', onclick: () => copy(location.href, 'Invite link copied', location.href) }, icon('invite'), 'Invite'),
-        canSeeChronicle(room) && h('button', { class: 'mini', onclick: () => openPanel('chronicle') }, icon('chronicle'), 'Chronicle'))),
+        tool('invite', 'Invite', () => void copy(location.href, 'Invite link copied', location.href), { tip: 'Invite: copy the link' }),
+        canSeeChronicle(room) && tool('chronicle', 'Chronicle', () => openPanel('chronicle')))),
     h('div', { class: 'steps' }, ...PHASES.map((p, i) => h('span', { class: i === at ? 'on' : i < at ? 'done' : '', title: PHASE[p].name }, icon(p), PHASE[p].name))));
 }
 
@@ -969,8 +980,13 @@ function readyButton(room: RoomView) {
 /** A button that turns the sound effects or the music on and off, and a slider for how loud they are. */
 const SOUND_PIC = { sfx: ['sound', 'soundOff'], music: ['music', 'musicOff'] } as const;
 function soundRow(which: 'sfx' | 'music', label: string) {
-  const says = () => { say(button, `${label} ${settings[which] ? 'on' : 'off'}`, SOUND_PIC[which][settings[which] ? 0 : 1]); slider.value = String(volume[which]); slider.className = settings[which] ? '' : 'off'; };
-  const button = h('button', { class: 'mini', onclick: () => { toggle(which); says(); } });
+  const says = () => {
+    const name = `${label} ${settings[which] ? 'on' : 'off'}`;
+    if (button.textContent !== name) face(button, SOUND_PIC[which][settings[which] ? 0 : 1], name);
+    slider.value = String(volume[which]);
+    slider.className = settings[which] ? '' : 'off';
+  };
+  const button = h('button', { onclick: () => { toggle(which); says(); } });
   const slider = h('input', {
     type: 'range', min: 0, max: 100, step: 5, 'aria-label': `${label} volume`, title: `${label} volume`,
     oninput: () => { setVolume(which, Number(slider.value)); says(); },
@@ -989,7 +1005,7 @@ function toggleSettings() {
   if (closeSettings()) return;
   const sound = soundRow('sfx', 'Sound');
   box.replaceChildren(
-    h('div', { class: 'row between' }, h('h2', { id: 'settings-title' }, icon('settings', true), 'Settings'), h('button', { class: 'x', onclick: closeSettings, title: 'Close', 'aria-label': 'Close' }, icon('close'))),
+    h('div', { class: 'row between' }, h('h2', { id: 'settings-title' }, icon('settings', true), 'Settings'), tool('close', 'Close', closeSettings)),
     sound, soundRow('music', 'Music'));
   box.hidden = false;
   settingsOpener()?.setAttribute('aria-expanded', 'true');
@@ -1032,8 +1048,8 @@ function drawParty(room: RoomView) {
     h('div', { class: 'row between party-head' },
       h('span', { class: 'pix' }, `Party: ${room.players.length}${room.away.length ? `, ${room.away.length} away` : ''}`),
       h('div', { class: 'row' },
-        h('button', { class: 'mini tiny', 'aria-expanded': String(!folded), title: folded ? 'Show the party list' : 'Fold the party list away', onclick: () => { local.set(key, folded ? '1' : '0'); renderParty(G.room!); } }, icon(folded ? 'unfold' : 'fold'), folded ? 'Show' : 'Hide'),
-        h('button', { class: 'mini tiny', 'data-key': 'settings', title: 'Settings', 'aria-haspopup': 'dialog', 'aria-controls': 'settings', 'aria-expanded': String(!$('settings').hidden), onclick: toggleSettings }, icon('settings'), h('span', { class: 'word' }, 'Settings')))),
+        tool(folded ? 'unfold' : 'fold', folded ? 'Show' : 'Hide', () => { local.set(key, folded ? '1' : '0'); renderParty(G.room!); }, { 'data-key': 'fold', 'aria-expanded': String(!folded), tip: folded ? 'Show the party list' : 'Hide the party list' }),
+        tool('settings', 'Settings', toggleSettings, { 'data-key': 'settings', 'aria-haspopup': 'dialog', 'aria-controls': 'settings', 'aria-expanded': String(!$('settings').hidden) }))),
     readyIn(room.phase) ? readyButton(room) : '');
   $('party').hidden = folded;
   // The buttons beside a hero show while the mouse is over them, or a key has reached them.
@@ -1045,7 +1061,7 @@ function drawParty(room: RoomView) {
         classBadge(p.cultist ? 'cultist' : p.cls),
         p.id !== room.you.id && h('span', { class: 'acts' },
           isGm && askButton(`gm ${p.id}`, 'Make GM', `Hand the Game Master's staff to ${p.name}`, () => G.send({ t: 'giveGm', to: p.id }), 'gm'),
-          h('button', { class: 'mini tiny', disabled: busy, title: why || `Challenge ${p.name} to a duel`, onclick: () => uiHooks.challenge(p.id) }, icon('duel'), 'Duel'))))), ...awayList(room)]));
+          tool('duel', 'Duel', () => uiHooks.challenge(p.id), { disabled: busy, tip: why || `Challenge ${p.name} to a duel` }))))), ...awayList(room)]));
   for (const [was, top] of scrolled) for (const el of document.querySelectorAll('.party')) if (el.className === was) el.scrollTop = top;
 }
 
@@ -1436,7 +1452,7 @@ function renderTimer(room: RoomView) {
   el.classList.toggle('up', timer.up);
   el.replaceChildren(...(timer.up
     ? [h('b', { class: 'pix' }, icon('timer'), "Time's up!"), h('div', { class: 'dim' }, 'The Game Master decides when to move on.')]
-    : [h('div', { class: 'row between' }, h('span', { class: 'pix' }, icon('timer'), 'Time left'), timerClock)]));
+    : [h('div', { class: 'row between' }, h('span', { class: 'pix', 'data-tip': 'Time left' }, icon('timer', true), h('span', { class: 'word' }, 'Time left')), timerClock)]));
   tickClocks();
 }
 

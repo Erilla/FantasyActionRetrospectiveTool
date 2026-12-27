@@ -57,7 +57,6 @@ button.primary { background: #7fc95a; box-shadow: inset 0 2px 0 #b5ec8a, inset 0
 button.primary:hover:not(:disabled) { background: #93dc6c; }
 button.danger { background: #ec8a74; box-shadow: inset 0 2px 0 #ffb8a6, inset 0 -2px 0 #c0553f, 0 3px 0 var(--ink); }
 button.mini { padding: 4px 6px; }
-button.x { padding: 4px 7px; }
 
 /*
  * Icons, drawn by icons.ts 12 pixels wide and high. It also sets --dot and --dot-big, the size of one of those pixels.
@@ -69,7 +68,13 @@ button.x { padding: 4px 7px; }
 h2 .icon.big { margin-right: 8px; }
 :is(.dim, .about, .xp) > .icon { --cap: .7em; }
 button > .icon:first-child { margin-left: -2px; }
-button.x > .icon { margin-inline: -1px; }
+/* a button that is an icon alone, with its name for screen readers only; under a finger it is bigger */
+.word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+button.tool { position: relative; display: inline-grid; place-items: center; flex: none; min-width: 28px; min-height: 28px; padding: 1px; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button.tool > .icon { margin: 0; }
+@media (pointer: coarse) { button.tool { min-width: 40px; min-height: 40px; } }
+#hud > #tip { z-index: 10; width: max-content; max-width: min(260px, calc(var(--w) - 12px)); padding: 6px 8px; font: 8px/1.5 var(--pixel); text-align: center; color: #ffe9a8; background: var(--ink); border: 2px solid var(--gold); pointer-events: none; overflow-wrap: anywhere; }
+#hud > #tip[hidden] { display: none; }
 
 /* title screen */
 .screen { position: fixed; inset: 0; display: grid; place-items: center; background: linear-gradient(#8fd3f4 0%, #c9ecd0 55%, #6cb545 55%, #559c38 100%); overflow: auto; padding: 16px; }
@@ -115,9 +120,7 @@ button.x > .icon { margin-inline: -1px; }
 .row { display: flex; align-items: center; gap: 8px; }
 .row.between { justify-content: space-between; }
 .dim { color: var(--dim); }
-.code { color: var(--head); font-size: 10px; letter-spacing: 1px; }
-#hud-tl .row { flex-wrap: wrap; gap: 5px; }
-[data-size=full] #hud-tl button { padding-inline: 4px; }
+.code { color: var(--head); letter-spacing: 1px; }
 .steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-top: 10px; }
 .steps span { grid-column: span 2; white-space: nowrap; font: 8px var(--pixel); text-align: center; padding: 5px 0; background: #ecd19a; color: #6a4a2a; }
 .steps span:nth-child(n + 4) { grid-column: span 3; }
@@ -141,6 +144,8 @@ button.x > .icon { margin-inline: -1px; }
 #timer { padding: 9px 12px; }
 #timer .pix { font-size: 8px; font-weight: normal; }
 #timer b.pix { font-size: 12px; color: var(--head); }
+#timer:not(.up) { align-self: flex-end; }
+#timer .row > .pix { position: relative; }
 #timer .dim { font-size: 11px; margin-top: 4px; }
 #timer.up { border-color: var(--gold); background: #fff2c0; }
 .party .gm-tag { flex: none; margin-right: auto; padding: 3px 4px 2px; font: 8px/1 var(--pixel); background: var(--head); color: #fff2cc; }
@@ -152,7 +157,7 @@ button.x > .icon { margin-inline: -1px; }
 #duel-far b.pix { font-size: 8px; font-weight: normal; white-space: nowrap; overflow-wrap: normal; }
 /* the ring is at the right of the world, where the party list would hide the hero you fight */
 #hud.fighting :is(.roll, .ready-btn, .party-head button:not([data-key=settings])) { display: none; }
-#hud.fighting .party-head { margin-bottom: 0; column-gap: 0; }
+#hud.fighting .party-head { margin-bottom: 0; }
 #duel-far .dim { font-size: 11px; }
 #ask { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(380px, calc(var(--w) - 24px)); z-index: 6; border-color: var(--gold); display: grid; gap: 8px; text-align: center; box-shadow: 0 0 0 100vmax rgba(20, 12, 4, 0.35), 0 8px 0 rgba(0, 0, 0, 0.3); }
 #ask[hidden] { display: none; }
@@ -162,13 +167,16 @@ button.x > .icon { margin-inline: -1px; }
 .party li { align-items: center; }
 .party li > span { white-space: nowrap; }
 .party li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.party-head { flex-wrap: wrap; gap: 6px 5px; margin-bottom: 6px; font-size: 8px; line-height: 1.6; color: var(--dim); }
-button.tiny { padding: 3px; }
-.party-head .row { gap: 5px; }
+.party-head { flex-wrap: wrap; gap: 6px 8px; margin-bottom: 6px; font-size: 8px; line-height: 1.6; color: var(--dim); }
+button.tiny { padding: 3px 5px; }
+.party-head .row { gap: 5px; margin-left: auto; }
 .party li { position: relative; }
 .party .badge { --d: var(--dot-big, 2px); flex: none; }
-.party .acts { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; padding-left: 6px; background: var(--panel); opacity: 0; }
+.party .acts { position: absolute; right: 0; top: -3px; bottom: -3px; display: flex; align-items: center; gap: 4px; padding-left: 6px; background: var(--panel); opacity: 0; }
 .party li:hover .acts, .party li.asking .acts, .party .acts:focus-within { opacity: 1; }
+/* no taller than the row can bear */
+.party .tool { min-width: 24px; min-height: 24px; }
+.party .tool > .icon { --d: var(--dot, 1px); }
 /* with no mouse to hover with, they always show */
 @media (hover: none) {
   .party .acts { position: static; opacity: 1; padding-left: 0; margin-left: auto; }
@@ -189,6 +197,7 @@ button.tiny { padding: 3px; }
 #hud:has(#settings:not([hidden])) #hud-upper { z-index: 6; }
 #settings h2 { margin: 0; }
 #settings .sound { margin-top: 10px; }
+#settings .sound .tool { flex: none; padding: 1px; }
 #settings .sound button { flex: 0 0 84px; white-space: nowrap; padding-inline: 4px; }
 /* the slider: dimmed while what it is for is off */
 input[type=range] { appearance: none; flex: 1; min-width: 0; height: 22px; margin: 0; padding: 0; background: none; border: 0; }
@@ -376,14 +385,10 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 #hud:not([data-size=full]) .steps span { padding-inline: 0; }
 #hud:not([data-size=full]) .steps span:not(.on) .icon { margin-inline: -2px; }
 #hud:not([data-size=full]) .steps span.on { padding-inline: 5px; }
-/* the gear says enough here */
-#hud:not([data-size=full]) [data-key=settings] { position: relative; }
-#hud:not([data-size=full]) [data-key=settings] .icon { margin-inline: 3px; }
-#hud:not([data-size=full]) [data-key=settings] .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* and where a line has room for either, the words stay and the icons go */
-#hud:not([data-size=full]) :is(.ready-btn, #timer .row) .icon, #hud:not([data-size=full]) :is(#hud-tl button, .topic-row .tag) .icon, [data-size=phone] [data-key=more] .icon,
+/* where a line has room for either, the words stay and the icons go */
+#hud:not([data-size=full]) :is(.ready-btn, .topic-row .tag) .icon, [data-size=phone] [data-key=more] .icon,
 [data-size=compact] :is(.pick .badge, #gm [data-key^=stage] .icon, #gm .label .icon, #gm .dim + button .icon) { display: none; }
-[data-few-icons] :is([data-size=phone] .steps span:not(.on), .pick, #gm .label, #party-top [aria-expanded]:not([data-key=settings]), #prompt, #duel small) > :is(.icon, .badge) { display: none; }
+[data-few-icons] :is([data-size=phone] .steps span:not(.on), .pick, #gm .label, #prompt, #duel small) > :is(.icon, .badge) { display: none; }
 [data-few-icons] #gm:not(:has(.tally)) .label { min-width: 42px; }
 [data-size=phone] #topic > .row { gap: 4px; }
 [data-size=phone] .about .icon { margin-inline: -2px 2px; }
