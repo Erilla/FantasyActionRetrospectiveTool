@@ -118,7 +118,7 @@ export function arrange(changed: () => void) {
     const was = now.size;
     now = layoutFor(innerWidth, innerHeight, CSS.supports('zoom', '1.25'));
     document.documentElement.style.setProperty('--ui', String(now.ui));
-    sizeIcons(now.ui);
+    sizeIcons(now.ui, now.w);
     el('hud').dataset.size = now.size;
     el('hud').toggleAttribute('data-beside', now.beside);
     if (was !== now.size && G.room) changed();

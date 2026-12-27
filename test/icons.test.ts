@@ -8,7 +8,7 @@ Object.assign(globalThis, { addEventListener() {}, matchMedia: () => ({ matches:
 for (const id of ['banner', 'timer', 'duel', 'duel-far', 'challenge', 'ask']) page[id] = new El('div');
 for (const id of ['settings', 'panel']) page[id].hidden = true;
 
-const { ART, ICONS, INKS, SIDE, dots, icon } = await import('../client/src/icons.ts');
+const { ART, ICONS, INKS, SIDE, dots, few, icon } = await import('../client/src/icons.ts');
 const { G } = await import('../client/src/state.ts');
 const ui = await import('../client/src/ui.ts');
 type Name = keyof typeof ICONS;
@@ -65,6 +65,10 @@ const contrast = (a: number[], b: number[]) => { const [hi, lo] = [light(a), lig
 const css = await import('node:fs').then((fs) => fs.readFileSync(new URL('../client/src/style.css', import.meta.url), 'utf8'));
 const found = (rule: RegExp) => { const m = rule.exec(css); assert.ok(m, String(rule)); return m[1]; };
 const PANEL = rgb(found(/--panel: (#\w{6})/));
+
+test('the narrowest boxes keep the words and leave out icons that would break a line', () => {
+  assert.deepEqual([330, 375, 390, 599, 640, 700, 780, 1280].filter(few), [330, 375, 640]);
+});
 
 test('the outline stands out from every button, under the mouse and greyed out as well', () => {
   const outline = rgb(INKS.k), fade = Number(found(/button:disabled \{ opacity: ([\d.]+)/));

@@ -383,6 +383,8 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 /* and where a line has room for either, the words stay and the icons go */
 #hud:not([data-size=full]) :is(.ready-btn, #timer .row) .icon, #hud:not([data-size=full]) :is(#hud-tl button, .topic-row .tag) .icon, [data-size=phone] [data-key=more] .icon,
 [data-size=compact] :is(.pick .badge, #gm [data-key^=stage] .icon, #gm .label .icon, #gm .dim + button .icon) { display: none; }
+[data-few-icons] :is([data-size=phone] .steps span:not(.on), .pick, #gm .label, #party-top [aria-expanded]:not([data-key=settings]), #prompt, #duel small) > :is(.icon, .badge) { display: none; }
+[data-few-icons] #gm:not(:has(.tally)) .label { min-width: 42px; }
 [data-size=phone] #topic > .row { gap: 4px; }
 [data-size=phone] .about .icon { margin-inline: -2px 2px; }
 #hud:not([data-size=full]) #topic .kind .icon { display: none; }
