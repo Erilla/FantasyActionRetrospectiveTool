@@ -54,12 +54,34 @@ button {
 }
 button:hover:not(:disabled) { background: #ffc46e; }
 button:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 2px 0 #ffd28a, inset 0 -2px 0 #c9772f, 0 1px 0 var(--ink); }
-button:disabled { opacity: .55; }
+button:disabled { opacity: .65; }
 button.primary { background: #7fc95a; box-shadow: inset 0 2px 0 #b5ec8a, inset 0 -2px 0 #4f9a3a, 0 3px 0 var(--ink); }
 button.primary:hover:not(:disabled) { background: #93dc6c; }
 button.danger { background: #ec8a74; box-shadow: inset 0 2px 0 #ffb8a6, inset 0 -2px 0 #c0553f, 0 3px 0 var(--ink); }
 button.mini { padding: 4px 6px; }
-button.x { padding: 4px 7px; }
+
+/*
+ * Icons, drawn by icons.ts 12 pixels wide and high. It also sets --dot and --dot-big, the size of one of those pixels.
+ * They stand level with the capitals beside them, and reach into the padding of a button rather than make it taller.
+ */
+.icon, .badge { --d: var(--dot, 1px); --cap: .875em; width: calc(12 * var(--d)); height: calc(12 * var(--d)); margin: -4px 4px -4px 0; vertical-align: calc((var(--cap) - 12 * var(--d)) / 2 + 4px); image-rendering: pixelated; }
+.badge { width: calc(10 * var(--d)); height: calc(10 * var(--d)); vertical-align: calc((var(--cap) - 10 * var(--d)) / 2 + 4px); }
+.icon.big { --d: var(--dot-big, 2px); }
+h2 .icon.big { margin-right: 8px; }
+:is(.dim, .about, .xp) > .icon { --cap: .7em; }
+button > .icon:first-child { margin-left: -2px; }
+/* a button that is an icon alone, with its name for screen readers only; under a finger it is bigger. A line of words is no taller for it. */
+.word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+button.tool { position: relative; display: inline-grid; place-items: center; flex: none; min-width: 28px; min-height: 28px; margin-block: -4px; padding: 1px; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button.tool > .icon { margin: 0; }
+#hud :is(#hud-tl, .party-head) .row:has(> .tool) { gap: 4px; }
+#settings .sound .tool { flex: none; padding: 1px; margin-block: 0; }
+@media (pointer: coarse) {
+  button.tool { min-width: 40px; min-height: 40px; margin-block: 0; }
+  #party .tool { min-width: 34px; min-height: 34px; }
+}
+#hud > #tip { z-index: 10; width: max-content; max-width: min(260px, calc(var(--w) - 12px)); padding: 6px 8px; font: 8px/1.5 var(--pixel); text-align: center; color: #ffe9a8; background: var(--ink); border: 2px solid var(--gold); pointer-events: none; overflow-wrap: anywhere; }
+#hud > #tip[hidden] { display: none; }
 
 /* title screen */
 .screen { position: fixed; inset: 0; display: grid; place-items: center; background: linear-gradient(#8fd3f4 0%, #c9ecd0 55%, #6cb545 55%, #559c38 100%); overflow: auto; padding: 16px; }
@@ -93,8 +115,12 @@ button.x { padding: 4px 7px; }
 #gm button { white-space: nowrap; }
 #gm:has(.row) { display: grid; gap: 0; }
 #gm .tally { margin-left: auto; }
-#gm .row .label { width: 42px; margin: 0; }
-#gm .row { gap: 6px; }
+#gm .row .label { flex: none; min-width: 42px; margin: 0; white-space: nowrap; }
+#gm .label .icon { margin: -4px 0 -4px 3px; }
+/* the hourglass needs a little more, which the row that counts who is ready can't spare */
+#gm:not(:has(.tally)) .label { min-width: 57px; }
+#gm button:has(.icon) { padding-inline: 6px; }
+#gm .row { gap: 5px; }
 #gm :is(.row, .gm-more) + :is(.row, .gm-more) { margin-top: 9px; border-top: 2px dashed #d9b877; padding-top: 9px; }
 #prompt { grid-column: 2; min-width: 120px; margin-bottom: 4px; font-size: 9px; padding: 11px 15px; background: var(--panel); }
 
@@ -103,7 +129,7 @@ button.x { padding: 4px 7px; }
 .dim { color: var(--dim); }
 .code { color: var(--head); letter-spacing: 1px; }
 .steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-top: 10px; }
-.steps span { grid-column: span 2; font: 8px var(--pixel); text-align: center; padding: 5px 0; background: #ecd19a; color: #6a4a2a; }
+.steps span { grid-column: span 2; white-space: nowrap; font: 8px var(--pixel); text-align: center; padding: 5px 0; background: #ecd19a; color: #6a4a2a; }
 .steps span:nth-child(n + 4) { grid-column: span 3; }
 .steps span.on { background: var(--ink); color: #fff2cc; }
 .steps span.done { background: #cfdc98; color: #1f5c28; }
@@ -125,10 +151,13 @@ button.x { padding: 4px 7px; }
 #timer { padding: 9px 12px; }
 #timer .pix { font-size: 8px; font-weight: normal; }
 #timer b.pix { font-size: 12px; color: var(--head); }
+#timer:not(.up) { align-self: flex-end; }
+#timer .row > .pix { position: relative; }
 #timer .dim { font-size: 11px; margin-top: 4px; }
 #timer.up { border-color: var(--gold); background: #fff2c0; }
 .party .gm-tag { flex: none; margin-right: auto; padding: 3px 4px 2px; font: 8px/1 var(--pixel); background: var(--head); color: #fff2cc; }
-.party .ready { flex: none; margin-left: auto; color: var(--good); font-weight: bold; }
+.party .ready { flex: none; margin-left: auto; line-height: 1; }
+.party .ready .icon, .party .badge { margin: 0; vertical-align: middle; }
 .ready-btn { width: 100%; margin: 0 0 9px; }
 #duel-far { padding: 5px 8px; font-size: 11px; opacity: 0.9; }
 #duel-far[hidden] { display: none; }
@@ -147,10 +176,15 @@ button.x { padding: 4px 7px; }
 .party li > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .party-head { flex-wrap: wrap; gap: 6px 8px; margin-bottom: 6px; font-size: 8px; line-height: 1.6; color: var(--dim); }
 button.tiny { padding: 3px 5px; }
+.party-head .row { margin-left: auto; }
 .party li { position: relative; }
-.party .badge { width: 20px; height: 20px; flex: none; image-rendering: pixelated; }
-.party .acts { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; padding-left: 6px; background: var(--panel); opacity: 0; }
+.party .badge { --d: var(--dot-big, 2px); flex: none; }
+.party .acts { position: absolute; right: 0; top: -3px; bottom: -3px; display: flex; align-items: center; gap: 4px; padding-left: 6px; background: var(--panel); opacity: 0; }
 .party li:hover .acts, .party li.asking .acts, .party .acts:focus-within { opacity: 1; }
+/* a button may stand a little out of its row, which must not make the list scroll */
+#party .party:not(.away) { padding-block: 4px; margin-block: -4px; }
+#party .party:not(.away):not(:last-child) { margin-bottom: 4px; }
+.party .tool { min-width: 24px; min-height: 24px; padding: 0; }
 /* with no mouse to hover with, they always show */
 @media (hover: none) {
   .party .acts { position: static; opacity: 1; padding-left: 0; margin-left: auto; }
@@ -229,6 +263,8 @@ input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 12px; heigh
 .bar > i { display: block; height: 100%; background: #6fdc5a; }
 .bar.hp > i { background: #e05050; box-shadow: inset 0 2px 0 #ff8a7a; }
 .bar.hp { height: 12px; }
+.life { gap: 2px; margin: 5px 0 2px; }
+.life .bar { flex: 1; margin: 0; }
 
 .coin {
   display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -3px;
@@ -249,7 +285,7 @@ input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 12px; heigh
 /* the "Add card" box: the kinds side by side, in the colours of their cards */
 #panel .quick { margin: 0; }
 .quick .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
-.quick .kinds label { position: relative; margin: 0; min-height: 40px; padding: 8px 6px; display: grid; place-items: center; text-align: center; line-height: 1.5; text-transform: none; background: #fff6dc; border: 1px solid #d9b877; border-bottom: 5px solid var(--line); }
+.quick .kinds label { position: relative; margin: 0; min-height: 40px; padding: 8px 6px; display: grid; gap: 7px; place-items: center; align-content: center; text-align: center; line-height: 1.5; text-transform: none; background: #fff6dc; border: 1px solid #d9b877; border-bottom: 5px solid var(--line); }
 .quick .kinds .treasure { border-bottom-color: #e8a820; }
 .quick .kinds .monster { border-bottom-color: var(--bad); }
 .quick .kinds .quest { border-bottom-color: #3f7fc0; }
@@ -341,7 +377,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .topic-row .coins { justify-self: end; font-size: 11px; white-space: nowrap; }
 .topic-row .coins > span { margin-left: 6px; }
 .topic-row .coin { width: 11px; height: 11px; margin-left: 2px; vertical-align: -2px; border-width: 1px; }
-#topic .kind + span { flex: 1; min-width: 130px; text-align: right; }
+#topic .kind + span { flex: 1; min-width: 112px; text-align: right; }
 #topic .text { font-size: 15px; font-weight: bold; margin: 6px 0; overflow-wrap: anywhere; max-height: max(4.5em, calc(var(--h) * .24)); overflow-y: auto; }
 #topic .text.long { font-size: 13px; }
 /* a shadow at the edge says there is more that way */
@@ -377,10 +413,24 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 /* only the stage the party is in is named */
 #hud:not([data-size=full]) .steps { display: flex; }
 #hud:not([data-size=full]) .steps span:not(.on) { flex: 1; font-size: 0; }
-#hud:not([data-size=full]) .steps span.on { padding-inline: 8px; }
+#hud:not([data-size=full]) .steps span { padding-inline: 0; }
+#hud:not([data-size=full]) .steps span:not(.on) .icon { margin-inline: -2px; }
+#hud:not([data-size=full]) .steps span.on { padding-inline: 5px; }
+/* where a line has room for either, the words stay and the icons go */
+#hud:not([data-size=full]) :is(.ready-btn, .topic-row .tag) .icon, [data-size=phone] [data-key=more] .icon,
+[data-size=compact] :is(.pick .badge, #gm [data-key^=stage] .icon, #gm .label .icon, #gm .dim + button .icon) { display: none; }
+[data-few-icons] :is([data-size=phone] .steps span:not(.on), .pick, #gm .label, #prompt, #duel small) > :is(.icon, .badge) { display: none; }
+[data-few-icons] #gm:not(:has(.tally)) .label { min-width: 42px; }
+[data-size=phone] #topic > .row { gap: 4px; }
+[data-size=phone] .about .icon { margin-inline: -2px 2px; }
+#hud:not([data-size=full]) #topic .kind .icon { display: none; }
+#hud[data-size=compact] #gm .label { min-width: 42px; }
+[data-size=compact] #gm button { padding-inline: 8px; }
+[data-size=compact] #prompt { padding-inline: 9px; }
 #hud:not([data-size=full]) #hud-tr { position: relative; }
 #hud:not([data-size=full]) .party-head, #hud:not([data-size=full]) .ready-btn { margin-bottom: 0; }
 #hud:not([data-size=full]) .ready-btn { margin-top: 8px; }
+#hud:not([data-size=full]):not([data-size=phone][data-few-icons]) .party-head { flex-wrap: nowrap; }
 #hud:not([data-size=full]) .roll { position: absolute; z-index: 1; top: calc(100% + 4px); right: -3px; width: 262px; max-height: min(420px, calc(var(--h) * .55)); padding: 12px; background: var(--panel); border: 3px solid var(--ink); }
 #hud:not([data-size=full]) #hud-bl { position: relative; width: auto; display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
 #hud:not([data-size=full]) :is(#hud-bl .bar, #hud-bl .xp) { display: none; }
@@ -533,6 +583,7 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 /* what players typed: each piece finds its own direction (Arabic, Hebrew), and long words break and stay inside */
 .cards .t, #topic .text, #topic li, #ask .text, .awards li span, .stats td, pre.chronicle, .party li > span:first-child, #duel .who, .tag, input, textarea { unicode-bidi: plaintext; }
 .toast, #prompt, #topic li, #ask, .awards li, #challenge, #duel-far, #gm { overflow-wrap: anywhere; }
+#prompt > :is(.icon, .badge) { margin-right: 7px; }
 .awards li > * { min-width: 0; }
 /* on a phone the buttons of a card, and the names of an award, get a line of their own */
 [data-size=phone] .cards li { flex-wrap: wrap; }
@@ -558,4 +609,4 @@ pre.chronicle { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff
 .takeaway button { white-space: nowrap; }
 .takeaway span { flex: 1; min-width: 200px; }
 .photo { margin-bottom: 10px; }
-.photo canvas { display: block; width: 100%; height: auto; border: 3px solid var(--ink); margin-bottom: 8px; }
+.photo > canvas { display: block; width: 100%; height: auto; border: 3px solid var(--ink); margin-bottom: 8px; }

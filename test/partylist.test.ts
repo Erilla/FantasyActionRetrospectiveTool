@@ -69,7 +69,7 @@ for (const [what, more] of Object.entries<object>({
 });
 
 test('it says who is in the ring, and whom you wait for', () => {
-  const why = () => buttons('Duel').map((b) => b.attrs.title)[0];
+  const why = () => buttons('Duel').map((b) => b.dataset.tip)[0];
   renderParty(room({ duel }));
   assert.match(why(), /Bram vs Cora/);
   renderParty(room({ duel: { ...duel, names: ['Bram', 'Dain'] } }));

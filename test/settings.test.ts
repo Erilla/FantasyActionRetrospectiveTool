@@ -23,7 +23,7 @@ const room = (more: object = {}) => G.room = {
   code: 'SETS', phase: 'vote', gm: 'Ada', gmOnline: true, you: { id: 1, name: 'Ada' }, players: [], away: [], cards: [], actions: [],
   topicOrder: [], topicId: null, timer: null, duel: null, challenge: null, challenging: null, ...more,
 } as unknown as RoomView;
-const button = (text: string, from: El) => from.querySelectorAll('button').find((b) => b.textContent === text)!;
+const button = (text: string, from: El) => from.querySelectorAll('button').find((b) => (b.attrs['aria-label'] ?? b.textContent) === text)!;
 const opener = () => button('Settings', page['party-top']);
 const sliders = () => page.settings.querySelectorAll('input').filter((i) => i.attrs.type === 'range');
 const escape = () => { for (const fn of heard) fn({ key: 'Escape' }); };
@@ -98,7 +98,7 @@ test('opened with the keyboard it has the keyboard, and with the mouse the game 
 
 test('X and Escape close it and give the keyboard back to the button', () => {
   G.tabbing = true;
-  for (const close of [() => button('X', page.settings).fire('click'), escape]) {
+  for (const close of [() => button('Close', page.settings).fire('click'), escape]) {
     opener().fire('click');
     close();
     assert.equal(page.settings.hidden, true);

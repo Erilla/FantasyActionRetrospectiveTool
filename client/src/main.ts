@@ -9,6 +9,7 @@ import * as game from './game';
 import * as ui from './ui';
 import { arrange } from './hud';
 import { startHints } from './hints';
+import { startTips } from './tips';
 import { hush, sfx, tuneNow } from './audio';
 import { groupPhoto } from './photo';
 import { heroSprite } from './sprites';
@@ -81,7 +82,7 @@ function lost() {
   if (G.stopped) ui.coverWaits();
   else if (started) {
     ui.setTrouble({ title: 'Connection lost', text: 'Trying to get back to the realm. What you see may be out of date, and what you do now is not sent.' });
-    ui.toast('Connection lost. Reconnecting…', 3.2, true);
+    ui.toast('Connection lost. Reconnecting…', 3.2, true, 'trouble');
   } else {
     foundButton.hidden = true;
     refusedBox.querySelector('p')!.textContent = 'The server is not answering. Trying again…';
@@ -139,7 +140,7 @@ G.send = (msg: ClientMsg) => {
   // Walking about is not worth a word; anything else was meant to do something.
   if (started && !G.stopped && msg.t !== 'move' && performance.now() - toldAt > 1500) {
     toldAt = performance.now();
-    ui.toast('Not connected, so that was not sent. Try again in a moment.', 4, true);
+    ui.toast('Not connected, so that was not sent. Try again in a moment.', 4, true, 'trouble');
   }
   return false;
 };
@@ -153,8 +154,8 @@ function levelUp(name: string, level: number) {
     const all = risen;
     risen = [];
     sfx.levelUp();
-    if (all.length > 3) ui.toast(`${all.length} heroes levelled up!`);
-    else for (const r of all) ui.toast(`${r.name} reached level ${r.level}!`);
+    if (all.length > 3) ui.toast(`${all.length} heroes levelled up!`, undefined, false, 'xp');
+    else for (const r of all) ui.toast(`${r.name} reached level ${r.level}!`, undefined, false, 'xp');
   }, 60);
 }
 
@@ -213,12 +214,12 @@ function onMessage(msg: ServerMsg) {
       game.onFx(fx);
       if (fx.k === 'coin') sfx.coin();
       if (fx.k === 'card') sfx.card();
-      if (fx.k === 'quest') { sfx.quest(); ui.toast('A quest is pledged!'); }
-      if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner || 'the party'}.`); }
+      if (fx.k === 'quest') { sfx.quest(); ui.toast('A quest is pledged!', undefined, false, 'quest'); }
+      if (fx.k === 'questDone') { sfx.questDone(); ui.toast(`Quest complete! Glory to ${fx.owner || 'the party'}.`, undefined, false, 'quest'); }
       if (fx.k === 'levelUp') levelUp(fx.name, fx.level);
       if (fx.k === 'cultist') { sfx.whisper(); ui.toast(`${fx.name} has heard the whispers…`); }
-      if (fx.k === 'slain') ui.toast('The monster is slain!');
-      if (fx.k === 'duelStart') ui.toast(`${fx.names[0]} and ${fx.names[1]} step into the Proving Grounds!`);
+      if (fx.k === 'slain') ui.toast('The monster is slain!', undefined, false, 'slain');
+      if (fx.k === 'duelStart') ui.toast(`${fx.names[0]} and ${fx.names[1]} step into the Proving Grounds!`, undefined, false, 'duel');
       if (fx.k === 'duelEnd') {
         const { win, lose } = fx;
         ui.toast(fx.how === 'finale' ? 'The dragon is here: the duel is called off.' : fx.how === 'closed' ? 'The Proving Grounds close for the gather: the duel is called off.' : !win ? 'Time! The duel is a draw.' : {
@@ -227,16 +228,16 @@ function onMessage(msg: ServerMsg) {
           left: `${lose} has fled the realm. ${win} wins the duel!`,
           time: `Time! ${win} wins the duel on hit points.`,
           closed: '', finale: '',
-        }[fx.how]);
+        }[fx.how], undefined, false, 'duel');
       }
-      if (fx.k === 'timeUp') { sfx.timeUp(); ui.toast('The hourglass has run out: time is up!', 6, true); }
+      if (fx.k === 'timeUp') { sfx.timeUp(); ui.toast('The hourglass has run out: time is up!', 6, true, 'timer'); }
       if (fx.k === 'phase') {
         sfx.phase();
         // The bar and the Proving Grounds open once the gather is over, and shut if the party goes back to it (the arena opens for the adventure: see game.ts).
         const was = G.room?.phase;
         if (closedIn(was) && !closedIn(fx.phase)) setTimeout(() => ui.toast('The bar and the Proving Grounds are open!'), 400);
         if (!closedIn(was) && closedIn(fx.phase)) setTimeout(() => ui.toast('The bar and the Proving Grounds close for the gather.'), 400);
-        ui.toast({ gather: 'Back to the gathering!', muster: 'All is revealed: muster the cards!', vote: 'Pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase]);
+        ui.toast({ gather: 'Back to the gathering!', muster: 'All is revealed: muster the cards!', vote: 'Pay your tribute!', adventure: 'To the arena!', chronicle: 'The chronicle is written.' }[fx.phase], undefined, false, fx.phase);
       }
       break;
     }
@@ -254,6 +255,7 @@ game.hooks.onNearRing = ui.setNearRing;
 ui.uiHooks.challenge = (to) => game.challenge(to);
 ui.uiHooks.photo = groupPhoto;
 $('prompt').addEventListener('click', () => game.interact());
+startTips($('tip'));
 ui.init();
 arrange(() => ui.update(G.room!), ui.refreshSettings);
 Object.assign(window, { rq: { walkTo: game.walkTo, arrived: game.arrived, heading: game.heading, pos: game.myPos, room: () => G.room, arena: game.arenaStage, tune: tuneNow } });

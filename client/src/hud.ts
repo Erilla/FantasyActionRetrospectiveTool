@@ -1,3 +1,4 @@
+import { few, sizeIcons } from './icons';
 import { TEXT, onPrefs, prefs } from './prefs';
 import { G } from './state';
 
@@ -141,11 +142,13 @@ export function arrange(changed: () => void, fitted = () => {}) {
     const was = now.size;
     now = layoutFor(innerWidth, innerHeight, CSS.supports('zoom', '1.25'), TEXT[prefs.text]);
     root.style.setProperty('--ui', String(now.ui));
+    sizeIcons(now.ui);
     root.style.setProperty('--w', `${now.w}px`);
     Object.assign(root.dataset, under(now));
     root.toggleAttribute('data-calm', prefs.calm);
     el('hud').dataset.size = now.size;
     el('hud').toggleAttribute('data-beside', now.beside);
+    el('hud').toggleAttribute('data-few-icons', few(now.w));
     if (was !== now.size && G.room) changed();
     settle();
     fitted();
