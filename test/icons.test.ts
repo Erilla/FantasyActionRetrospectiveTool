@@ -8,6 +8,7 @@ Object.assign(globalThis, { addEventListener() {}, matchMedia: () => ({ matches:
 for (const id of ['banner', 'timer', 'duel', 'duel-far', 'challenge', 'ask']) page[id] = new El('div');
 for (const id of ['settings', 'panel']) page[id].hidden = true;
 
+const { tipPlace } = await import('../client/src/tips.ts');
 const { ART, ICONS, INKS, SIDE, dots, few, icon } = await import('../client/src/icons.ts');
 const { G } = await import('../client/src/state.ts');
 const ui = await import('../client/src/ui.ts');
@@ -107,6 +108,8 @@ const WORDS: Record<Name, RegExp> = {
   sound: /^sound on$/i, soundOff: /^sound off$/i, music: /^music on$/i, musicOff: /^music off$/i,
   unfold: /^(show|more)$/i, fold: /^(hide|less)$/i, close: /^close$/i, trouble: /connect/i,
 };
+/** The buttons that turned out to be an icon alone. */
+const ALONE = new Set<string>();
 const seen = new Map<Name, Set<string>>();
 /** Looks at everything on the page: each icon and what it stands beside, and what each button is called. */
 function look(where: string) {
@@ -121,7 +124,12 @@ function look(where: string) {
   for (const button of Object.values(page).flatMap((box) => box.querySelectorAll('button'))) {
     const { 'aria-label': label, title } = button.attrs, words = button.textContent;
     assert.ok(label || words.trim() || title, `${where}: a button without a name`);
-    if (button.querySelector('canvas')?.attrs['data-icon'] && !words) assert.ok(label && title, `${where}: ${label} needs a title as well`);
+    const pic = button.querySelector('canvas')?.attrs['data-icon'], alone = button.querySelectorAll('span').find((s) => s.className === 'word');
+    if (!pic) continue;
+    assert.ok(words.trim(), `${where}: ${pic} is on a button without words, even for a screen reader`);
+    if (!alone) continue;
+    assert.ok(button.dataset.tip, `${where}: ${words} needs a label beside it`);
+    ALONE.add(words);
   }
 }
 
@@ -178,6 +186,8 @@ test('wherever an icon is, it stands beside the words for its one thing, and eve
   for (const words of ['Sound off', 'Music off']) press(words);
   look('settings, on');
   assert.deepEqual(names.filter((n) => !seen.has(n)), [], 'icons nobody uses');
+  // What moves everyone on, or is hard to guess, keeps its word: whoever adds to these has to mean it.
+  assert.deepEqual([...ALONE].sort(), ['Burn', 'Chronicle', 'Close', 'Copy as Markdown', 'Download .md', 'Duel', 'Edit', 'Group photo', 'Hide', 'Invite', 'Music off', 'Music on', 'Remove this quest', 'Settings', 'Show', 'Sound off', 'Sound on']);
 });
 
 test('the notices have the icon of what they are about, and are told apart by their words as before', () => {
@@ -187,4 +197,12 @@ test('the notices have the icon of what they are about, and are told apart by th
   assert.equal(page.toasts.children.length, 1);
   assert.equal(page.toasts.textContent, 'The monster is slain!');
   assert.equal(page.toasts.querySelector('canvas')!.attrs['data-icon'], 'slain');
+});
+
+test('the label of an icon stands under it, above it at the bottom of the window, and never runs off the side', () => {
+  const view = { w: 400, h: 300 }, tip = { w: 100, h: 20 }, at = (left: number, top: number) => tipPlace({ left, right: left + 28, top, bottom: top + 28 }, tip, view);
+  assert.deepEqual(at(186, 100), { left: 150, top: 135 });
+  assert.equal(at(0, 100).left, 6);
+  assert.equal(at(372, 100).left, 294);
+  assert.equal(at(186, 260).top, 233);
 });

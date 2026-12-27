@@ -90,7 +90,7 @@ The hero who founds the realm is the Game Master (GM) and moves the party throug
      a retro. It earns nothing and counts towards no award. If no monster cards were added there is none.
 5. **Chronicle.** A summary of the retro, with each group's cards listed
    beneath it. It opens for everyone on arrival; until then only the Game
-   Master can peek at it with **Chronicle**.
+   Master can peek at it with **Chronicle** (the open book beside the realm's code).
 
 Two things help the Game Master keep the retro to time. Neither ever moves the
 party on or stops anyone doing anything:
@@ -104,9 +104,14 @@ party on or stops anyone doing anything:
   heroes who are here. Everyone starts the next stage not ready. It says only what
   the hero said, and nothing about their cards or coins.
 
-The boxes on the screen grow with the window. In a small one the party list folds away behind **Show** and the
+The boxes on the screen grow with the window. In a small one the party list folds away behind **Show** (an arrow) and the
 classes behind **Hero**, and an open board has the screen to itself. The stage's box says what to do now; **More**
-gives the rest. **Settings** is only its gear there; elsewhere an icon stands beside the words.
+gives the rest.
+
+Common tools are an icon alone: **Invite** (an envelope), **Chronicle** (a book), **Settings** (a cog), **Show** and
+**Hide** (an arrow), **Edit** (a pencil), **Burn** (a bin), **Duel** (crossed swords), sound and music, copy, download
+and group photo. Rest the mouse on one, or reach it with the Tab key, and its label shows at once. On a touch screen,
+hold it down to read the label. Buttons that move the whole party on keep their words.
 
 Someone playing for the first time in a browser gets three short hints, one at a time: how to move, how to open a
 board and how to add a card. Each goes once they have done it, **Skip hints** ends them all, and the browser
@@ -121,7 +126,7 @@ what to start doing (each with its points, its grouped cards and any linked
 actions), then the actions with their owners, the party's mood, and the
 **Tavern Tales** awards.
 
-**Group photo** paints the party lined up in the arena, with the realm's code and
+**Group photo** (the picture in the Chronicle) paints the party lined up in the arena, with the realm's code and
 the date, for anyone to download as a PNG about 1600 pixels wide. Each hero is there
 with their name and level, looking as they do at that moment. The page only knows
 how the heroes who are present look, so those who have left are not in it. No cards or votes are.
@@ -241,6 +246,7 @@ answers `/healthz` and stops cleanly.
   All pixel art is drawn in code and all sound is synthesised with Web Audio,
   so there are no image or audio assets. `client/src/icons.ts` has the icons of
   the boxes: one for each thing, and the same one wherever that thing is named.
+  `client/src/tips.ts` shows the labels of those that stand alone.
 - `server/index.ts`: a small Node server that serves the built client and
   relays the game over one WebSocket (`/ws`), compressed. In a fight the updates
   are joined into about ten a second; see `syncSoon` for what may wait.
@@ -286,8 +292,8 @@ and the whole party is told.
 
 The Game Master can hand the role to anyone who is here, such as the original
 Game Master once they are back: hover over them in the party list and press
-**Make GM**. The same list has the **Duel** buttons, and folds away with
-**Hide**.
+**Make GM**. The same list has the **Duel** buttons (crossed swords), and
+folds away with **Hide** (the arrow above it).
 
 Realms saved before names were protected still load; each of their heroes
 belongs to the first browser to join with that name. If one browser already has
